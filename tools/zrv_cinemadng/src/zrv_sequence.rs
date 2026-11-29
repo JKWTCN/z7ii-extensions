@@ -1,6 +1,6 @@
 use super::{Clip, ClipInfo, FrameFormat, invalid, stream};
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -315,5 +315,29 @@ impl ClipSequence {
         }
         report.persist_noclobber(path).map_err(|failure| failure.error)?;
         Ok(true)
+    }
+
+    pub fn export_frame_details(&self, path: &Path) -> io::Result<()> {
+        let mut report = tempfile::NamedTempFile::new_in(folder(path))?;
+        let mut out = BufWriter::new(report.as_file_mut());
+        out.write_all("\u{feff}分段,源帧号,本段帧号,序列内时间（秒）,帧类型,载荷字节,取帧耗时（毫秒）,写入开始计时（毫秒）,写入耗时（毫秒）,写入时队列深度\r\n".as_bytes())?;
+        let mut position = 0;
+        for (label, clip) in &self.parts {
+            for (local, frame) in clip.frame_details.iter().enumerate() {
+                let seconds = f64::from(position) / self.info.fps();
+                let kind = if frame.bytes == 0 { "超时帧" } else { "实拍帧" };
+                write!(out, "{label},{},{},{seconds:.6},{kind},{},{},",
+                    frame.ordinal, local + 1, frame.bytes, frame.copy_ms)?;
+                match &frame.write {
+                    Some(sample) => write!(out, "{},{},{}\r\n", sample.start_tick, sample.elapsed_ms, sample.queued)?,
+                    None => out.write_all(b",,\r\n")?,
+                }
+                position += 1;
+            }
+        }
+        out.flush()?;
+        drop(out);
+        report.persist_noclobber(path).map_err(|failure| failure.error)?;
+        Ok(())
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "zrv-cinemadng"
-version = "1.27.11"
+version = "1.27.12"
 edition = "2024"
 
 [dependencies]

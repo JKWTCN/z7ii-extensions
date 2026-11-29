@@ -36,9 +36,9 @@ pub fn destination(source: &Path, parent: &Path, synced: bool) -> PathBuf {
     parent.join(name)
 }
 
-pub fn frame_report_path(source: &Path, parent: &Path, synced: bool, number: u32) -> PathBuf {
+pub fn frame_report_path(source: &Path, parent: &Path, suffix: &str, number: u32) -> PathBuf {
     let mut name = sequence_name(source).to_os_string();
-    name.push(if synced { "_frame_report" } else { "_dropped_frames" });
+    name.push(suffix);
     if number > 1 { name.push(format!("_{number}")); }
     name.push(".csv");
     parent.join(name)
@@ -100,12 +100,12 @@ pub fn export(
     let wave = staging.path().join(format!("{stem}.wav"));
     if let Some((positions, total)) = mapping {
         clip.export_synced_audio(&wave, &positions, total)?;
-        let report = frame_report_path(source, staging.path(), true, 1);
+        let report = frame_report_path(source, staging.path(), "_frame_report", 1);
         clip.export_movie_frame_report(&report, &positions, total)?;
     } else {
         clip.export_audio(&wave)?;
         if clip.info.dropped_frames > 0 {
-            let report = frame_report_path(source, staging.path(), false, 1);
+            let report = frame_report_path(source, staging.path(), "_dropped_frames", 1);
             clip.export_drop_report(&report)?;
         }
     }

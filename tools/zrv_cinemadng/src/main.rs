@@ -75,13 +75,14 @@ struct App {
     convert_button: nwg::Button,
     cancel_button: nwg::Button,
     open_button: nwg::Button,
+    details_button: nwg::Button,
     drop_report_button: nwg::Button,
     clip_info: nwg::Label,
     progress: nwg::ProgressBar,
     status: nwg::Label,
     file_dialog: nwg::FileDialog,
     folder_dialog: nwg::FileDialog,
-    drop_report_dialog: nwg::FileDialog,
+    report_dialog: nwg::FileDialog,
     movie_dialog: nwg::FileDialog,
     notice: nwg::Notice,
     source: RefCell<Option<(PathBuf, ClipInfo)>>,
@@ -195,6 +196,12 @@ impl App {
                 138,
             ),
             (
+                &mut app.details_button,
+                "导出详细帧表",
+                (WIDTH - MARGIN - 288, 440),
+                138,
+            ),
+            (
                 &mut app.drop_report_button,
                 "导出超时帧表",
                 (WIDTH - MARGIN - 138, 440),
@@ -237,7 +244,7 @@ impl App {
         nwg::FileDialog::builder()
             .title("选择帧表保存文件夹")
             .action(nwg::FileDialogAction::OpenDirectory)
-            .build(&mut app.drop_report_dialog)?;
+            .build(&mut app.report_dialog)?;
         nwg::FileDialog::builder()
             .title("选择同期 MOV 或 MP4")
             .filters("普通视频 (*.mov;*.mp4)")
@@ -372,6 +379,7 @@ impl App {
         self.movie_button.set_enabled(!busy && self.movie_supported.get());
         self.sync_movie.set_enabled(!busy && self.movie.borrow().is_some());
         let synced = self.sync_enabled();
+        self.details_button.set_enabled(!busy && self.source.borrow().is_some());
         self.drop_report_button.set_text(if synced { "导出帧表" } else { "导出超时帧表" });
         if let Some((_, info)) = self.source.borrow().as_ref() {
             let has_timeouts = if synced {
@@ -425,36 +433,39 @@ impl App {
         self.update_output_path();
     }
 
-    fn save_drop_report(&self) {
+    fn save_frame_report(&self, details: bool) {
         let Some((source, _)) = self.source.borrow().clone() else { return };
-        let movie = self.selected_movie();
+        let movie = if details { None } else { self.selected_movie() };
         if let Some(parent) = self.output_parent.borrow().as_ref() {
-            let _ = self.drop_report_dialog.set_default_folder(&parent.to_string_lossy());
+            let _ = self.report_dialog.set_default_folder(&parent.to_string_lossy());
         }
-        if !self.drop_report_dialog.run(Some(&self.window)) {
+        if !self.report_dialog.run(Some(&self.window)) {
             return;
         }
-        let folder = match self.drop_report_dialog.get_selected_item() {
+        let folder = match self.report_dialog.get_selected_item() {
             Ok(folder) => PathBuf::from(folder),
             Err(error) => {
                 self.error("无法取得保存文件夹", &error.to_string());
                 return;
             }
         };
-        let result = Self::write_drop_report(&source, &folder, movie.as_ref().map(|movie| movie.path.as_path()));
+        let result = Self::write_frame_report(&source, &folder, movie.as_ref().map(|movie| movie.path.as_path()), details);
         match result {
             Ok(status) => self.status.set_text(&status),
             Err(error) => self.error("无法导出帧表", &error.to_string()),
         }
     }
 
-    fn write_drop_report(source: &Path, folder: &Path, movie: Option<&Path>) -> io::Result<String> {
+    fn write_frame_report(source: &Path, folder: &Path, movie: Option<&Path>, details: bool) -> io::Result<String> {
         let clip = ClipSequence::open(source)?;
         let mapping = movie.map(|movie| dng::movie_timeline(&clip, source, movie)).transpose()?;
+        let suffix = if details { "_frame_details" } else if mapping.is_some() { "_frame_report" } else { "_dropped_frames" };
         for number in 1..=u32::MAX {
-            let path = dng::frame_report_path(source, folder, mapping.is_some(), number);
+            let path = dng::frame_report_path(source, folder, suffix, number);
             if path.try_exists()? { continue; }
-            let result = if let Some((positions, total)) = &mapping {
+            let result = if details {
+                clip.export_frame_details(&path).map(|_| format!("{} 帧", clip.info.frames))
+            } else if let Some((positions, total)) = &mapping {
                 clip.export_movie_frame_report(&path, positions, *total).map(movie_frame_summary)
             } else {
                 match clip.export_drop_report(&path) {
@@ -599,7 +610,8 @@ impl App {
             OnButtonClick if handle == self.movie_button.handle => self.choose_movie(),
             OnButtonClick if handle == self.sync_movie.handle => self.update_output_path(),
             OnButtonClick if handle == self.convert_button.handle => self.start(),
-            OnButtonClick if handle == self.drop_report_button.handle => self.save_drop_report(),
+            OnButtonClick if handle == self.details_button.handle => self.save_frame_report(true),
+            OnButtonClick if handle == self.drop_report_button.handle => self.save_frame_report(false),
             OnButtonClick if handle == self.cancel_button.handle => self.cancel(),
             OnButtonClick if handle == self.open_button.handle => {
                 if let Some(path) = self.completed.borrow().as_ref()

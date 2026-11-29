@@ -1,4 +1,4 @@
-use super::{BLACK_LEVEL_TAG, Clip, ClipInfo, FrameFormat, PcmTrack, SLOTS, invalid, word};
+use super::{BLACK_LEVEL_TAG, Clip, ClipInfo, FrameDetails, FrameFormat, PcmTrack, SLOTS, WriteTiming, invalid, word};
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -113,6 +113,7 @@ pub(super) fn open(mut reader: BufReader<File>, size: u64, header: &[u8; 64]) ->
     };
     let mut offset = 4096u64;
     let mut previous = None::<u32>;
+    let mut frame_details = Vec::new();
     let (mut timed, mut elapsed, mut longest) = (0u32, 0u32, 0u32);
     let mut samples = 0u64;
     let mut status = 0;
@@ -152,6 +153,7 @@ pub(super) fn open(mut reader: BufReader<File>, size: u64, header: &[u8; 64]) ->
                     return Err(invalid("ZRV 黑电平无效"));
                 }
                 index.frames.push(VideoFrame { payload: offset + 64, bytes, ordinal, packed });
+                frame_details.push(FrameDetails::from_header(&h));
                 info.frames += 1;
                 info.dropped_frames += u32::from(dropped);
                 info.black_level = level.map(|v| v as u16);
@@ -181,14 +183,16 @@ pub(super) fn open(mut reader: BufReader<File>, size: u64, header: &[u8; 64]) ->
                 if offset + len > size {
                     break;
                 }
-                for _ in 0..count {
+                for frame in &mut frame_details[timed as usize..(timed + count) as usize] {
                     let mut row = [0; 12];
                     reader.read_exact(&mut row)?;
-                    if !(1..=3).contains(&word(&row, 2)) {
+                    let write = WriteTiming::from_row(&row);
+                    if !(1..=3).contains(&write.queued) {
                         return Err(invalid("ZRV 队列深度无效"));
                     }
-                    elapsed = elapsed.wrapping_add(word(&row, 1));
-                    longest = longest.max(word(&row, 1));
+                    elapsed = elapsed.wrapping_add(write.elapsed_ms);
+                    longest = longest.max(write.elapsed_ms);
+                    frame.write = Some(write);
                 }
                 if mapping_bytes != 0 {
                     reader.seek(SeekFrom::Current(i64::from(n) * 4))?;
@@ -247,6 +251,7 @@ pub(super) fn open(mut reader: BufReader<File>, size: u64, header: &[u8; 64]) ->
         reader,
         encoded_version: None,
         stream: Some(index),
+        frame_details,
     })
 }
 

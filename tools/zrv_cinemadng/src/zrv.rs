@@ -82,6 +82,37 @@ pub struct Clip {
     reader: BufReader<File>,
     encoded_version: Option<u32>,
     stream: Option<stream::Index>,
+    frame_details: Vec<FrameDetails>,
+}
+
+struct FrameDetails {
+    ordinal: u32,
+    bytes: u32,
+    copy_ms: u32,
+    write: Option<WriteTiming>,
+}
+
+impl FrameDetails {
+    fn from_header(header: &[u8]) -> Self {
+        Self {
+            ordinal: word(header, 3),
+            bytes: word(header, 2),
+            copy_ms: word(header, 6),
+            write: None,
+        }
+    }
+}
+
+struct WriteTiming {
+    start_tick: u32,
+    elapsed_ms: u32,
+    queued: u32,
+}
+
+impl WriteTiming {
+    fn from_row(row: &[u8]) -> Self {
+        Self { start_tick: word(row, 0), elapsed_ms: word(row, 1), queued: word(row, 2) }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -218,6 +249,7 @@ impl Clip {
         let mut first_tick = 0;
         let mut last_source = None::<(bool, u32)>;
         let mut timing = None;
+        let mut frame_details = Vec::new();
         let mut queue_capacity = match (version, step) {
             _ if live_pair || (dual_50p && version == 8) => 2,
             (1, _) => 4,
@@ -281,6 +313,7 @@ impl Clip {
                     }
                     info.black_level = black_level;
                     if info.frames == 0 { first_tick = word(&block, 5); }
+                    frame_details.push(FrameDetails::from_header(&block));
                     info.frames += 1;
                     ordinal = current;
                     last_source = Some((peer, tick));
@@ -307,14 +340,15 @@ impl Clip {
                     }
                     let mut entry = [0; WRITE_SAMPLE_BYTES as usize];
                     let (mut total, mut longest) = (0u64, 0u32);
-                    for _ in 0..info.frames {
+                    for frame in &mut frame_details {
                         reader.read_exact(&mut entry)?;
-                        if !(1..=queue_capacity).contains(&word(&entry, 2)) {
+                        let write = WriteTiming::from_row(&entry);
+                        if !(1..=queue_capacity).contains(&write.queued) {
                             return Err(invalid("ZRV 写入队列深度无效"));
                         }
-                        let elapsed = word(&entry, 1);
-                        total += u64::from(elapsed);
-                        longest = longest.max(elapsed);
+                        total += u64::from(write.elapsed_ms);
+                        longest = longest.max(write.elapsed_ms);
+                        frame.write = Some(write);
                     }
                     timing = Some((total, longest));
                     offset += BLOCK_BYTES + bytes;
@@ -366,6 +400,7 @@ impl Clip {
             reader,
             encoded_version: (version >= 5).then_some(version),
             stream: None,
+            frame_details,
         })
     }
 
