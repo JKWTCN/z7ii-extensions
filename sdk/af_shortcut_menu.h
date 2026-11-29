@@ -21,10 +21,10 @@ static const u32 af_menu_root_rows[]={0,1,2,4,5};
 static struct {
     u32 header[6],title[24],rows[AF_MENU_ROWS][7],maps[AF_MENU_ROWS],callbacks[5];
 } af_menus[AF_MENU_BUTTONS];
-static u32 af_menu_events[AF_MENU_TOTAL_ROWS][AF_MENU_EVENTS][4];
+static u32 af_menu_events[AF_MENU_TOTAL_ROWS][AF_MENU_EVENTS+1][4];
 static struct {
     u32 header[6],title[24],rows[Z72_AF_SHORTCUT_TARGETS][7],maps[Z72_AF_SHORTCUT_TARGETS];
-    u32 events[Z72_AF_SHORTCUT_TARGETS][ROTATION_EVENTS][4],callbacks[5];
+    u32 events[Z72_AF_SHORTCUT_TARGETS][ROTATION_EVENTS+1][4],callbacks[5];
 } af_choice;
 static u32 af_reference_header[6],af_reference_title[24],af_reference_rows[2][7];
 static u32 af_choice_button,af_root_callbacks[5];
@@ -337,6 +337,16 @@ static u32 af_menu_ready(void)
     return 1;
 }
 
+static void af_menu_add_right(u32 events[][4],u32 count,u32 callback,u32 destination)
+{
+    /* The Setup list omits the alternate native Right event. */
+    for (u32 i=0;i<4;++i) events[count][i]=events[count-1][i];
+    events[count-1][0]=0x270;
+    events[count-1][1]=callback;
+    events[count-1][2]=0;
+    events[count-1][3]=destination;
+}
+
 static void af_menu_install(void)
 {
     const u32 *setup=(const u32 *)Z72_SETUP_MENU;
@@ -388,6 +398,8 @@ static void af_menu_install(void)
                         entry[1]=(u32)af_menu_clear;
                 }
             }
+            if (row==AF_MENU_AF_ROW)
+                af_menu_add_right(af_menu_events[offset+row],AF_MENU_EVENTS,(u32)af_menu_open,0x430);
             af_menus[button].maps[row]=(u32)af_menu_events[offset+row];
         }
         offset+=count+added;
@@ -428,6 +440,7 @@ static void af_menu_install(void)
             }
             if (ev==0x252 || ev==0x27f) { entry[1]=entry[2]=0; entry[3]=0x430; }
         }
+        af_menu_add_right(af_choice.events[row],ROTATION_EVENTS,(u32)af_choice_pick,0x431);
         af_choice.maps[row]=(u32)af_choice.events[row];
     }
     if (added==2) {

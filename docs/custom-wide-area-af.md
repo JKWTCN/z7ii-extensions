@@ -44,6 +44,11 @@ C1/C2 已随 SD 整包通过实机验证。The combined SD module passed on-came
 
 ## 版本更新 / Version history
 
+### v0.1.0-preview.51
+
+- 修复在原厂「对焦模式／AF 区域模式」中切换 C1/C2 时要转动多格的问题。AF-C 拨轮列表支持主体跟踪，按住 Fn1 时黄色 AF 区域图标随选择更新。
+- Fixed dial cycling through C1 and C2 in Nikon's Focus mode/AF-area mode control. The AF-C dial also includes Subject tracking, and the yellow AF-area icon follows the selection while Fn1 is held.
+
 ### v0.1.0-preview.42
 
 - 先完成自定义宽区域 AF 绘制的初始化，再启用对应的显示回调。

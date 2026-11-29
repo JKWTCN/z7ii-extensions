@@ -38,6 +38,8 @@ static void wide_menu_prepare(void);
 static void wide_af_prepare_live(void);
 static z72_u32 wide_af_active(void);
 static void wide_hud_update(z72_u32 preset,z72_u32 output_before);
+static z72_u32 wide_hud_dial_held(void);
+static void wide_dial_update(void);
 #endif
 #ifdef Z72_SUBJECT_TRACKING
 static z72_u32 focus_improvements_open(z72_u32,z72_u32,z72_u32,z72_u32);
@@ -1632,7 +1634,17 @@ static u32 live_update(u32 a,u32 b,u32 c,u32 d)
         __atomic_store_n(&live_orientation,0,__ATOMIC_RELEASE);
         movie_meter_layout(0);
         last_plot_orientation=0;
+#ifdef Z72_WIDE_AF
+        u32 held=wide_hud_dial_held(),preset=0,output=WORD(DISPLAY_OUTPUTS)&7u;
+        if (held) {
+            wide_dial_update();
+            preset=wide_af_active();
+        }
+#endif
         u32 result=CALL(LIVE_UPDATE_STOCK,u32,u32,u32,u32,u32)(a,b,c,d);
+#ifdef Z72_WIDE_AF
+        if (held) wide_hud_update(preset,output);
+#endif
 #ifdef Z72_FLEXIBLE_COMBINED
         cloud_restore_selection();
 #endif

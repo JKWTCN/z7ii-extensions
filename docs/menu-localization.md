@@ -34,6 +34,13 @@ Both labels were verified on a Z 7II in Simplified Chinese and English. The phot
 
 ## 版本更新 / Version history
 
+### v0.1.0-preview.51
+
+- 补齐像素变化拍摄半格位移校准的 `Y`、RAW 菜单的「混」「厂」，以及繁体菜单中的「廠」「跟」「逾」「齊」。日文和韩文界面里的扩展英文标签也补齐了缺失的字母。
+- Supplied the missing `Y` in Pixel shift half-step calibration and the missing Chinese glyphs in RAW video and other menus. English extension labels in the Japanese and Korean interfaces also resolve their missing letters.
+- 使用 C 1.70 原厂字形查找检查 36 个语言库中的 8,388 条固定文案。补充字形通过原厂轮廓解码。
+- Checked 8,388 fixed labels across 36 language banks with C 1.70 firmware font lookup. The firmware outline decoder verified the supplemental glyphs.
+
 ### v0.1.0-preview.43
 
 - 静音快门声的连拍菜单加入「每张从头播放」的中英文标签。

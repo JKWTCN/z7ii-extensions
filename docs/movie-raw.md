@@ -71,6 +71,11 @@ Each landscape pair uses the same frame number from the MOV-synced CinemaDNG seq
 
 ## 版本更新 / Version history
 
+### v0.1.0-preview.51
+
+- 修复 RAW 视频录制菜单中的 ON／OFF 和 SD／C/X 状态显示，补齐「混合」和「跟随原厂设置」中的缺字。
+- Fixed ON/OFF and SD/C/X indicators in the RAW video menu and supplied the missing glyphs in the Chinese labels for Mixed and Use camera setting.
+
 ### v0.1.0-preview.49
 
 - 新增 RAW 视频录制，录制选项统一保存到 `Z72APP.CFG`。ZRV 记录开录时的相机方向，续段沿用该方向。转换为 CinemaDNG 时，每帧 DNG 都会写入方向元数据。

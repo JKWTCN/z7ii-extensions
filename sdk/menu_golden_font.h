@@ -24,6 +24,7 @@ struct z72_menu_glyph {
     unsigned short character,bytes;
     z72_u32 address;
 };
+#include "menu_fallback_glyphs.h"
 #ifdef Z72_WIFI_GALLERY
 #include "menu_gallery_glyphs.h"
 #else
@@ -42,21 +43,28 @@ enum {
         sizeof(battery_u663e)+sizeof(battery_u6bd4)+sizeof(battery_u7535)+sizeof(battery_u767e)+
         sizeof(battery_u793a)+sizeof(battery_u91cf)+sizeof(battery_u96fb)+sizeof(battery_u986f)+
         2922+sizeof(region_u570b)+sizeof(region_u7f8e)+sizeof(region_u9646)+sizeof(region_u9678)+
-        Z72_SOUND_FONT_BYTES+Z72_PLAYBACK_FONT_BYTES+Z72_GALLERY_FONT_BYTES
+        Z72_SOUND_FONT_BYTES+Z72_PLAYBACK_FONT_BYTES+Z72_GALLERY_FONT_BYTES,
+    Z72_FALLBACK_FACE=Z72_GOLDEN_FACE+1,
+    Z72_FALLBACK_LATIN_STYLE=Z72_GOLDEN_STYLE+1+Z72_PLAYBACK_STYLES, Z72_FALLBACK_CJK_STYLE=Z72_FALLBACK_LATIN_STYLE+1,
+    Z72_FALLBACK_GLYPHS=sizeof(z72_fallback_glyphs)/sizeof(z72_fallback_glyphs[0]),
+    Z72_FALLBACK_INDEX=Z72_GOLDEN_HEADER+8+Z72_FALLBACK_GLYPHS*6,
+    Z72_FALLBACK_OUTLINES=Z72_FALLBACK_INDEX+10+(Z72_FALLBACK_GLYPHS+1)*2
 };
 #define Z72_MENU_FONT_ROOTS ((volatile z72_u32 *)0xb1d60b58u)
 #define Z72_MENU_STYLE_CLASSES (*(volatile z72_u32 *)0xb1d60b7cu)
 
 struct z72_golden_font {
-    const unsigned char *faces[Z72_GOLDEN_FACE+1];
-    z72_u32 sizes[Z72_GOLDEN_FACE+1];
-    const unsigned char *groups[Z72_GOLDEN_STYLE+1+Z72_PLAYBACK_STYLES];
-    unsigned char classes[Z72_GOLDEN_STYLE+1+Z72_PLAYBACK_STYLES];
+    const unsigned char *faces[Z72_FALLBACK_FACE+1];
+    z72_u32 sizes[Z72_FALLBACK_FACE+1];
+    const unsigned char *groups[Z72_FALLBACK_CJK_STYLE+1];
+    unsigned char classes[Z72_FALLBACK_CJK_STYLE+1];
     unsigned char group[36][8];
 #ifdef Z72_FILTERED_PLAYBACK
     unsigned char playback_groups[2][36][8];
 #endif
     _Alignas(4) unsigned char font[Z72_GOLDEN_FONT_BYTES];
+    unsigned char fallback_latin[36][8],fallback_cjk[36][8];
+    _Alignas(4) unsigned char fallback_font[Z72_FALLBACK_OUTLINES+Z72_FALLBACK_OUTLINE_BYTES];
 };
 
 static inline void z72_font_write32(unsigned char *at,z72_u32 value)
@@ -309,4 +317,5 @@ static inline void z72_golden_font_publish(const struct z72_golden_font *font)
     roots[2]=(z72_u32)font->groups;
     Z72_MENU_STYLE_CLASSES=(z72_u32)font->classes;
 }
+#include "menu_fallback_font.h"
 #endif

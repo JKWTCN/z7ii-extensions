@@ -1,4 +1,4 @@
-"""Convert 仪/儀 or the battery label subset to native HIF simple outlines.
+"""Convert supplemental menu glyphs to native HIF simple outlines.
 
 Requires fontTools. Pass a font with 2048 units/em, as in the C 1.70 CJK face.
 The native decoder accepts little-endian endpoint indices, on-curve bits and
@@ -44,11 +44,26 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--font',required=True)
     parser.add_argument('--font-number',type=int,default=0)
-    parser.add_argument('--battery',action='store_true',help='Emit the battery menu label subset instead')
+    subset=parser.add_mutually_exclusive_group()
+    subset.add_argument('--battery',action='store_true',help='Emit the battery menu label subset')
+    subset.add_argument('--menu-fallback',action='store_true',help='Emit the missing Chinese menu glyphs from Noto Sans SC')
     args=parser.parse_args()
     font=TTFont(args.font,fontNumber=args.font_number)
-    glyphs=tuple((ch,f'battery_u{ord(ch):04x}') for ch in '显比电百示量電顯') if args.battery else (
-        ('仪','instrument_simplified'),('儀','instrument_traditional'))
+    if args.menu_fallback:
+        from fontTools.subset import Subsetter
+        from fontTools.ttLib.scaleUpem import scale_upem
+        from fontTools.varLib.instancer import instantiateVariableFont
+
+        glyphs=tuple((ch,f'menu_u{ord(ch):04x}') for ch in '厂廠逾齊')
+        subsetter=Subsetter()
+        subsetter.populate(text=''.join(ch for ch,_ in glyphs))
+        subsetter.subset(font)
+        instantiateVariableFont(font,{'wght':600},inplace=True)
+        scale_upem(font,2048)
+    elif args.battery:
+        glyphs=tuple((ch,f'battery_u{ord(ch):04x}') for ch in '显比电百示量電顯')
+    else:
+        glyphs=(('仪','instrument_simplified'),('儀','instrument_traditional'))
     for character,name in glyphs:
         data=outline(font,character)
         print(f'    /* {character}: {len(data)} bytes, converted from a local TrueType outline. */')

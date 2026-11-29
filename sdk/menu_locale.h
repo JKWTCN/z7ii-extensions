@@ -487,6 +487,7 @@ static inline int z72_menu_locale_install(void)
         locale->styles[id]=Z72_MENU_LATIN_STYLE;
 #endif
     z72_golden_font_prepare(&locale->golden,copy,styles[template]);
+    z72_menu_fallback_prepare(&locale->golden,copy,styles[template],Z72_MENU_LATIN_STYLE);
     unsigned char *text=locale->text;
     for (z72_u32 lang=0;lang<Z72_MENU_LANGUAGES;++lang) {
         z72_u32 translation=lang==8 ? 1u : lang==9 ? 2u : 0u;
@@ -517,6 +518,7 @@ static inline int z72_menu_locale_install(void)
 #endif
             z72_u32 length=0;
             while (length<sizeof(translations[0][0])/sizeof(*label) && label[length]) ++length;
+            locale->styles[id]=z72_menu_fallback_style(locale->styles[id],styles[template],lang,label,length);
             length*=sizeof(*label);
             copy(text+end,label,length);
             end+=length;

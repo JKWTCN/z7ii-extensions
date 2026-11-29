@@ -54,6 +54,11 @@ Local checks cover five buttons and ten targets, press/hold/release behavior, na
 
 ## 版本更新 / Version history
 
+### v0.1.0-preview.51
+
+- 修复 f2 的 AF 区域快捷切换在部分右键输入下无法打开区域选择子菜单的问题。已在 Z 7 II 上确认可正常打开区域选择二级菜单。
+- Restored access to the AF-area shortcut target submenu from the alternate Right input in f2. The area selection submenu opened normally in Z 7 II testing.
+
 ### v0.1.0-preview.33
 
 - f2 的同一个按键可以在 AF 区域快捷切换和构图辅助之间重新分配。自定义控制总览显示当前分配的功能。

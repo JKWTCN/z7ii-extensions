@@ -116,10 +116,16 @@ static void wide_af_resume(void)
     wide_boot_preset=0;
 }
 
+static void wide_dial_install(void);
+static void wide_dial_update(void);
+static z72_u32 wide_dial_waiting;
+
 static void wide_af_prepare_live(void)
 {
     if (wide_restore_pending) wide_af_clear();
     if (wide_boot_preset) wide_af_resume();
+    if (wide_dial_waiting) wide_dial_install();
+    wide_dial_update();
 #ifdef Z72_SUBJECT_TRACKING
     tracking_update();
 #endif
@@ -132,6 +138,7 @@ static z72_u32 wide_af_live_scale(void)
 
 #include "wide_af_display.h"
 #include "wide_af_hud.h"
+#include "wide_af_live_dial.h"
 
 #include "wide_af_photo_menu.h"
 #include "wide_af_i_menu.h"
@@ -494,4 +501,5 @@ static void wide_install(void)
     __asm__ volatile("dmb sy" ::: "memory");
     WORD(TRACK_KEY_SLOT)=(z72_u32)tracking_live_key;
 #endif
+    wide_dial_install();
 }

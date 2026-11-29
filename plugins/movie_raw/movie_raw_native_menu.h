@@ -190,6 +190,24 @@ static void raw_movie_ui(u32 events)
 
 static u32 raw_item_id(u32 view,u32 row) { return RAW_ROW_ID+1u+VIEW_ROWS*view+row; }
 
+static void raw_menu_values(void)
+{
+    enum { STATUS_OFF=0xd1, STATUS_ON=0xd2, STATUS_SD=0xe52, STATUS_CFX=0x1550 };
+    const u32 settings=load(&raw_settings);
+    u32 destination=(settings>>6)&3u;
+    if (destination==2) /* Nikon's movie destination uses 1 for SD. */
+        destination=CALL(0x1063c7d5u,u32,u32)(0xc3a)==1 ? 0 : 1;
+
+    u32 (*rows)[7]=raw_views[0].rows;
+    rows[0][5]=movie_menu.rows[INSERT_ROW][5]=(settings&1u) ? STATUS_OFF : STATUS_ON;
+    rows[1][5]=(settings&4u) ? STATUS_CFX : STATUS_SD;
+    rows[2][5]=(settings&16u) ? STATUS_OFF : STATUS_ON;
+    rows[3][5]=destination ? STATUS_CFX : STATUS_SD;
+#ifdef Z72_RAW_MOV_SYNC_MENU
+    rows[7][5]=load(&raw_mov_sync_choice)==RAW_MOV_SYNC_OFF ? STATUS_OFF : STATUS_ON;
+#endif
+}
+
 static void raw_view_init(const u32 *page)
 {
     u32 view=raw_view_index;
@@ -214,6 +232,16 @@ static void raw_view_init(const u32 *page)
 
 static u32 raw_show(u32 view)
 {
+    if (!view) {
+        u32 old=movie_menu.rows[INSERT_ROW][5];
+        raw_menu_values();
+        u32 status=movie_menu.rows[INSERT_ROW][5],widgets=WORD(MOVIE_PAGE+0x24);
+        if (status!=old && widgets) {
+            /* The movie menu can retain its widgets behind the RAW page. */
+            u32 widget=CALL(0x1063466du,u32,u32,u32,u32)(widgets,INSERT_ROW,0);
+            if (widget) CALL(0x106361cdu,void,u32,u32)(widget,status);
+        }
+    }
     raw_view_index=view;
     *(volatile unsigned short *)(RAW_PAGE+0x16)=0;
     *(volatile unsigned short *)(RAW_PAGE+0x18)=0;
@@ -439,4 +467,5 @@ void z72_raw_video_install(u32 text_base,u32 config,void (*movie_ui)(u32))
     u32 settings=config&255u;
     if (!(settings&1u) && !raw_enable_resources()) settings|=1u;
     publish(&raw_settings,settings);
+    raw_menu_values();
 }
