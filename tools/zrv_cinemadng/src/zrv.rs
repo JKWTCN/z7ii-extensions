@@ -89,15 +89,20 @@ struct FrameDetails {
     ordinal: u32,
     bytes: u32,
     copy_ms: u32,
+    format: FrameFormat,
+    encode_ms: Option<u32>,
     write: Option<WriteTiming>,
 }
 
 impl FrameDetails {
-    fn from_header(header: &[u8]) -> Self {
+    fn from_header(header: &[u8], format: FrameFormat) -> Self {
         Self {
             ordinal: word(header, 3),
             bytes: word(header, 2),
             copy_ms: word(header, 6),
+            format,
+            encode_ms: matches!(format, FrameFormat::NikonNef | FrameFormat::Lossless { .. })
+                .then(|| word(header, 11)),
             write: None,
         }
     }
@@ -124,6 +129,14 @@ pub enum FrameFormat {
 }
 
 impl FrameFormat {
+    fn legacy(version: u32) -> Self {
+        match version {
+            7.. => Self::NikonNef,
+            5 | 6 => Self::Lossless { byte_deltas: version == 6 },
+            _ => Self::Packed,
+        }
+    }
+
     pub fn decode<'a>(
         self,
         data: &'a [u8],
@@ -313,7 +326,7 @@ impl Clip {
                     }
                     info.black_level = black_level;
                     if info.frames == 0 { first_tick = word(&block, 5); }
-                    frame_details.push(FrameDetails::from_header(&block));
+                    frame_details.push(FrameDetails::from_header(&block, FrameFormat::legacy(version)));
                     info.frames += 1;
                     ordinal = current;
                     last_source = Some((peer, tick));
@@ -457,7 +470,7 @@ impl Clip {
                     return Err(invalid("ZRV 无损 RAW 帧对齐填充无效"));
                 }
             }
-            Ok(if version >= 7 { FrameFormat::NikonNef } else { FrameFormat::Lossless { byte_deltas } })
+            Ok(FrameFormat::legacy(version))
         } else {
             self.reader.seek_relative(BLOCK_BYTES as i64)?;
             data.resize(self.info.packed_bytes(), 0);

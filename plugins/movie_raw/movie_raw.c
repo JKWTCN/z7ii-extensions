@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Recording options validated by the V43 SD module. */
+/* Recording options used by the v44 HD lossless SD module. */
 #define Z72_RAW_ALIGNED_WRITE 1
 #define Z72_RAW_AUTO_25P 1
 #define Z72_RAW_COMPRESSION_MENU 1
@@ -15,6 +15,7 @@
 #define Z72_RAW_EXFAT_PREFETCH 1
 #define Z72_RAW_FRAME_POOLS 1
 #define Z72_RAW_HD_LIVE_CAPTURE 1
+#define Z72_RAW_HD_NEF 1
 #define Z72_RAW_HD_MXIC_PAIR 1
 #define Z72_RAW_HD_MXIC_TABLE 1
 #define Z72_RAW_LIVE_REANCHOR 1

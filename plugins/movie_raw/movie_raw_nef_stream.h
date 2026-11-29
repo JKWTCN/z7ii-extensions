@@ -19,6 +19,11 @@ enum {
     NEF_SCRATCH=(NEF_MAX_WRITE+127u)&~63u, NEF_UNAVAILABLE=11, NEF_OVERSIZE=12,
     NEF_OUTPUT_BUSY=13
 };
+#ifdef Z72_RAW_HD_NEF
+enum { NEF_HD_PIXELS=RAW_WIDTH*RAW_HEIGHT,
+       NEF_HD_MIN_WRITE=(NEF_HD_PIXELS*2u+7u)/8u, NEF_HD_MAX_WRITE=(NEF_HD_PIXELS*19u+7u)/8u,
+       NEF_HD_CAPACITY=(NEF_HD_MAX_WRITE+WRITE_ALIGNMENT-1u)&~(WRITE_ALIGNMENT-1u) };
+#endif
 #ifdef Z72_RAW_NEF_COMPLETION_SNAPSHOT
 enum { NEF_WAIT_MS=104, NEF_OUTPUT_WAIT_MS=104 };
 #elif defined(Z72_RAW_NEF_LATE_COMPLETION)
@@ -74,6 +79,20 @@ static u32 nef_desc[27]={
     [6]=0x119b59ac,[7]=0x119b5a9c,[8]=5744u*2158u,
     [13]=10,[14]=0xab,[17]=5744,[19]=5744,[20]=0x05040017
 };
+
+#ifdef Z72_RAW_HD_NEF
+static void nef_configure_geometry(u32 compression)
+{
+    hd_nef=z72_mode==&z72_hd && compression!=RAW_COMPRESSION_OFF;
+    nef_desc[1]=z72_mode->width;
+    nef_desc[2]=z72_mode->height;
+    nef_desc[17]=nef_desc[19]=z72_mode->stride;
+    if (hd_nef) {
+        nef_slot_payload_limit=compression==RAW_COMPRESSION_MIXED ? clip_pixel_bytes()&~63u : NEF_HD_CAPACITY;
+        log.nef_buffers.payload_limit=nef_slot_payload_limit;
+    }
+}
+#endif
 
 #ifdef Z72_RAW_NEF_COMPLETION_SNAPSHOT
 static struct packet nef_source_header;
@@ -317,7 +336,13 @@ static int nef_check_samples(u32 source,int verify)
 #endif
     static const u32 rows[NEF_SAMPLE_LINES]={0,1079,2157};
     for (u32 i=0;i<NEF_SAMPLE_LINES;++i) {
-        const u32 address=source+rows[i]*5744u+5744u-128u;
+        u32 address=source+rows[i]*5744u+5744u-128u;
+#ifdef Z72_RAW_HD_NEF
+        if (hd_nef) {
+            const u32 row=i*(RAW_HEIGHT/2u)-(i==2u);
+            address=(source+row*RAW_STRIDE+RAW_WIDTH*3u/2u-NEF_SAMPLE_BYTES)&~63u;
+        }
+#endif
         CALL(0x1034fa29u,void,void *,u32)((void *)address,NEF_SAMPLE_BYTES);
         for (u32 j=0;j<NEF_SAMPLE_BYTES;++j) {
             const unsigned char pixel=BYTE(address+j);
@@ -363,7 +388,13 @@ static int nef_late_bank(u32 result,u32 token,const struct z72_raw_status *statu
 
 static u32 nef_prepare_status(u32 token,u32 start,struct z72_raw_status *status)
 {
+#ifdef Z72_RAW_HD_NEF
+    if (hd_nef && hd_live_capture()) return hd_copy_status(token,status);
+#endif
     const u32 result=nef_source_status(token,start,status,RAW_COPY_MS);
+#ifdef Z72_RAW_HD_NEF
+    if (hd_nef) return result;
+#endif
 #ifdef Z72_RAW_TERMINAL_ROW
     if (at_terminal_row(result,token,status)) return RAW_COPY_OK;
 #endif
@@ -379,6 +410,14 @@ static u32 nef_prepare_status(u32 token,u32 start,struct z72_raw_status *status)
 
 static u32 nef_validate_completion(const struct packet *packet,u32 token,struct z72_raw_status *status)
 {
+#ifdef Z72_RAW_HD_NEF
+    if (hd_nef) {
+        const u32 result=nef_prepare_status(token,packet->start_tick,status);
+        if (result!=RAW_COPY_OK) return result;
+        if (!nef_check_samples(packet->address,1)) return RAW_SAMPLE_CHANGED;
+        return nef_prepare_status(token,packet->start_tick,status);
+    }
+#endif
     u32 result=nef_source_status(token,packet->start_tick,status,NEF_WAIT_MS);
 #ifdef Z72_RAW_TERMINAL_ROW
     if (at_terminal_row(result,token,status)) return NEF_WAIT_FOR_BANK;
@@ -437,6 +476,12 @@ static int nef_backup_reason(u32 result)
 
 static u32 nef_encode(struct packet *packet,u32 token,struct z72_raw_status *status,u32 source)
 {
+#ifdef Z72_RAW_HD_NEF
+    const u32 pixels=hd_nef ? NEF_HD_PIXELS : NEF_PIXELS;
+    const u32 min_write=hd_nef ? NEF_HD_MIN_WRITE : NEF_MIN_WRITE;
+#else
+    const u32 pixels=NEF_PIXELS,min_write=NEF_MIN_WRITE;
+#endif
 #ifdef Z72_RAW_PREFETCH_NEF
     const int private_input=source!=packet->address;
 #else
@@ -585,7 +630,7 @@ static u32 nef_encode(struct packet *packet,u32 token,struct z72_raw_status *sta
 #else
             result=nef_source_status(token,packet->start_tick,status,NEF_WAIT_MS);
 #endif
-            if (code!=NEF_DONE || nef_desc[23] || nef_desc[26]!=NEF_PIXELS) result=RAW_DMA_ERROR;
+            if (code!=NEF_DONE || nef_desc[23] || nef_desc[26]!=pixels) result=RAW_DMA_ERROR;
 #ifdef Z72_RAW_NEF_SLOT_ENCODE
             if (code==0x42192c12u && nef_desc[23]==1u && !nef_desc[25] && !nef_desc[26]) result=NEF_OVERSIZE;
 #ifdef Z72_RAW_PREFETCH_PARALLEL
@@ -593,7 +638,7 @@ static u32 nef_encode(struct packet *packet,u32 token,struct z72_raw_status *sta
              * result. Preserve the hardware failure before considering retry. */
             if (load(&prefetched_address) && nef_backup_reason(result)) {
                 if (nef_desc[25]>nef_slot_payload_limit) result=NEF_OVERSIZE;
-                else if (nef_desc[25]<NEF_MIN_WRITE) result=RAW_DMA_ERROR;
+                else if (nef_desc[25]<min_write) result=RAW_DMA_ERROR;
             }
 #endif
             invalidate_dma_pixels((u32)guard,NEF_SLOT_GUARD);
@@ -635,13 +680,16 @@ static u32 nef_encode(struct packet *packet,u32 token,struct z72_raw_status *sta
 #endif
     if (result!=RAW_COPY_OK) return result;
     const u32 count=nef_desc[25];
+#ifdef Z72_RAW_HD_NEF
+    if (hd_nef && count>NEF_HD_MAX_WRITE) return NEF_OVERSIZE;
+#endif
 #ifdef Z72_RAW_NEF_DIRECT_OVERSIZE
     if (count>log.nef_output.largest_frame) log.nef_output.largest_frame=count;
     if (count>(NEF_SLOT_ENCODE ? nef_slot_payload_limit : NEF_MAX_WRITE)) return NEF_OVERSIZE;
 #else
     if (count>NEF_CAPACITY) return NEF_OVERSIZE;
 #endif
-    if (count<NEF_MIN_WRITE) return RAW_DMA_ERROR;
+    if (count<min_write) return RAW_DMA_ERROR;
     /* Hardware has finished reading the live slot. The private scratch and
      * serialized packet can now be staged independently of sensor rotation. */
     packet->payload_bytes=count;

@@ -14,7 +14,7 @@ struct VideoFrame {
     payload: u64,
     bytes: u32,
     ordinal: u32,
-    packed: bool,
+    format: FrameFormat,
 }
 
 pub(super) struct Index {
@@ -126,15 +126,16 @@ pub(super) fn open(mut reader: BufReader<File>, size: u64, header: &[u8; 64]) ->
         }
         match &h[..4] {
             b"ZFR1" => {
-                let (packed, dropped) = match (version, word(&h, 15)) {
-                    (9, _) | (11..=13, 1) if !hd => (false, false),
-                    (10, _) | (11..=13, 2) => (true, false),
-                    (12..=13, 3) => (false, true),
+                let format = match (version, word(&h, 15)) {
+                    (9, _) | (11..=13, 1) => FrameFormat::NikonNef,
+                    (10, _) | (11..=13, 2) => FrameFormat::Packed,
+                    (12..=13, 3) => FrameFormat::Missing,
                     _ => return Err(invalid("ZRV 帧编码标记无效")),
                 };
+                let dropped = format == FrameFormat::Missing;
                 let bytes = word(&h, 2);
                 let ordinal = word(&h, 3);
-                if (packed && bytes as usize != info.packed_bytes()) || (bytes == 0) != dropped
+                if (format == FrameFormat::Packed && bytes as usize != info.packed_bytes()) || (bytes == 0) != dropped
                     || u64::from(bytes) > info.max_nef_bytes()
                     || ordinal == 0
                     || previous.is_some_and(|v| v.checked_add(1) != Some(ordinal))
@@ -152,8 +153,8 @@ pub(super) fn open(mut reader: BufReader<File>, size: u64, header: &[u8; 64]) ->
                 {
                     return Err(invalid("ZRV 黑电平无效"));
                 }
-                index.frames.push(VideoFrame { payload: offset + 64, bytes, ordinal, packed });
-                frame_details.push(FrameDetails::from_header(&h));
+                index.frames.push(VideoFrame { payload: offset + 64, bytes, ordinal, format });
+                frame_details.push(FrameDetails::from_header(&h, format));
                 info.frames += 1;
                 info.dropped_frames += u32::from(dropped);
                 info.black_level = level.map(|v| v as u16);
@@ -283,20 +284,13 @@ impl Index {
         data: &mut Vec<u8>,
     ) -> io::Result<FrameFormat> {
         let frame = self.frames.get(self.next).ok_or_else(|| invalid("没有更多 RAW 帧"))?;
-        let format = if frame.bytes == 0 {
-            FrameFormat::Missing
-        } else {
+        if frame.format != FrameFormat::Missing {
             reader.seek(SeekFrom::Start(frame.payload))?;
             data.resize(frame.bytes as usize, 0);
             reader.read_exact(data)?;
-            if frame.packed {
-                FrameFormat::Packed
-            } else {
-                FrameFormat::NikonNef
-            }
-        };
+        }
         self.next += 1;
-        Ok(format)
+        Ok(frame.format)
     }
 
     pub(super) fn samples_until(&self, frame: u32) -> u64 {

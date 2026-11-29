@@ -9,7 +9,7 @@
 | FX 4K UHD | 3826 × 2158 | 23.976、25、29.97p |
 | FX 1080p | 2070 × 1166 | 23.976、25、29.97、50、59.94p |
 
-RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，普通视频目标跟随原厂设置。分段默认「不分段」，也可选 4、8、16、32 GiB。超时默认复制上一帧，可切换为黑帧或停止录制。4K 的无损压缩默认「全部」，1080p 保存打包 RAW12。启用麦克风时，ZRV 可保存 48 kHz 双声道 PCM。CFexpress 的实际持续速度和场景决定实拍帧的比例。
+RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，普通视频目标跟随原厂设置。分段默认「不分段」，也可选 4、8、16、32 GiB。超时默认复制上一帧，可切换为黑帧或停止录制。4K 和 1080p 的无损压缩均默认「全部」。选择「关闭」可保存未压缩的打包 RAW12。启用麦克风时，ZRV 可保存 48 kHz 双声道 PCM。CFexpress 的实际持续速度和场景决定实拍帧的比例。
 
 所有 RAW 菜单选项与其他扩展共用 SD 卡根目录的 `Z72APP.CFG`。已有扩展设置可保留。RAW 设置首次使用时从默认值开始。检测到不支持的录制规格时会在 RAW 目标卡根目录写入 `Z72FPnnn.LOG`。
 
@@ -19,7 +19,7 @@ RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，
 
 Open **RAW video recording** below **Video file type** in the video shooting menu. Record ZRV alone or alongside normal video. Files use the Nikon video folder, and paired recordings share a basename. When splitting is enabled, `.ZRV` is followed by `.Z00`, `.Z01`, and so on.
 
-FX UHD records 3826 × 2158 RAW12 at 23.976, 25, or 29.97p. FX 1080p records 2070 × 1166 RAW12 at 23.976, 25, 29.97, 50, or 59.94p. RAW is off by default and shares `Z72APP.CFG` with the other extensions. An unsupported recording format is logged as `Z72FPnnn.LOG` in the root of the selected RAW card.
+FX UHD records 3826 × 2158 RAW12 at 23.976, 25, or 29.97p. FX 1080p records 2070 × 1166 RAW12 at 23.976, 25, 29.97, 50, or 59.94p. Lossless compression defaults to All frames for both UHD and 1080p. Select Off to record uncompressed packed RAW12. RAW is off by default and shares `Z72APP.CFG` with the other extensions. An unsupported recording format is logged as `Z72FPnnn.LOG` in the root of the selected RAW card.
 
 Open the first segment in the [Windows converter](../releases/ZRV-CinemaDNG.exe) to combine all segments. Paired recordings can use the camera's frame map to align CinemaDNG to the MOV. The converter fills the leading gap with black and applies the selected replacement to timed-out RAW frames. ZRV can contain 48 kHz stereo PCM and the starting camera orientation.
 
@@ -70,6 +70,13 @@ Each landscape pair uses the same frame number from the MOV-synced CinemaDNG seq
 ![4K 29.97p 双录的同步完成截图，输出与 MOV 同为 2736 帧 / Completed MOV sync with 2,736 frames](images/z7ii-zrv-mov-sync-uhd.png)
 
 ## 版本更新 / Version history
+
+### v0.1.0-preview.52
+
+- FX 1080p 的 RAW 视频接入原厂 NEF 硬件无损压缩。「全部」逐帧编码，「混合」在编码器忙或输出超限时可回退到打包 RAW12。
+- 配套的 CinemaDNG 转换器 v1.27.13 支持 1080p NEF 帧，并在「导出详细帧表」中显示逐帧编码和编码耗时。
+- Added Nikon NEF hardware lossless compression for FX 1080p RAW video. All frames uses NEF for every captured frame. Mixed can fall back to packed RAW12 when the encoder is busy or the output exceeds its limit.
+- CinemaDNG converter v1.27.13 supports 1080p NEF frames. The detailed frame report includes the codec and encoding time for each frame.
 
 ### v0.1.0-preview.51
 

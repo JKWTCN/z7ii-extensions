@@ -320,7 +320,7 @@ impl ClipSequence {
     pub fn export_frame_details(&self, path: &Path) -> io::Result<()> {
         let mut report = tempfile::NamedTempFile::new_in(folder(path))?;
         let mut out = BufWriter::new(report.as_file_mut());
-        out.write_all("\u{feff}分段,源帧号,本段帧号,序列内时间（秒）,帧类型,载荷字节,取帧耗时（毫秒）,写入开始计时（毫秒）,写入耗时（毫秒）,写入时队列深度\r\n".as_bytes())?;
+        out.write_all("\u{feff}分段,源帧号,本段帧号,序列内时间（秒）,帧类型,载荷字节,取帧耗时（毫秒）,写入开始计时（毫秒）,写入耗时（毫秒）,写入时队列深度,帧编码,编码耗时（毫秒）\r\n".as_bytes())?;
         let mut position = 0;
         for (label, clip) in &self.parts {
             for (local, frame) in clip.frame_details.iter().enumerate() {
@@ -329,9 +329,18 @@ impl ClipSequence {
                 write!(out, "{label},{},{},{seconds:.6},{kind},{},{},",
                     frame.ordinal, local + 1, frame.bytes, frame.copy_ms)?;
                 match &frame.write {
-                    Some(sample) => write!(out, "{},{},{}\r\n", sample.start_tick, sample.elapsed_ms, sample.queued)?,
-                    None => out.write_all(b",,\r\n")?,
+                    Some(sample) => write!(out, "{},{},{},", sample.start_tick, sample.elapsed_ms, sample.queued)?,
+                    None => out.write_all(b",,,")?,
                 }
+                let codec = match frame.format {
+                    FrameFormat::Missing => "",
+                    FrameFormat::Packed => "RAW12",
+                    FrameFormat::NikonNef => "NEF",
+                    FrameFormat::Lossless { .. } => "软件无损",
+                };
+                write!(out, "{codec},")?;
+                if let Some(ms) = frame.encode_ms { write!(out, "{ms}")?; }
+                out.write_all(b"\r\n")?;
                 position += 1;
             }
         }

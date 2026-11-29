@@ -474,6 +474,11 @@ static u32 packed_uhd;
 #else
 #define packed_uhd 0
 #endif
+#ifdef Z72_RAW_HD_NEF
+static u32 hd_nef;
+#else
+#define hd_nef 0
+#endif
 #ifdef Z72_RAW_STAGED_NEF_TEST
 static void *stage_owner;
 static u32 stage_address;
@@ -1025,6 +1030,21 @@ static u32 encode_with_backup(struct packet *packet,u32 token,struct z72_raw_sta
 
 static u32 copy_crop(struct packet *packet,u32 token,struct z72_raw_status *status)
 {
+#ifdef Z72_RAW_HD_NEF
+    if (hd_nef) {
+        const u32 result=nef_encode(packet,token,status,packet->address);
+        log.nef.last_error_ordinal=result==RAW_COPY_OK ? 0 : packet->ordinal;
+        log.nef.last_error_result=result==RAW_COPY_OK ? 0 : result;
+        if (result==RAW_COPY_OK) {
+            log.nef.last_error_stage=0;
+            packet->reserved[7]=MIXED_NEF;
+            return result;
+        }
+        if (log.compression.choice!=RAW_COMPRESSION_MIXED ||
+            (result!=NEF_UNAVAILABLE && result!=NEF_OVERSIZE)) return result;
+        packet->reserved[3]=packet->reserved[4]=0;
+    }
+#endif
 #ifdef Z72_RAW_NEF_STREAM
     if (z72_mode==&z72_uhd && !packed_uhd) {
 #ifdef Z72_RAW_STAGED_NEF_TEST
@@ -1602,7 +1622,7 @@ static void capture_step(void)
         }
 #endif
 #ifdef Z72_RAW_NEF_QUIET_STOP
-        if (z72_mode==&z72_uhd && (footer.copy_result==NEF_STOPPING || nef_capture_stopping())) {
+        if ((z72_mode==&z72_uhd || hd_nef) && (footer.copy_result==NEF_STOPPING || nef_capture_stopping())) {
             finish(load(&stop_requested) ? USER_STOP : NATIVE_STOP);
             return;
         }
@@ -1659,8 +1679,11 @@ static void capture_step(void)
 #endif
     if (backlog+1u>footer.peak_queue) footer.peak_queue=backlog+1u;
 #ifdef Z72_RAW_MOV_SYNC_HD
-    /* Tagged HD identifies packed RAW separately from a zero-payload drop. */
-    if (z72_mode==&z72_hd && packet->reserved[7]!=MIXED_DROPPED && (load(&mov_sync.enabled)
+    if (z72_mode==&z72_hd && packet->reserved[7]!=MIXED_DROPPED
+#ifdef Z72_RAW_HD_NEF
+        && packet->reserved[7]!=MIXED_NEF
+#endif
+        && (load(&mov_sync.enabled)
 #ifdef Z72_RAW_LIVE_REANCHOR
         || header[1]==MIXED_VERSION
 #endif
@@ -2042,8 +2065,23 @@ static int write_hd_packet(u32 index)
     struct packet *packet=queued_packet(index);
 #ifdef Z72_RAW_HD_MXIC_PAIR
     if (packet->reserved[7]!=MIXED_DROPPED) {
+#ifdef Z72_RAW_HD_NEF
+        const u32 span=packet_span();
+        if (hd_nef) {
+            /* A rejected encode may have touched this slot's packed padding. */
+            const u32 used=64u+clip_pixel_bytes();
+            invalidate_dma_pixels((u32)packet+used,span-used);
+            CALL(0x10361035u,void,void *,u32)((unsigned char *)packet+used,span-used);
+            clean_bytes((unsigned char *)packet+used,span-used);
+        }
+        const int saved=clip_path[0]=='A' ? write_frame_bulk((const unsigned char *)packet,span,same_card_cfexpress()) :
+                        hd_live_capture() ? write_timed_bulk(packet,span,0) : write_bytes(packet,span);
+        if (saved && packet->reserved[7]==MIXED_RAW12) ++log.mixed.packed_written;
+        return saved;
+#else
         if (clip_path[0]=='A') return write_frame_bulk((const unsigned char *)packet,packet_span(),same_card_cfexpress());
         return hd_live_capture() ? write_timed_bulk(packet,packet_span(),0) : write_bytes(packet,packet_span());
+#endif
     }
     /* The preceding frame may have retained FS_LOCK for a second write. */
     release_volume_lock();
@@ -2068,7 +2106,7 @@ static struct {
 } same_card_pages;
 #endif
 
-static int write_uhd_packet(u32 index)
+static int write_aligned_packet(u32 index)
 {
     struct packet *packet=queued_packet(index);
     unsigned char *start=stream_packet(packet,index);
@@ -2182,7 +2220,7 @@ static int write_uhd_packet(u32 index)
 #ifdef Z72_RAW_PCM_SAME_CARD_PAGES
     const u32 pos_before=(u32)file_bytes;
 #ifdef Z72_RAW_PCM_BOUNDED_WRITE
-    if (!write_frame_bulk(start+head,bulk,same_card_pages.enabled)) {
+    if (!write_frame_bulk(start+head,bulk,same_card_pages.enabled || (hd_nef && same_card_cfexpress()))) {
 #elif defined(Z72_RAW_PCM_BATCH_WRITE)
     if (!write_timed_bulk(start+head,bulk,same_card_pages.enabled
 #if defined(Z72_RAW_PCM_SEGMENTS) && !defined(Z72_RAW_SIZE_SPLIT)
@@ -2248,7 +2286,7 @@ static int write_uhd_packet(u32 index)
 static int write_queued_uhd(u32 index)
 {
     const struct packet *packet=queued_packet(index);
-    const int saved=write_uhd_packet(index);
+    const int saved=write_aligned_packet(index);
     if (header[1]==MIXED_VERSION && packet->reserved[7]==MIXED_RAW12) {
         if (saved) ++log.mixed.packed_written;
 #ifdef Z72_RAW_COMPRESSION_MENU
@@ -2259,13 +2297,16 @@ static int write_queued_uhd(u32 index)
     return saved;
 }
 #else
-#define write_queued_uhd write_uhd_packet
+#define write_queued_uhd write_aligned_packet
 #endif
 
 static int write_queued_aligned(u32 index)
 {
     if (z72_mode==&z72_uhd) return write_queued_uhd(index);
 #ifdef Z72_RAW_HD_LIVE_CAPTURE
+#ifdef Z72_RAW_HD_NEF
+    if (hd_nef && queued_packet(index)->reserved[7]==MIXED_NEF) return write_aligned_packet(index);
+#endif
     return write_hd_packet(index);
 #elif defined(Z72_RAW_PCM_AUTO_RATE)
     return write_bytes(queued_packet(index),packet_span());
@@ -2769,6 +2810,9 @@ static void writer_step(void)
 #ifdef Z72_RAW_COMPRESSION_MENU
         const u32 compression=load(&raw_compression_choice);
         packed_uhd=z72_mode==&z72_uhd && compression==RAW_COMPRESSION_OFF;
+#ifdef Z72_RAW_HD_NEF
+        nef_configure_geometry(compression);
+#endif
         log.compression.choice=compression;
 #else
         packed_uhd=z72_mode==&z72_uhd && z72_clip_fps_num==30000u && clip_path[0]=='A';
@@ -2827,7 +2871,7 @@ static void writer_step(void)
         }
 #endif
         const u32 span=packed_uhd ? WRITE_ALIGNMENT+packet_span() :
-                       z72_mode==&z72_uhd ? nef_slot_payload_limit+64u+2u*WRITE_ALIGNMENT+NEF_SLOT_GUARD : packet_span();
+                       z72_mode==&z72_uhd || hd_nef ? nef_slot_payload_limit+64u+2u*WRITE_ALIGNMENT+NEF_SLOT_GUARD : packet_span();
 #else
         const u32 span=packet_span()+(z72_mode==&z72_uhd ? 2u*WRITE_ALIGNMENT : 0u);
 #endif
@@ -2956,12 +3000,12 @@ static void writer_step(void)
 #ifdef Z72_RAW_DROP_EXPIRED
             clip_timeout_choice=load(&raw_timeout_choice);
 #ifdef Z72_RAW_COMPRESSION_MENU
-            if (z72_mode==&z72_uhd
+            if (z72_mode==&z72_uhd || hd_nef
 #ifdef Z72_RAW_LIVE_REANCHOR
                 || clip_timeout_choice!=RAW_TIMEOUT_STOP
 #endif
             ) header[1]=MIXED_VERSION;
-            log.compression.mixed_active=load(&prefetch_enabled);
+            log.compression.mixed_active=load(&prefetch_enabled) || (hd_nef && compression==RAW_COMPRESSION_MIXED);
 #else
             if (private_pool) header[1]=MIXED_VERSION;
 #endif
