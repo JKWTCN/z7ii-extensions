@@ -292,6 +292,7 @@ static u32 gui_update(u32 a,u32 b,u32 c,u32 d)
 #ifdef Z72_BATTERY_PERCENT
     battery_update(output_before&7u,live_orientation);
 #endif
+    pixel_cal_hud_update(output_before&7u);
 #ifdef Z72_PHOTO_ZEBRA
     z72_photo_zebra_update();
 #endif

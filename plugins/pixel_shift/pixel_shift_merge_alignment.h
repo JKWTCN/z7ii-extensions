@@ -82,17 +82,18 @@ static void merge_probe_band(const unsigned short *raw,struct merge_probe_point 
     }
 }
 
-static int merge_fit_shift(long long numerator,long long denominator)
+static int merge_fit_shift(long long numerator,long long denominator,unsigned units_per_pixel)
 {
-    /* Round to a sixteenth of a pixel without requiring a runtime divider. */
+    /* Round to the requested pixel units without a runtime divider. */
     unsigned value=0;
-    long long target=(numerator<0 ? -numerator : numerator)*MERGE_SHIFT_ONE+denominator/2;
-    for (unsigned bit=32;bit;bit>>=1)
+    long long target=(numerator<0 ? -numerator : numerator)*units_per_pixel+denominator/2;
+    for (unsigned bit=2*units_per_pixel;bit;bit>>=1)
         if (denominator*(value|bit)<=target) value|=bit;
     return numerator<0 ? -(int)value : (int)value;
 }
 
-static int merge_fit_tile(const struct merge_probe_fit *fit,struct merge_offset *offset)
+static int merge_fit_tile_scaled(const struct merge_probe_fit *fit,struct merge_offset *offset,
+                                 unsigned units_per_pixel)
 {
     /* Center the terms so small exposure differences do not look like motion. */
     long long xx=fit->xx-(long long)fit->x*fit->x/MERGE_PROBE_SAMPLES;
@@ -107,8 +108,8 @@ static int merge_fit_tile(const struct merge_probe_fit *fit,struct merge_offset 
     }
     long long det=xx*yy-xy*xy;
     if (!xx || !yy || det<=xx*yy/4) return 0;
-    *offset=(struct merge_offset){merge_fit_shift(yy*xd-xy*yd,det),
-                                  merge_fit_shift(xx*yd-xy*xd,det)};
+    *offset=(struct merge_offset){merge_fit_shift(yy*xd-xy*yd,det,units_per_pixel),
+                                  merge_fit_shift(xx*yd-xy*xd,det,units_per_pixel)};
     return 1;
 }
 
@@ -120,7 +121,7 @@ static int merge_select_fit(const struct merge_probe_fit fit[MERGE_PROBE_TILES],
     unsigned count=0,best=1,best_distance=2*MERGE_SHIFT_LIMIT+1;
     for (unsigned i=0;i<MERGE_PROBE_TILES;++i) {
         struct merge_offset candidate;
-        if (merge_fit_tile(fit+i,&candidate) &&
+        if (merge_fit_tile_scaled(fit+i,&candidate,MERGE_SHIFT_ONE) &&
             merge_near(candidate,nominal,MERGE_SHIFT_LIMIT) &&
             merge_near(candidate,initial,MERGE_SHIFT_LIMIT))
             offsets[count++]=candidate;

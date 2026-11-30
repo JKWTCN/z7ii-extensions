@@ -12,14 +12,34 @@
 
 ### 如何标定
 
-1. 找一张 A4 纸,随机打印几个点.
-2. 相机固定 ISO,快门,白平衡,滤镜,光圈,焦距.确保在光线充足的情况下对焦对上 A4 纸的点,最好画面中除了 A4 纸没有其他东西.
-3. 用像素变化拍摄拍一组 4 张，导出 NEF，用于测量整像素位移。
-4. 在 [Parsek NEFX](../releases/parsek-nefx-gui.exe) 中添加 NEF，选择首张作为参考原片，点击 **仅计算**。检查发生整像素移动的轴，测得的位移绝对值应接近 1 像素。
+使用 `v0.1.0-preview.53` 或更新的 SD 模块，在机内分别标定平时会用的拍摄张数。模块会按该档的正式拍摄顺序逐张测量 X/Y 偏差、微调 D7 指令并复拍验证。
 
-   ![Parsek NEFX 的仅计算结果，显示四张原片的整像素位移](images/ibis-calibration/parsek-calculate-only.png)
+#### 机内自动标定
 
-5. 在 **设定菜单 → 像素变化拍摄 → 半格位移校准** 调整 X/Y 值。每次调整后重拍一组 **16 张**，按拍摄顺序添加原片，再点击 **仅计算**。以首张为参考，第 5 张测 X 轴，第 13 张测 Y 轴，目标位移的绝对值均为约 0.5 像素。
+1. 把相机固定在稳固的三脚架上。选一张平整的哑光印刷图，让文字、线条和图案均匀覆盖画面，横竖都有细节。使用稳定光源，避开反光、大片空白和密集重复纹理。
+2. 用 M 档，固定快门、光圈、ISO 和焦距，手动对焦。开启机身防抖，使用单卡记录，选择 FX 和 L，关闭闪光和包围。标定原片会留在 `DCIM`，32 张档最多拍 132 张 14 位未压缩 NEF，建议预留约 12 GB。
+3. 在 **设定菜单 → 像素变化拍摄 → 拍摄张数** 选 4、8、16 或 32 张，再选 **位移标定 → 自动标定当前张数**。回到取景，全按并松开快门一次。首轮沿用 **开始拍摄延迟**（默认 10 秒）。等待屏幕显示结果，标定中保持相机和目标静止。
+4. 看到 **网格标定已保存** 后，选 **开启（单组）** 或 **开启（连续）**，用同一张数、同一构图、0 秒拍摄间隔拍一组普通摇摇乐复核。后续同档拍摄会自动读取保存的标定表。其他档位需分别标定。已有的 16 张 `Z72PCAL0.DAT` 可继续使用。
+
+每轮最后会多拍一张中心用于估计组内漂移。机内最多拍 4 轮，从第二轮起，只有一整轮的位移帧全部取得可信测量且每轴误差绝对值都在 **0.125 RAW 像素**以内才会保存。遇到 `no_fit` 时，先检查对焦、光线和画面纹理。末尾中心为 `drift_unusable` 时，先检查机身、三脚架和被摄体是否移动。
+
+如需比较标定前后，可在尚无启用标定表的 16 或 32 张档先拍一组作为基线，再做自动标定，然后用相同构图和曝光复拍。手动半格 X/Y 参数仍可在 **位移标定** 中调整。
+
+#### 用 AI 核对结果
+
+把这次标定在卡上的完整 `PC000001/TRACE.CSV`（编号随次数变化）交给能读取文件并执行计算的 AI，可复制下面这段。
+
+> 请用代码按 `mode_shots` 和 `round` 分组分析 CSV。用 `shot=2…mode_shots` 的 `error_x_px`、`error_y_px` 计算每轮有效帧数、每轴最大绝对误差和 RMS，列出缺测或任一轴超过 0.125 RAW 像素的帧，附 `shot`、`grid`、`nef` 和 D7 指令。另报告末尾中心的 `raw_x_px`、`raw_y_px` 漂移。结合 `run_result`、首尾参考有效性和末轮完整性判断是否通过复验并保存。缺测保持为空。仅有 CSV 时，结论限于机内测量。
+
+独立复测可附同一轮的 NEF，让 AI 在未插值的绿色 Bayer 平面上做多区域亚像素配准，按首尾中心和拍摄时间估计漂移，再与 CSV 的理想位置和实测值比较。复核普通拍摄组时，按同档 CSV 的拍摄顺序对照理想位置，只有取得该组的独立中心参考测量时才校正漂移。
+
+#### Parsek NEFX 的使用局限
+
+**仅计算**适合桌面初查。选同一轮的首张为参考，查看每帧的平移、旋转、相关系数和跳过记录。该功能一次支持 2 至 32 张 NEF。32 张档的标定轮共 33 张，可先测前 32 张，再用同一首张和末尾中心单独测一次。[Parsek NEFX](../releases/parsek-nefx-gui.exe)
+
+![Parsek NEFX 的仅计算结果，显示四张原片的整像素位移](images/ibis-calibration/parsek-calculate-only.png)
+
+Parsek 将每个 2×2 Bayer 单元平均后，用灰度金字塔拟合整幅画面的平移和旋转。画面漂移、被摄体移动及局部纹理都可能影响结果。平移显示到三位小数，相关系数衡量整幅画面的匹配程度。亚像素测量可信度应结合重复拍摄、各区域的测量一致性和跳过帧来判断。实拍 `DSC_9290–9305` 组的二维 RMS，Parsek 为 0.16 px，局部 RAW 配准为 0.10–0.11 px。误差接近机内门槛时，先核对完整 CSV，再用多区域 RAW 配准独立复测。[实拍数据对比](pixel-shift-measurements.md)
 
 ### Why calibrate?
 
@@ -33,14 +53,34 @@ The two images below compare color fringing along an edge in a merge made withou
 
 ### How to calibrate
 
-1. Print a few randomly placed dots on a sheet of A4 paper.
-2. Keep ISO, shutter speed, white balance, filters, aperture, and focal length fixed. Focus on the dots in good light and fill the frame with the paper if possible.
-3. Capture a four-shot pixel shift series and copy the NEFs to your computer to measure the full-pixel movement.
-4. Add the NEFs to [Parsek NEFX](../releases/parsek-nefx-gui.exe), use the first shot as the reference, and select **Calculate only**. On the axis that moved by a full pixel, the absolute offset should be close to 1 pixel.
+Use SD module `v0.1.0-preview.53` or later to calibrate each shot count you use. The camera measures the X and Y error of each frame in the regular shooting order, adjusts its D7 command, and captures another round to verify the result.
 
-   ![Parsek NEFX Calculate only results showing full-pixel movement in a four-shot series](images/ibis-calibration/parsek-calculate-only.png)
+#### In-camera automatic calibration
 
-5. Adjust X and Y in **Setup Menu → Pixel shift shooting → Half-step calibration**. After each adjustment, capture a **16-shot** series, add the NEFs in capture order, and run **Calculate only** again. With the first shot as the reference, use shot 5 to measure X and shot 13 to measure Y. Aim for an absolute offset of about 0.5 pixels on each axis.
+1. Use a sturdy tripod and a flat, matte printed target with horizontal and vertical detail across the frame. Use steady lighting and avoid reflections, large blank areas, and dense repeating patterns.
+2. Use manual exposure and focus. Keep the shutter speed, aperture, ISO, and focal length fixed. Enable in-body vibration reduction, use single-card recording, select FX/L, and turn off flash and bracketing. The originals stay in `DCIM`. Allow about 12 GB for the maximum 132 uncompressed 14-bit NEFs in a 32-shot calibration.
+3. Go to **Setup Menu → Pixel shift shooting**, choose 4, 8, 16, or 32 shots, then select **Shift calibration → Calibrate current shot count**. Return to live view, fully press and release the shutter once, and wait for the result without moving the camera or target. The first round uses **Start delay** (10 seconds by default).
+4. Once **Grid calibration saved** appears, select **On (single set)** or **On (continuous)** and capture a regular series with the same shot count and composition and a zero-second shot interval. Later series of that count load the profile automatically. Calibrate other counts separately. Existing 16-shot `Z72PCAL0.DAT` files remain compatible.
+
+Each round adds a closing center frame to estimate drift. The camera runs up to four rounds and can save from round two onward. Saving requires reliable measurements from every displacement frame in a single round, with an absolute error of **0.125 RAW pixels or less on each axis**. If the log shows `no_fit`, check focus, lighting, and texture. If the center frame shows `drift_unusable`, check for movement of the camera, tripod, or target.
+
+For a before-and-after comparison, capture a baseline series in 16- or 32-shot mode while the count has no active profile. Calibrate the same count, then repeat the series with the same composition and exposure. The manual X and Y half-step settings are available under **Shift calibration**.
+
+#### Check the result with AI
+
+Attach the full `TRACE.CSV` from the numbered directory for the run, such as `PC000001`, and use this prompt.
+
+> Use code to group the CSV by `mode_shots` and `round`. For shots 2 through `mode_shots`, report the valid-frame count, maximum absolute error and RMS per axis, and any missing frame or frame exceeding 0.125 RAW pixels on either axis. List the shot, grid, NEF and D7 values for those frames. Report the closing center frame's RAW drift separately. Use `run_result`, the reference and drift-anchor status, and final-round coverage to assess verification and saving. Keep missing values blank. Limit CSV-only conclusions to the camera's own measurements.
+
+For independent verification, attach the matching NEFs for multi-region subpixel registration on undemosaiced green Bayer planes. Estimate drift from the center frames and capture times, then compare the measured shifts with the ideal and measured positions in the CSV. For regular series, match shots to the ideal positions in the CSV for that shot count. Apply drift correction only when there are independent center reference measurements for that series.
+
+#### Parsek NEFX limitations
+
+**Calculate only** is useful for an initial desktop check. Set the first shot of the round as the reference and inspect the translation, rotation, correlation, and skipped frames. It accepts 2 to 32 NEFs at a time. For a 33-frame round in 32-shot mode, measure the first 32 frames together, then measure the first and closing center frames as a pair. [Parsek NEFX](../releases/parsek-nefx-gui.exe)
+
+![Parsek NEFX Calculate only results showing full-pixel movement in a four-shot series](images/ibis-calibration/parsek-calculate-only.png)
+
+Parsek averages each 2×2 Bayer cell and fits a whole-image translation and rotation using a grayscale pyramid. Drift, subject movement, and local texture can affect the fit. Translation is displayed to three decimal places and correlation describes the whole-image match. Assess subpixel reliability using repeat captures, agreement across regions, and any skipped frames. In the `DSC_9290–9305` series, Parsek reported a 2D RMS error of 0.16 px, compared with 0.10–0.11 px from local RAW registration. For results near the camera's verification threshold, check the full CSV and independently register multiple RAW regions. [Camera measurements](pixel-shift-measurements.md)
 
 ## 版本更新 / Version history
 

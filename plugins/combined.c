@@ -29,6 +29,7 @@
 #include "z72.h"
 
 static void cloud_before_live_update(void);
+static void pixel_cal_hud_update(z72_u32 output_before);
 static void cloud_restore_selection(void);
 static void cloud_combined_picture_key(z72_u32 key);
 static z72_u32 cloud_i_input(z72_u32 key);

@@ -157,6 +157,12 @@ enum {
     Z72_TEXT_PIXEL_MERGE_CANCELLING,Z72_TEXT_PIXEL_MERGE_SAVED,Z72_TEXT_PIXEL_MERGE_NO_CA,
     Z72_TEXT_PIXEL_MERGE_FAILED,Z72_TEXT_PIXEL_MERGE_CANCELLED,
     Z72_TEXT_PIXEL_MERGE_PREVIOUS,Z72_TEXT_PIXEL_MERGE_NEXT,Z72_TEXT_PIXEL_MERGE_BLANK,
+    Z72_TEXT_GRID_CAL_START,Z72_TEXT_GRID_CAL_RESET,Z72_TEXT_GRID_CAL_ARMED,Z72_TEXT_GRID_CAL_RUNNING,
+    Z72_TEXT_GRID_CAL_SAVED,Z72_TEXT_GRID_CAL_CAPTURE,Z72_TEXT_GRID_CAL_FIT,Z72_TEXT_GRID_CAL_VERIFY,
+    Z72_TEXT_GRID_CAL_CARD,Z72_TEXT_GRID_CAL_MANUAL,Z72_TEXT_GRID_CAL_CANCELLED,
+    Z72_TEXT_GRID_CAL_LOG_FAILED,Z72_TEXT_GRID_CAL_SAVED_LOG_FAILED,Z72_TEXT_GRID_CAL_RESTORE_FAILED,
+    Z72_TEXT_GRID_CAL_HUD_PREPARE,Z72_TEXT_GRID_CAL_HUD_CAPTURE,Z72_TEXT_GRID_CAL_HUD_ANALYZE,
+    Z72_TEXT_GRID_CAL_HUD_WRITE=Z72_TEXT_GRID_CAL_HUD_CAPTURE+8,
 #endif
 #ifdef Z72_FTP_FULL
     Z72_TEXT_FTP_MARK,
@@ -304,7 +310,8 @@ static inline int z72_menu_locale_install(void)
          u"Pixel shift shooting",u"Pixel shift mode",u"Number of shots",u"Start delay",u"Shot interval",
          u"On (continuous)",u"On (single set)",u"Off",u"4 shots",u"8 shots",u"16 shots",u"32 shots",
          u"0 s",u"1 s",u"2 s",u"3 s",u"5 s",u"10 s",
-         u"Half-step calibration",u"X half-step",u"Y half-step",PIXEL_CAL_VALUES PIXEL_MERGE_EN,
+         u"Shift calibration",u"X half-step",u"Y half-step",PIXEL_CAL_VALUES PIXEL_MERGE_EN,
+         u"Calibrate current shot count",u"Disable for current shot count",u"Exit menu and press shutter",u"Calibrating…",u"Grid calibration saved",u"Calibration capture failed",u"RAW alignment unreliable",u"Grid did not converge",u"Calibration save failed",u"Calibration disabled",u"Calibration canceled",u"Calibration CSV failed",u"Grid saved, CSV failed",u"Restore settings failed",u"Preparing calibration",u"Cal. 1/4  Shooting",u"Cal. 1/4  Analyzing",u"Cal. 2/4  Shooting",u"Cal. 2/4  Analyzing",u"Cal. 3/4  Shooting",u"Cal. 3/4  Analyzing",u"Cal. 4/4  Shooting",u"Cal. 4/4  Analyzing",u"Saving calibration log",
 #endif
 #ifdef Z72_FTP_FULL
          u"Mark/unmark for FTP",u"Transfer status",u"Edit FTP profile",
@@ -356,7 +363,8 @@ static inline int z72_menu_locale_install(void)
          u"像素变化拍摄",u"像素变化拍摄模式",u"拍摄张数",u"开始拍摄延迟",u"拍摄间隔",
          u"开启（连续）",u"开启（单组）",u"关闭",u"4 张",u"8 张",u"16 张",u"32 张",
          u"0 秒",u"1 秒",u"2 秒",u"3 秒",u"5 秒",u"10 秒",
-         u"半格位移校准",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_CN,
+         u"位移标定",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_CN,
+         u"自动标定当前张数",u"停用当前张数标定",u"请回到取景并按快门",u"正在标定…",u"网格标定已保存",u"标定拍摄失败",u"RAW 配准可信度不足",u"多轮标定未收敛",u"标定保存失败",u"已停用当前张数标定",u"标定已取消",u"标定 CSV 写入失败",u"标定已保存，CSV 写入失败",u"拍摄设置恢复失败",u"准备自动标定",u"标定 1/4 拍摄中",u"标定 1/4 分析中",u"标定 2/4 拍摄中",u"标定 2/4 分析中",u"标定 3/4 拍摄中",u"标定 3/4 分析中",u"标定 4/4 拍摄中",u"标定 4/4 分析中",u"正在写入标定日志",
 #endif
 #ifdef Z72_FTP_FULL
          u"选择以FTP发送/取消",u"传输状态",u"编辑 FTP 配置",
@@ -407,7 +415,8 @@ static inline int z72_menu_locale_install(void)
          u"像素變化拍攝",u"像素變化拍攝模式",u"拍攝張數",u"開始拍攝延遲",u"拍攝間隔",
          u"開啟（連續）",u"開啟（單組）",u"關閉",u"4 張",u"8 張",u"16 張",u"32 張",
          u"0 秒",u"1 秒",u"2 秒",u"3 秒",u"5 秒",u"10 秒",
-         u"半格位移校準",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_TW,
+         u"位移標定",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_TW,
+         u"自動標定目前張數",u"停用目前張數標定",u"請回到取景並按快門",u"正在標定…",u"網格標定已儲存",u"標定拍攝失敗",u"RAW 配準可信度不足",u"多輪標定未收斂",u"標定儲存失敗",u"已停用目前張數標定",u"標定已取消",u"標定 CSV 寫入失敗",u"標定已儲存，CSV 寫入失敗",u"拍攝設定恢復失敗",u"準備自動標定",u"標定 1/4 拍攝中",u"標定 1/4 分析中",u"標定 2/4 拍攝中",u"標定 2/4 分析中",u"標定 3/4 拍攝中",u"標定 3/4 分析中",u"標定 4/4 拍攝中",u"標定 4/4 分析中",u"正在寫入標定日誌",
 #endif
 #ifdef Z72_FTP_FULL
          u"選擇以FTP傳送/取消",u"傳輸狀態",u"編輯 FTP 設定",

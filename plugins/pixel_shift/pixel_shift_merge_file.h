@@ -44,7 +44,7 @@ struct merge_source {
 struct merge_color {
     unsigned black[3], gain[3], orientation;
 };
-static struct merge_source merge_sources[PIXEL_MAX_SHOTS];
+static struct merge_source merge_sources[PIXEL_MAX_SHOTS+1];
 
 static int merge_open_read(z72_u32 file[10],const char *path)
 {

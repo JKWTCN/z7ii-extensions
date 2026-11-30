@@ -3,6 +3,12 @@
 #define PIXEL_LOAD(var) __atomic_load_n(&(var),__ATOMIC_ACQUIRE)
 #define PIXEL_STORE(var,value) __atomic_store_n(&(var),(value),__ATOMIC_RELEASE)
 
+static int pixel_cal_powering_off(void)
+{
+    /* SysC BootShutDown owns both request bytes and the shutdown phase. */
+    return BYTE(0xb2098509u) || BYTE(0xb2098521u) || BYTE(0xb20984e8u);
+}
+
 #include "pixel_shift_vr.h"
 #include "pixel_shift_nef_file.h"
 
@@ -124,8 +130,10 @@ static int pixel_capture_idle(void)
 }
 
 #include "pixel_shift_capture_settings.h"
+#include "ibis_grid_calibration.h"
+#include "ibis_grid_calibration_hud.h"
 
-static void pixel_target(unsigned i,z72_u32 steps,z72_u32 *x,z72_u32 *y)
+static void pixel_target(unsigned i,z72_u32 steps,int *x,int *y)
 {
     /* Each group of four samples the four Bayer phases one pixel apart. */
     static const unsigned char corners[][2]={{0,0},{1,0},{1,1},{0,1}};
@@ -137,7 +145,8 @@ static void pixel_target(unsigned i,z72_u32 steps,z72_u32 *x,z72_u32 *y)
 
 static int pixel_cancelled(void)
 {
-    return PIXEL_LOAD(pixel_mode)==PIXEL_OFF || !pixel_photo_view();
+    return pixel_cal_powering_off() || !pixel_photo_view() ||
+        (!PIXEL_LOAD(pixel_cal_job) && PIXEL_LOAD(pixel_mode)==PIXEL_OFF);
 }
 
 static int pixel_running(void)
@@ -155,7 +164,8 @@ static int pixel_shutter_event(z72_u32 callback)
         PIXEL_STORE(pixel_full_owned,1);
         return 1;
     }
-    if (!PIXEL_LOAD(pixel_tasks_started) || PIXEL_LOAD(pixel_mode)==PIXEL_OFF || !pixel_photo_view()) return 0;
+    if (!PIXEL_LOAD(pixel_tasks_started) || pixel_cal_powering_off() || !pixel_photo_view() ||
+        (PIXEL_LOAD(pixel_mode)==PIXEL_OFF && !PIXEL_LOAD(pixel_cal_armed))) return 0;
 
     PIXEL_STORE(pixel_full_owned,1);
     if (PIXEL_LOAD(reply)==0x102u) return 1;
@@ -165,10 +175,16 @@ static int pixel_shutter_event(z72_u32 callback)
     } while (!__atomic_compare_exchange_n(&pixel_state,&state,PIXEL_STARTING,0,
                                           __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
     PIXEL_STORE(pixel_review_request,0);
+    unsigned calibrate=__atomic_exchange_n(&pixel_cal_armed,0,__ATOMIC_ACQ_REL);
+    PIXEL_STORE(pixel_cal_job,calibrate);
+    if (calibrate) {
+        PIXEL_STORE(pixel_cal_status[pixel_cal_index(calibrate)],PIXEL_CAL_RUNNING);
+        PIXEL_STORE(pixel_cal_hud_text,Z72_TEXT_GRID_CAL_HUD_PREPARE);
+    }
     pixel_pressed_at=pixel_tick();
-    pixel_count=4u<<PIXEL_LOAD(pixel_count_index);
+    pixel_count=calibrate ? calibrate : 4u<<PIXEL_LOAD(pixel_count_index);
     pixel_delay=pixel_delays[PIXEL_LOAD(pixel_delay_index)];
-    pixel_gap=pixel_gaps[PIXEL_LOAD(pixel_gap_index)];
+    pixel_gap=calibrate ? 0 : pixel_gaps[PIXEL_LOAD(pixel_gap_index)];
     PIXEL_STORE(pixel_state,PIXEL_RUNNING);
     return 1;
 }
@@ -189,11 +205,10 @@ static int pixel_capture_ready(int require_prepared)
         (CALL(0x10229fddu,z72_u32,void)() || CALL(0x103bbb37u,z72_u32,void)()==2);
 }
 
-static int pixel_wait_capture(z72_u32 start)
+static int pixel_wait_capture(z72_u32 start,z72_u32 delay_ms)
 {
-    const z72_u32 delay_ms=pixel_delay*1000u;
     while (pixel_tick()-start<delay_ms+12000u) {
-        if (pixel_cancelled()) return 0;
+        if (PIXEL_LOAD(pixel_cal_job) ? pixel_cal_stop_requested() : pixel_cancelled()) return 0;
         if (pixel_tick()-start>=delay_ms && pixel_capture_ready(0)) return 1;
         pixel_sleep(100);
     }
@@ -272,7 +287,7 @@ static void pixel_capture_worker(void *arg)
             continue;
         }
         pixel_release_result=1;
-        if (pixel_capture_ready(1) && pixel_settings_match()) {
+        if (pixel_capture_ready(1) && pixel_settings_match() && !pixel_cal_powering_off()) {
             PIXEL_STORE(pixel_observe_file,1);
             pixel_release_result=CALL(0x103ba6ebu,z72_u32,const z72_u32 *,
                 z72_u32 (*)(z72_u32,z72_u32,z72_u32,z72_u32))(settings,pixel_release_done);
@@ -292,6 +307,7 @@ static int pixel_take_frame(void)
     do {
         z72_u32 job=PIXEL_LOAD(pixel_job),file=PIXEL_LOAD(pixel_file_result);
         if (job==3 && pixel_capture_idle() && (file || pixel_release_result)) break;
+        if (PIXEL_LOAD(pixel_cal_job) && pixel_cal_powering_off()) break;
         /* F040 shares the VR dispatcher with the native exposure. */
         pixel_sleep(50);
     } while (pixel_tick()-submitted<15000u);
@@ -309,14 +325,17 @@ static int pixel_raw_vr_idle(void)
     return pixel_capture_idle() && !WORD(VR_CAPTURE_PENDING) && bus_idle();
 }
 
-static int pixel_wait_between_frames(struct d2_settings *saved)
+static int pixel_wait_between_frames(struct d2_settings *saved,int calibrating,z72_u32 *status)
 {
     for (z72_u32 i=0;i<30;++i) {
-        if (pixel_cancelled()) return 0;
+        if (calibrating ? pixel_cal_stop_requested() : pixel_cancelled()) return 0;
         if (pixel_capture_ready(1) && pixel_raw_vr_idle()) {
             struct vr_sample sample;
             read_sample(&sample);
-            if (sample.status==0x102u) return 0;
+            if (sample.status==0x102u) {
+                if (status) *status=sample.status;
+                return 0;
+            }
             if (!sample.status && near_center(&sample) && settled(&sample) && wait_bus(100) &&
                 (sample.telemetry[VR_REPORT]==VR_NORMAL ||
                  sample.telemetry[VR_REPORT]==VR_HOLD) && snapshot_d2(saved)) return 1;
@@ -326,52 +345,151 @@ static int pixel_wait_between_frames(struct d2_settings *saved)
     return 0;
 }
 
-static int pixel_capture_series(struct d2_settings *saved)
+static int pixel_capture_grid(struct d2_settings *saved,unsigned count,z72_u32 *ids,struct pixel_cal_round *round,
+                              const struct pixel_cal_target *points)
 {
     static unsigned char payload[]={0,0,0,0,0,16,16,0,0,2};
     static const struct vr_request command={.opcode=0xf1f1,.payload=payload};
     struct vr_sample center;
-    z72_u32 ids[PIXEL_MAX_SHOTS],count=pixel_count,gap_ms=pixel_gap*1000u,frame_started=0;
+    z72_u32 gap_ms=pixel_gap*1000u,frame_started=0;
     z72_u32 steps=PIXEL_LOAD(pixel_half_steps);
-    unsigned columns=count==PIXEL_COLUMN_ORDER_SHOTS,i=0;
+    unsigned shots=round ? round->shots : count,i=0;
     int position_issued=0;
+    unsigned stage=0;
+    z72_u32 result=0;
     for (;i<count;++i) {
+        stage=PIXEL_CAL_WAIT_FRAME;
+        result=0;
         while (i && pixel_tick()-frame_started<gap_ms && !pixel_cancelled()) pixel_sleep(50);
-        if (pixel_cancelled()) break;
-        if (i && !pixel_wait_between_frames(saved)) break;
-        z72_u32 x,y;
-        pixel_target(pixel_grid_index(i,columns),steps,&x,&y);
+        /* Calibration may wait while the display returns to photo live view. */
+        if (round && i ? pixel_cal_stop_requested() : pixel_cancelled()) break;
+        if (i && !pixel_wait_between_frames(saved,round!=0,&result)) break;
+        unsigned grid=pixel_cal_grid(i,shots);
+        int x,y;
+        if (points) {
+            x=points[grid].x;
+            y=points[grid].y;
+        } else pixel_target(grid,steps,&x,&y);
+        /* The controller reads signed big-endian 16-bit D7 targets. */
+        payload[0]=(unsigned short)x>>8;
         payload[1]=(unsigned char)x;
+        payload[2]=(unsigned short)y>>8;
         payload[3]=(unsigned char)y;
-        z72_u32 result=send_position(&command,saved);
-        if (may_have_applied(result)) position_issued=1;
-        if (result || !wait_position(i ? &center : 0,-4*(int)x,-4*(int)y,i ? 0 : &center)) break;
+        stage=PIXEL_CAL_SEND_D7;
+        result=send_position(&command,saved);
+        /* Both guards fail before the command reaches the dispatcher. */
+        if (round && (result==0x100u || result==0x104u) &&
+            pixel_wait_between_frames(saved,1,0)) result=send_position(&command,saved);
+        if (may_have_applied(result)) {
+            position_issued=1;
+            if (round) round->commanded|=1ull<<i;
+        }
+        if (result) break;
+        stage=PIXEL_CAL_WAIT_D7;
+        if (!wait_position(i ? &center : 0,-4*(int)x,-4*(int)y,i ? 0 : &center)) break;
         frame_started=pixel_tick();
+        stage=PIXEL_CAL_RELEASE;
         if (!pixel_take_frame()) break;
+        stage=PIXEL_CAL_FILE_ID;
         z72_u32 id=PIXEL_LOAD(pixel_file_id);
         for (unsigned j=0;j<i;++j) if (ids[j]==id) id=0;
         if (!id) break;
         ids[i]=id;
+        if (round) round->times[i]=frame_started;
     }
-    if (!position_issued || !pixel_capture_idle() || PIXEL_LOAD(pixel_job)==2) return 0;
+    if (round && i<count) {
+        round->failed_shot=i+1;
+        round->capture_stage=stage;
+        round->capture_status=result;
+    }
+    if (round && position_issued) round->vr_restore=PIXEL_CAL_VR_RESTORE_PENDING;
+    if (pixel_cal_powering_off() || !position_issued || !pixel_capture_idle() ||
+        PIXEL_LOAD(pixel_job)==2) return 0;
 
     z72_u32 idle_wait=pixel_tick();
     while (!pixel_raw_vr_idle()) {
-        if (!pixel_capture_idle() || pixel_tick()-idle_wait>=1500u) return 0;
+        if (pixel_cal_powering_off() || !pixel_capture_idle() || pixel_tick()-idle_wait>=1500u) return 0;
         pixel_sleep(50);
     }
     /* Native release can replace the D2 parameters on the last shot. */
     if (wait_bus(250)) snapshot_d2(saved);
-    int returned=!send_position(&center_request,saved) && wait_position(0,0,0,0);
-    if (!restore_d2(saved) || !returned || i!=count) return 0;
+    if (pixel_cal_powering_off()) return 0;
+    /* After a failed calibration frame, release control to native VR directly. */
+    int returned=(!round || i==count) && !send_position(&center_request,saved) && wait_position(0,0,0,0);
+    if (pixel_cal_powering_off()) return 0;
+    int restored=restore_d2(saved);
+    if (round) round->vr_restore=restored ? PIXEL_CAL_VR_RESTORED : PIXEL_CAL_VR_RESTORE_FAILED;
+    return restored && returned && i==count;
+}
 
+static int pixel_capture_series(struct d2_settings *saved)
+{
+    z72_u32 ids[PIXEL_MAX_SHOTS],count=pixel_count;
+    unsigned columns=count==PIXEL_COLUMN_ORDER_SHOTS;
+    struct pixel_cal_profile profile;
+    const struct pixel_cal_target *points=pixel_cal_load(count,&profile)>=0 && profile.active ?
+        profile.points : 0;
+    if (!pixel_capture_grid(saved,count,ids,0,points)) return 0;
     z72_u32 group=(ids[0]&0x3fffffe0u)|2u;
-    for (i=0;i<count;++i)
+    for (unsigned i=0;i<count;++i)
         if (nx_tag_file(ids[i],group,pixel_grid_index(i,columns)+1u,count)) return 0;
     return 1;
 }
 
-static int pixel_capture_with_review_deferred(struct d2_settings *saved)
+static int pixel_cal_capture_round(struct d2_settings *saved,struct pixel_cal_round *round,
+                                   const struct pixel_cal_target *points,unsigned shots)
+{
+    CALL(0x10360facu,void *,void *,const void *,z72_u32)(round->targets,points,shots*sizeof(*points));
+    round->shots=shots;
+    int complete=pixel_capture_grid(saved,shots+1,round->ids,round,round->targets);
+    /* Restore while native capture is still idle. RAW registration only
+     * needs the files this round already wrote. */
+    pixel_settings_restore();
+    round->restore_pending=pixel_settings_restore_mask;
+    return complete;
+}
+
+static unsigned pixel_cal_run(struct d2_settings *saved,struct pixel_cal_target *points,unsigned shots)
+{
+    _Static_assert(PIXEL_CAL_ROUNDS==4,"Localized HUD round count");
+    struct pixel_cal_profile profile;
+    if (pixel_cal_load(shots,&profile)>=0 && profile.active) {
+        CALL(0x10360facu,void *,void *,const void *,z72_u32)(points,profile.points,shots*sizeof(*points));
+    } else {
+        z72_u32 steps=PIXEL_LOAD(pixel_half_steps);
+        for (unsigned i=0;i<shots;++i) {
+            int x,y;
+            pixel_target(i,steps,&x,&y);
+            points[i]=(struct pixel_cal_target){(signed char)x,(signed char)y};
+        }
+    }
+    unsigned empty_rounds=0;
+    for (unsigned r=0;;++r) {
+        struct pixel_cal_round *round=&pixel_cal_rounds[r];
+        if (r) {
+            PIXEL_STORE(pixel_cal_hud_text,Z72_TEXT_GRID_CAL_HUD_PREPARE);
+            if (!pixel_wait_capture(pixel_tick(),0) || !pixel_settings_prepare() ||
+                !wait_baseline(saved) || !pixel_capture_ready(1)) return PIXEL_CAL_CAPTURE_FAILED;
+        }
+        PIXEL_STORE(pixel_cal_hud_text,Z72_TEXT_GRID_CAL_HUD_CAPTURE+2*r);
+        if (!pixel_cal_capture_round(saved,round,points,shots)) return PIXEL_CAL_CAPTURE_FAILED;
+        PIXEL_STORE(pixel_cal_hud_text,Z72_TEXT_GRID_CAL_HUD_ANALYZE+2*r);
+        int complete=pixel_cal_measure(round);
+        if (pixel_cal_user_stopped()) return PIXEL_CAL_CANCELLED;
+        if (!(round->raw_valid&1u)) return PIXEL_CAL_FIT_FAILED;
+        /* Even a passing first round needs a second set of RAW measurements. */
+        if (r && complete && pixel_cal_verify(round)) return PIXEL_CAL_SAVED;
+        if (r+1==PIXEL_CAL_ROUNDS) return complete ? PIXEL_CAL_VERIFY_FAILED : PIXEL_CAL_FIT_FAILED;
+
+        int usable=round->drift_valid && (round->raw_valid&((1ull<<shots)-2u));
+        empty_rounds=usable ? 0 : empty_rounds+1;
+        if (empty_rounds==2) return PIXEL_CAL_FIT_FAILED;
+        pixel_cal_adjust_targets(round,points);
+    }
+}
+
+static int pixel_capture_with_review_deferred(struct d2_settings *saved,struct pixel_cal_target *points,
+                                              unsigned calibrate)
 {
     /* The capture controller latches 0308 before the first GUI notification.
      * Mask only its live property value. Do not call the settings writer or
@@ -382,14 +500,17 @@ static int pixel_capture_with_review_deferred(struct d2_settings *saved)
     if (configured>2 || !__atomic_compare_exchange_n(&WORD(PIXEL_REVIEW_CACHE),&original,0,0,
                                                        __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
 
-    int complete=pixel_capture_series(saved);
+    unsigned cal_status=PIXEL_CAL_NONE;
+    if (calibrate) cal_status=pixel_cal_run(saved,points,calibrate);
+    int complete=calibrate ? cal_status==PIXEL_CAL_SAVED : pixel_capture_series(saved);
+    if (calibrate && !complete) PIXEL_STORE(pixel_cal_status[pixel_cal_index(calibrate)],cal_status);
     z72_u32 suspended=0;
     if (configured && !__atomic_compare_exchange_n(&WORD(PIXEL_REVIEW_CACHE),&suspended,configured,0,
                                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) review=0;
     /* Normally the source is silent during the group. Reuse the native
      * GUI event at completion, unless a stock review RPC was already held. */
     z72_u32 empty=0;
-    if (complete && review)
+    if (complete && review && !calibrate)
         __atomic_compare_exchange_n(&pixel_review_request,&empty,PIXEL_REVIEW_EVENT,
                                     0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
     return complete;
@@ -410,9 +531,37 @@ static void pixel_worker(void *arg)
             pixel_sleep(100);
         }
         struct d2_settings saved;
-        int complete=pixel_wait_capture(pixel_pressed_at) && pixel_settings_prepare() &&
-            wait_baseline(&saved) && pixel_capture_ready(1) && pixel_capture_with_review_deferred(&saved);
-        if (!pixel_settings_restore()) complete=0;
+        struct pixel_cal_target points[PIXEL_MAX_SHOTS];
+        unsigned calibrate=PIXEL_LOAD(pixel_cal_job);
+        if (calibrate) {
+            pixel_cal_stop_reason=PIXEL_CAL_STOP_NONE;
+            pixel_cal_refreshed=pixel_tick()-PIXEL_DISPLAY_REFRESH_MS;
+            CALL(0x10361035u,void,void *,z72_u32)(pixel_cal_rounds,sizeof(pixel_cal_rounds));
+        }
+        int complete=pixel_wait_capture(pixel_pressed_at,pixel_delay*1000u) && pixel_settings_prepare() &&
+            wait_baseline(&saved) && pixel_capture_ready(1) &&
+            pixel_capture_with_review_deferred(&saved,points,calibrate);
+        int restored=pixel_settings_restore();
+        if (calibrate) {
+            unsigned mode=pixel_cal_index(calibrate);
+            unsigned result=PIXEL_LOAD(pixel_cal_status[mode]);
+            if (pixel_cal_rounds[0].shots) PIXEL_STORE(pixel_cal_hud_text,Z72_TEXT_GRID_CAL_HUD_WRITE);
+            if (pixel_cal_user_stopped()) result=PIXEL_CAL_CANCELLED;
+            else if (complete) {
+                if (!restored) result=PIXEL_CAL_RESTORE_FAILED;
+                else result=pixel_cal_save(calibrate,points) ? PIXEL_CAL_SAVED : PIXEL_CAL_CARD_FAILED;
+            }
+            else if (result==PIXEL_CAL_RUNNING) result=PIXEL_CAL_CAPTURE_FAILED;
+            if (pixel_cal_rounds[0].shots && !pixel_cal_powering_off() &&
+                !pixel_cal_export(result,pixel_delay,pixel_settings_restore_mask))
+                result=result==PIXEL_CAL_SAVED ? PIXEL_CAL_SAVED_LOG_FAILED : PIXEL_CAL_LOG_FAILED;
+            PIXEL_STORE(pixel_cal_status[mode],result);
+            pixel_cal_hud_finish(result);
+            PIXEL_STORE(pixel_cal_job,0);
+            PIXEL_STORE(pixel_state,PIXEL_IDLE);
+            continue;
+        }
+        if (!restored) complete=0;
         z72_u32 one=PIXEL_ONE;
         __atomic_compare_exchange_n(&pixel_mode,&one,PIXEL_OFF,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
         PIXEL_STORE(pixel_state,complete ? PIXEL_REVIEW_READY : PIXEL_IDLE);
@@ -421,7 +570,8 @@ static void pixel_worker(void *arg)
 
 static int pixel_ready(void)
 {
-    return WORD(PIXEL_REVIEW_DESCRIPTOR)==7 && WORD(PIXEL_REVIEW_DESCRIPTOR+4)==4 &&
+    return pixel_vr_queue_ready() &&
+        WORD(PIXEL_REVIEW_DESCRIPTOR)==7 && WORD(PIXEL_REVIEW_DESCRIPTOR+4)==4 &&
         WORD(PIXEL_REVIEW_DESCRIPTOR+8)==PIXEL_REVIEW_CACHE &&
         WORD(0x10393a2cu)==0x460cb570u && WORD(0x103aa70cu)==0x43f8e92du &&
         WORD(0x103939a0u)==0x4614b5f8u && (unsigned short)HALF(0x103b7cfau)==0xe92du &&

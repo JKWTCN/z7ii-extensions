@@ -31,14 +31,15 @@ static z72_u32 pixel_setting_get(z72_u32 property)
 
 static int pixel_setting_set(z72_u32 property,z72_u32 value)
 {
-    return !CALL(0x106342dfu,z72_u32,z72_u32,z72_u32)(property,value) &&
+    return !pixel_cal_powering_off() &&
+        !CALL(0x106342dfu,z72_u32,z72_u32,z72_u32)(property,value) &&
         pixel_setting_get(property)==value;
 }
 
 static int pixel_settings_restore(void)
 {
     if (!pixel_settings_restore_mask) return 1;
-    if (PIXEL_LOAD(pixel_job)==2 || !pixel_capture_idle()) return 0;
+    if (pixel_cal_powering_off() || PIXEL_LOAD(pixel_job)==2 || !pixel_capture_idle()) return 0;
     for (unsigned i=PIXEL_SETTINGS_COUNT;i--;) {
         unsigned bit=1u<<i;
         if (!(pixel_settings_restore_mask&bit)) continue;
@@ -53,7 +54,7 @@ static int pixel_settings_restore(void)
 
 static int pixel_settings_prepare(void)
 {
-    if (!pixel_settings_restore()) return 0;
+    if (pixel_cal_powering_off() || !pixel_settings_restore()) return 0;
     /* Stock silent-photography transitions clear a flash-only bracket. */
     if (pixel_setting_get(PIXEL_SILENT_PHOTOGRAPHY)!=PIXEL_SILENT_ON &&
         pixel_setting_get(PIXEL_BRACKETING_TYPE)==PIXEL_BRACKETING_FLASH_ONLY &&

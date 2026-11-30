@@ -61,12 +61,11 @@ static int bus_idle(void)
         !WORD(BODY_VR_STATE+0x2c) && !WORD(BODY_VR_STATE+0x30);
 }
 
+#include "ibis_grid_vr_queue.h"
+
 static z72_u32 exchange(const struct vr_request *message)
 {
-    if (!bus_idle()) return 0x100u;
-    __atomic_store_n(&reply,0x102u,__ATOMIC_RELAXED);
-    if (!CALL(0x10393a2du,z72_u32,const struct vr_request *,
-        void (*)(z72_u32,const unsigned char *))(message,read_complete)) return 0x101u;
+    if (!pixel_vr_submit(message)) return 0x100u;
 
     z72_u32 start=pixel_tick();
     z72_u32 status;
@@ -225,7 +224,7 @@ static int restore_d2(const struct d2_settings *saved)
     read_sample(&sample);
     if (!sample.status && sample.telemetry[VR_REPORT]==VR_NORMAL &&
         sample.d2_cache==1 && settled(&sample)) return 1;
-    if (!wait_bus(1000) || !same_d2_settings(saved)) return 0;
+    if (!wait_bus(1000) || pixel_cal_powering_off() || !same_d2_settings(saved)) return 0;
     /* Clear the duplicate filters before restoring the native D2 parameters. */
     CALL(0x103b7cfbu,void,z72_u32,z72_u32)(0xa,0x80);
     if (!CALL(0x103939a1u,z72_u32,const unsigned char *,z72_u32,void *)

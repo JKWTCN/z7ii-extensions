@@ -27,7 +27,8 @@ static const struct {
         {Z72_TEXT_PIXEL_OFF,Z72_TEXT_PIXEL_1S,Z72_TEXT_PIXEL_2S,Z72_TEXT_PIXEL_3S,Z72_TEXT_PIXEL_5S,Z72_TEXT_PIXEL_10S}},
     {0x1187c560u,Z72_TEXT_PIXEL_GAP,sizeof(pixel_gaps),
         {Z72_TEXT_PIXEL_0S,Z72_TEXT_PIXEL_1S,Z72_TEXT_PIXEL_2S,Z72_TEXT_PIXEL_3S,Z72_TEXT_PIXEL_5S,Z72_TEXT_PIXEL_10S,Z72_TEXT_PIXEL_OFF}},
-    {0,Z72_TEXT_PIXEL_CALIBRATION,2,{Z72_TEXT_PIXEL_X,Z72_TEXT_PIXEL_Y}},
+    {0,Z72_TEXT_PIXEL_CALIBRATION,4,{Z72_TEXT_PIXEL_X,Z72_TEXT_PIXEL_Y,
+        Z72_TEXT_GRID_CAL_START,Z72_TEXT_GRID_CAL_RESET}},
     {0x1187c560u,Z72_TEXT_PIXEL_X,Z72_PIXEL_STEP_CHOICES,{0}},
     {0x1187c560u,Z72_TEXT_PIXEL_Y,Z72_PIXEL_STEP_CHOICES,{0}}
 };
@@ -81,6 +82,14 @@ static z72_u32 pixel_menu_show(z72_u32 view)
          (!pre_capture_menu_source(header) && !jpeg_menu_owned(header))))) return 1;
     pixel_menu_views[PIXEL_ROOT_VIEW].rows[0][5]=rotation_value(PIXEL_LOAD(pixel_mode)!=PIXEL_OFF);
     if (view==PIXEL_CAL_VIEW) {
+        unsigned mode=PIXEL_LOAD(pixel_count_index);
+        unsigned status=PIXEL_LOAD(pixel_cal_status[mode]);
+        if (!status) {
+            struct pixel_cal_profile profile;
+            if (pixel_cal_load(4u<<mode,&profile)>=0 && profile.active) status=PIXEL_CAL_SAVED;
+        }
+        pixel_menu_views[view].title[0]=status ? Z72_TEXT_GRID_CAL_ARMED+status-1u :
+            Z72_TEXT_PIXEL_CALIBRATION;
         z72_u32 steps=PIXEL_LOAD(pixel_half_steps);
         pixel_menu_views[view].rows[0][0]=Z72_TEXT_PIXEL_X_VALUE+(steps&255u)-Z72_PIXEL_X_MIN;
         pixel_menu_views[view].rows[1][0]=Z72_TEXT_PIXEL_Y_VALUE+(steps>>8)-Z72_PIXEL_Y_MIN;
@@ -134,7 +143,18 @@ static z72_u32 pixel_menu_pick(z72_u32 row)
         return pixel_menu_show(PIXEL_MODE_VIEW+row);
     case PIXEL_CAL_VIEW:
         pixel_menu_cal_row=row;
-        return pixel_menu_show(PIXEL_X_VIEW+row);
+        if (row<2) return pixel_menu_show(PIXEL_X_VIEW+row);
+        unsigned mode=PIXEL_LOAD(pixel_count_index),shots=4u<<mode;
+        if (row==2) {
+            if (pixel_running() || !pixel_start_tasks()) return 1;
+            PIXEL_STORE(pixel_cal_armed,shots);
+            PIXEL_STORE(pixel_cal_status[mode],PIXEL_CAL_ARMED);
+        } else {
+            if (pixel_running()) return 1;
+            PIXEL_STORE(pixel_cal_armed,0);
+            PIXEL_STORE(pixel_cal_status[mode],pixel_cal_save(shots,0) ? PIXEL_CAL_MANUAL : PIXEL_CAL_CARD_FAILED);
+        }
+        return pixel_menu_show(PIXEL_CAL_VIEW);
     case PIXEL_X_VIEW:
     case PIXEL_Y_VIEW:
         return pixel_menu_save_steps(row);
@@ -144,7 +164,13 @@ static z72_u32 pixel_menu_pick(z72_u32 row)
             PIXEL_STORE(pixel_mode,selected);
         break;
     }
-    case PIXEL_COUNT_VIEW: PIXEL_STORE(pixel_count_index,row); break;
+    case PIXEL_COUNT_VIEW:
+        if (row!=PIXEL_LOAD(pixel_count_index)) {
+            unsigned armed=__atomic_exchange_n(&pixel_cal_armed,0,__ATOMIC_ACQ_REL);
+            if (armed) PIXEL_STORE(pixel_cal_status[pixel_cal_index(armed)],PIXEL_CAL_NONE);
+        }
+        PIXEL_STORE(pixel_count_index,row);
+        break;
     case PIXEL_DELAY_VIEW: PIXEL_STORE(pixel_delay_index,row); break;
     case PIXEL_GAP_VIEW: PIXEL_STORE(pixel_gap_index,row); break;
     }

@@ -34,6 +34,8 @@
 
 「半格位移校准」可单独设定 X 和 Y，默认值分别为 11 和 9，设置保存在 SD 卡的 `Z72APP.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
 
+从 `v0.1.0-preview.53` 起，**位移标定**可为 4、8、16、32 张分别自动标定。每次拍摄优先读取当前档位的有效标定表。[机内自动标定和 CSV 核对](IBIS-calibration.md#机内自动标定)
+
 ### 用 Parsek NEFX 在电脑上合成
 
 Windows 上可用 Parsek NEFX 的图形界面，或通过命令行把 4、8、16 或 32 张 FX 大尺寸 14 位 NEF 合成为 NEFX。支持未压缩和无损压缩原片，可选择参考原片并启用横向色差矫正。[下载 Windows x64 图形界面](../releases/parsek-nefx-gui.exe) · [SHA-256 校验](../releases/SHA256SUMS) · [使用说明、构建方法和截图](../tools/parsek_nefx/README.md)
@@ -76,6 +78,8 @@ The camera aligns the originals before merging. With 4 or 8 shots it produces an
 On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.011 seconds** for NEFX.
 
 **Half-step calibration** lets you set X and Y separately. The defaults are 11 and 9. The SD card's `Z72APP.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
+
+From `v0.1.0-preview.53`, **Shift calibration** can automatically calibrate each of the four shot counts. Each series uses the active profile for its shot count when available. [In-camera calibration and CSV review](IBIS-calibration.md#in-camera-automatic-calibration)
 
 ### Merge on a computer with Parsek NEFX
 
@@ -158,6 +162,11 @@ DSC_8019 至 DSC_8026 合成为 8256 × 5504 的 NEFX。DSC_8019 through DSC_802
 ![8 张合成照片 / Eight-shot merge](images/pixel-shift/nx-8-merged.png)
 
 ## 版本更新 / Version history
+
+### v0.1.0-preview.53
+
+- 加入 4／8／16／32 张机内自动位移标定，按档位保存并自动应用，逐轮导出实测偏差和 D7 指令。
+- Added in-camera calibration for all four shot counts, with individual profiles applied automatically and per-round CSV logs for measured errors and D7 commands.
 
 ### v0.1.0-preview.48
 
