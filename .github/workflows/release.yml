@@ -66,9 +66,24 @@ jobs:
           RELEASE_VERSION: ${{ steps.package.outputs.version }}
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
-          if draft=$(gh release view "$RELEASE_VERSION" --json isDraft --jq .isDraft); then
-            if [[ "$draft" == false ]]; then
-              echo "$RELEASE_VERSION is already published."
+          if release=$(gh release view "$RELEASE_VERSION" --json isDraft,assets); then
+            if [[ "$(jq -r .isDraft <<< "$release")" == false ]]; then
+              contents="repos/$GITHUB_REPOSITORY/contents/releases"
+              tagged_tools=$(gh api --method GET "$contents" -f ref="$RELEASE_VERSION" \
+                --jq '.[] | select(.type == "file" and (.name | endswith(".exe"))) | .name')
+              missing=()
+              while IFS= read -r name; do
+                if [[ -z "$name" ]] || jq -e --arg name "$name" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
+                  continue
+                fi
+                tool="$RUNNER_TEMP/release-assets/$name"
+                gh api --method GET "$contents/$name" -f ref="$RELEASE_VERSION" \
+                  -H 'Accept: application/vnd.github.raw+json' > "$tool"
+                missing+=("$tool")
+              done <<< "$tagged_tools"
+              if ((${#missing[@]})); then
+                gh release upload "$RELEASE_VERSION" "${missing[@]}"
+              fi
               exit 0
             fi
           else
@@ -83,7 +98,9 @@ jobs:
             latest=false
           fi
 
-          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP"/release-assets/*.zip --clobber
+          shopt -s nullglob
+          tools=(releases/*.exe)
+          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP"/release-assets/*.zip "${tools[@]}" --clobber
           gh release edit "$RELEASE_VERSION" --draft=false --target "$GITHUB_SHA" \
             --title "$RELEASE_VERSION" --notes-file "$notes" \
             --prerelease="$prerelease" --latest="$latest"
