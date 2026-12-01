@@ -22,9 +22,10 @@ static void stream_event(z72_u32 event,z72_u32 argument)
         if (LOAD(stream[0])==1 && !card) __atomic_fetch_or(&stream[3],2,__ATOMIC_RELAXED);
         if (final!=LOAD(stream[1])) __atomic_fetch_or(&stream[3],4,__ATOMIC_RELAXED);
         STORE(stream[2],final);
-        if (card) STORE(card_expected,final);
+        if (card) {
+            STORE(card_expected,LOAD(body_card_expected));
+        }
         else STORE(batch_expected,final);
-
         ++stream[6]; STORE(stream[11],tick()); STORE(stream[0],3);
     }
 }
@@ -45,7 +46,8 @@ static z72_u32 card_stream_drain(z72_u32 now)
             if (!continue_held() && (LOAD(card_queue_post_seen) || now-LOAD(trigger_tick)>=2000u)) reason|=1;
         } else if (!LOAD(half) || !LOAD(half_latch)) reason|=1;
         /* Reserve room for terminal outputs already admitted by the SDK. */
-        if (LOAD(stream[1])>=CARD_RECORDS-32u || LOAD(card_tracked)>=CARD_RECORDS-32u) reason|=2;
+        z72_u32 limit=CARD_RECORDS-32u*body_card_files,units=LOAD(stream[1]);
+        if (units>=CARD_RECORDS || units*body_card_files>=limit || LOAD(card_tracked)>=limit) reason|=2;
         if (io_result || LOAD(stream[3]) || LOAD(card_burst_stats[3]) ||
             (Z72_PRE_NATIVE_QUEUE && LOAD(gate_fault))) reason|=4;
         if (!LOAD(enabled) || LOAD(enable_request)==1 || (view_blockers()&0x1cu) ||
@@ -59,6 +61,7 @@ static z72_u32 card_stream_drain(z72_u32 now)
             z72_u32 running=1;
             if (!__atomic_compare_exchange_n(&stream[0],&running,2,0,
                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
+            STORE(card_stream_stop,reason);
             STORE(stream[8],now); ++stream[5];
             if ((LOAD(control)&(CANCELLED_GENERATION|FROZEN))==CANCELLED_GENERATION) {
                 /* 103ec48a latches the review preference in the active capture
@@ -71,17 +74,22 @@ static z72_u32 card_stream_drain(z72_u32 now)
             z72_u32 mode=0;
             if (CALL(0x103bac41u,z72_u32,const z72_u32 *)(&mode))
                 __atomic_fetch_or(&stream[3],8,__ATOMIC_RELAXED);
+
         }
         return 0;
     }
     if (phase==3 && !(LOAD(stream[3])&0x84u) && !LOAD(card_peer_inflight) &&
         !LOAD(peer_active) && !LOAD(ring_busy) &&
         !card_native_busy() && !WORD(FILE_STATE+0x2c) &&
-        LOAD(card_tracked)==LOAD(stream[2]) && LOAD(card_finished)==LOAD(stream[2]) &&
+        LOAD(body_card_groups)==LOAD(stream[2]) && LOAD(card_tracked)==LOAD(body_card_expected) &&
+        LOAD(card_finished)==LOAD(body_card_expected) &&
         LOAD(card_image_next)==LOAD(card_image_count) &&
         (io_result || LOAD(card_image_count)
         +LOAD(card_queue_pre_done)
-        ==LOAD(stream[2]))) {
+        ==
+        LOAD(body_card_expected)
+        )) {
+        STORE(card_expected,LOAD(body_card_expected));
         if (LOAD(stream[3])) STORE(enabled,0);
         return 1;
     }
@@ -91,6 +99,7 @@ static z72_u32 card_stream_drain(z72_u32 now)
          * the destination or accept a new session. */
         STORE(enabled,0);
         __atomic_fetch_or(&stream[3],0x20,__ATOMIC_RELAXED);
+
     }
     return 0;
 }
@@ -112,6 +121,7 @@ static z72_u32 stream_drain(z72_u32 now)
             z72_u32 mode=0;
             z72_u32 result=CALL(0x103bac41u,z72_u32,const z72_u32 *)(&mode);
             if (result) { __atomic_fetch_or(&stream[3],8,__ATOMIC_RELAXED); STORE(enabled,0); }
+
         }
         return 0;
     }
@@ -120,11 +130,13 @@ static z72_u32 stream_drain(z72_u32 now)
         LOAD(batch_created)==LOAD(stream[2]) && LOAD(batch_seen)==LOAD(stream[2])) {
         if (LOAD(stream[3])) {
             STORE(enabled,0); STORE(fallback[3],0);
+
         }
         return 1;
     }
     if ((state==2 || state==3) && stream_expired(now,state==2 ? LOAD(stream[8]) : LOAD(stream[11]))) {
         STORE(enabled,0); __atomic_fetch_or(&stream[3],0x20,__ATOMIC_RELAXED);
+
     }
     return 0;
 }

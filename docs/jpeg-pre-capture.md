@@ -1,18 +1,23 @@
-# JPEG pre-capture / JPEG 预拍摄
+# Pre-capture / 预拍摄
 
-JPEG pre-capture for the Nikon Z 7II running C 1.70. In photo mode, enable silent photography and **Continuous H (extended)**, and configure a single recording destination. Open **Setup Menu → JPEG pre-capture** to enable the feature, select a pre-capture window, and choose how to start buffering.
+In photo mode on the Nikon Z 7II C 1.70, open **Setup Menu → Pre-capture** to enable the feature and choose the duration, start control and file type. Enabling pre-capture switches the camera to silent photography and **Continuous H (extended)**. Turning it off restores the previous settings after the current burst and writes have finished.
 
-Nikon Z 7II C 1.70 在照片模式下支持 JPEG 预拍摄。请开启静音拍摄，选择**高速连拍（延长，H+）**，并使用单一照片保存介质。在「**设定菜单 → JPEG 预拍摄**」中开启功能，选择预拍摄时间和启动方式。
+在 Nikon Z 7II C 1.70 的照片模式下，到「**设定菜单 → 预拍摄**」开启功能，选择时长、启动方式和文件类型。开启时相机会临时切换至静音拍摄和**高速连拍（延长，H+）**，关闭后会等本轮连拍和写卡结束，再恢复原来的设置。
 
 | Setting / 设置                     | Options / 选项                                                        | Default / 默认            |
 | ---------------------------------- | --------------------------------------------------------------------- | ------------------------- |
 | Pre-capture switch / 预拍摄开关    | On, Off / 开启、关闭                                                  | Off / 关闭                |
 | Pre-capture time / 预拍摄时间      | 0.3 s, 0.5 s, 0.7 s, 1.0 s                                            | 1.0 s                     |
 | Start pre-capture / 预拍摄启动方式 | Half-press, AF-ON, or either / 仅半按快门、仅 AF-ON、半按快门或 AF-ON | Either / 半按快门或 AF-ON |
+| Pre-capture type / 预拍摄类型     | RAW+JPEG, JPEG                                                       | JPEG                      |
 
-Hold the selected control to start buffering JPEGs in RAM. Fully pressing the shutter button retains the frames in the selected time window. Keep it fully pressed to continue the same H+ burst, then release it to let pending writes finish. With the feature enabled, the camera saves both pre-capture and subsequent frames as JPEGs in its DCIM directory while preserving the selected image-quality setting.
+Hold the selected control to start H+. Fully pressing the shutter keeps the same burst running and marks the point for saving buffered frames. Release the shutter and let pending writes finish. The chosen pre-capture type applies to the entire session. The camera's card role controls placement, including backup or saving RAW and JPEG to separate cards.
 
-按住选定的启动按键后，相机会在内存中滚动缓存 JPEG。完全按下快门时保留窗口内的照片，保持全按即可延续同一次 H+ 连拍，松开后写完在途照片。启用此功能时，预拍帧和后续帧均以 JPEG 写入相机的 DCIM 目录。机身图像品质选项仍保留原有设置。
+按住选定按键启动 H+，全按快门后继续同一次连拍，并以全按为界保留已缓存的照片。松开后等待写卡完成。选定的类型应用于整轮，文件按机身的卡槽设置保存，包括双卡备份或 RAW／JPEG 分卡。
+
+The SD module saves the duration, start control and type in `Z72APP.CFG`. Pre-capture starts switched off on each boot. AF-ON RAW+JPEG tests saved exposures taken before full press. The number of retained exposures varies with available memory and the timing of the native pipeline.
+
+时长、启动方式和类型保存到 SD 模块的 `Z72APP.CFG`，每次开机预拍摄开关默认关闭。独立模块实测确认 AF-ON 可保存全按前拍到的 RAW＋JPEG，能保留的张数随可用内存和原厂流水线时序变化。
 
 The number of frames retained depends on available buffer space, file size, and the memory card's write speed. During a long burst, a full write queue can cause dropped frames and gaps in file numbering. With **Image review** enabled, the camera can automatically review photos after a full press. Releasing the pre-capture control without fully pressing the shutter returns to live view. You can also use the playback button once writing finishes.
 
@@ -27,6 +32,11 @@ This sequence saved 77 JPEGs. The red outline marks the four pre-capture frames 
 ![JPEG pre-capture sequence with a millisecond clock / JPEG 预拍摄实拍序列及画面毫秒时间](images/z7ii-jpeg-pre-capture-sequence.png)
 
 ## 版本更新 / Version history
+
+### v0.1.0-preview.54
+
+- 新增 RAW＋JPEG 类型，支持成对保存和机身双卡设置。
+- Added RAW+JPEG pairing and support for the body’s card roles.
 
 ### v0.1.0-preview.42
 

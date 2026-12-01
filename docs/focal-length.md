@@ -28,6 +28,11 @@ Local checks execute the native visibility, layout, and formatting paths with mo
 
 ## 版本更新 / Version history
 
+### v0.1.0-preview.54
+
+- 修复自定义水平仪页焦距左侧的防抖图标，图标由「其他信息」控制。[实机记录](custom-disp.md#v010-preview54)
+- Restores the vibration reduction icon beside the focal length on Custom DISP horizon pages. Other information controls the icon. [Camera verification record](custom-disp.md#v010-preview54)
+
 ### v0.1.0-preview.44
 
 - 调整 ISO 或曝光补偿时保留焦距显示。

@@ -5,18 +5,18 @@
 struct photo_stamp {
     z72_u32 date,clock,fraction,width,height,valid;
 };
-static struct photo_stamp photo_stamps[RING_SLOTS];
 static _Alignas(64) unsigned char store_header[STORE_HEADER_BYTES];
 /* 104ef466 reads only this raw datetime at record.context+2864 when emitting
  * the native completed-image notification. No borrowed capture context. */
 static _Alignas(4) unsigned char store_context[0x2870];
-static z72_u32 store_stats[12],store_times[RING_SLOTS][4];
+static z72_u32 store_stats[12];
 static z72_u32 native_card_id,store_first_id,store_last_id;
 /* State (0 new, 1 reserved, 2 failed, 3 saved), reserved/written counts,
  * reservation start/duration, actual medium, result, control generation. */
 static z72_u32 store_plan[8],store_ids[RING_SLOTS],store_order[RING_SLOTS];
 static char store_first_path[32],store_last_path[32];
 static z72_u32 check_jpeg(const char *path
+    ,z72_u32 format
 );
 
 static z72_u32 exif_u16(const unsigned char *p,z72_u32 little)
@@ -90,6 +90,9 @@ static z72_u32 exif_time(const unsigned char *t,z72_u32 size,struct photo_stamp 
 __attribute__((noinline)) z72_u32 photo_header(const unsigned char *data,z72_u32 bytes,struct photo_stamp *stamp)
 {
     stamp->valid=0; stamp->width=stamp->height=0;
+    if (bytes>=8 && ((data[0]=='I' && data[1]=='I') || (data[0]=='M' && data[1]=='M'))) {
+        stamp->valid=exif_time(data,bytes,stamp); return stamp->valid;
+    }
     if (bytes<4 || data[0]!=255 || data[1]!=0xd8) return 0;
     z72_u32 p=2,has_time=0;
     for (z72_u32 i=0;i<128 && p+4<=bytes;++i) {
@@ -116,63 +119,11 @@ __attribute__((noinline)) z72_u32 photo_header(const unsigned char *data,z72_u32
     }
     return 0;
 }
-static z72_u32 store_prepare(void)
-{
-    for (z72_u32 i=0;i<RING_SLOTS;++i) {
-        photo_stamps[i].valid=0;
-        for (z72_u32 j=0;j<4;++j) store_times[i][j]=0;
-    }
-    store_first_id=store_last_id=0; store_first_path[0]=store_last_path[0]=0;
-    for (z72_u32 i=0;i<RING_SLOTS;++i) if (ring[i].state==2) {
-        z72_u32 bytes=ring[i].size<STORE_HEADER_BYTES ? ring[i].size : STORE_HEADER_BYTES;
-        CALL(0x1034fa29u,void,void *,z72_u32)(store_header,bytes);
-        z72_u32 r=ring_copy_bytes((z72_u32)store_header,ring[i].address,bytes,0);
-        CALL(0x1034fa29u,void,void *,z72_u32)(store_header,bytes);
-        if (r || !photo_header(store_header,bytes,&photo_stamps[i])) {
-            ++store_stats[1]; store_stats[9]=1; return 0;
-        }
-        ++store_stats[0];
-    }
-    return 1;
-}
-static z72_u32 store_before(z72_u32 i,z72_u32 j)
-{
-    const struct photo_stamp *a=&photo_stamps[i],*b=&photo_stamps[j];
-    return a->date<b->date || (a->date==b->date && (a->clock<b->clock ||
-        (a->clock==b->clock && (a->fraction<b->fraction ||
-        (a->fraction==b->fraction && ring[i].order<ring[j].order)))));
-}
-static z72_u32 store_reserve(void)
-{
-    z72_u32 count=0;
-    for (z72_u32 i=0;i<RING_SLOTS;++i) if (ring[i].state==2) {
-        z72_u32 at=count;
-        while (at && store_before(i,store_order[at-1])) {
-            store_order[at]=store_order[at-1]; --at;
-        }
-        store_order[at]=i; ++count;
-    }
-    z72_u32 previous=0;
-    for (z72_u32 i=0;i<count;++i) {
-        z72_u32 slot=store_order[i],job=ring_card_job[slot];
-        if (!job || job>CARD_RECORDS || LOAD(card_jobs[job-1][4])!=2 ||
-            LOAD(card_queue_frames[job-1].discard)) return 0;
-        z72_u32 id=LOAD(card_jobs[job-1][3]);
-        if (!CALL(0x105094e5u,z72_u32,z72_u32)(id)) return 0;
-        store_ids[slot]=id; ++store_plan[1]; store_stats[4]=id;
-        if (!i) store_plan[5]=id>>29;
-        if ((id>>29)!=store_plan[5] ||
-            (i && (id&0x1fffffe0u)<=(previous&0x1fffffe0u))) { store_plan[6]=3; return 0; }
-        previous=id;
-    }
-    return 1;
-}
 
-static z72_u32 store_native(z72_u32 slot)
+static z72_u32 store_native(z72_u32 slot,z72_u32 id)
 {
     struct cached_jpeg *frame=&ring[slot];
-    const struct photo_stamp *stamp=&photo_stamps[slot];
-    z72_u32 id=store_ids[slot],actual=0;
+    z72_u32 actual=0;
     if (!id || !CALL(0x105094e5u,z72_u32,z72_u32)(id)) return 3;
     store_stats[9]=3;
     z72_u32 object=CALL(0x10567c09u,z72_u32,z72_u32)(id);
@@ -186,22 +137,27 @@ static z72_u32 store_native(z72_u32 slot)
     store_stats[5]=CALL(0x10567cafu,z72_u32,z72_u32)(object);
     z72_u32 result=3;
     if (store_stats[5]==SDK_OK) {
-        z72_u32 source[3]={1,frame->address,frame->size};
         store_stats[9]=4;
-        store_stats[6]=CALL(0x10567dadu,z72_u32,z72_u32,void *,z72_u32,z72_u32 *)(object,source,frame->size,&actual);
+        if (raw_part_count[slot]) {
+            for (z72_u32 i=0;i<raw_part_count[slot] && actual<frame->size;++i) {
+                const struct raw_cache_part *part=&raw_parts[slot][i];
+                z72_u32 count=frame->size-actual, written=0;
+                if (count>part->capacity) count=part->capacity;
+                z72_u32 source[3]={1,part->address,count};
+                store_stats[6]=CALL(0x10567dadu,z72_u32,z72_u32,void *,z72_u32,z72_u32 *)(object,source,count,&written);
+                if (written>count) { store_stats[6]=3; break; }
+                actual+=written;
+                if (store_stats[6]!=SDK_OK || written!=count) break;
+            }
+        } else
+        {
+            z72_u32 source[3]={1,frame->address,frame->size};
+            store_stats[6]=CALL(0x10567dadu,z72_u32,z72_u32,void *,z72_u32,z72_u32 *)(object,source,frame->size,&actual);
+        }
         store_stats[9]=5;
         _Alignas(8) z72_u32 record[14]={0};
         record[0]=id; record[2]=(z72_u32)store_context; record[6]=actual;
-        z72_u32 year=stamp->date/10000;
-        store_context[0x2864]=(unsigned char)year; store_context[0x2865]=(unsigned char)(year>>8);
-        store_context[0x2866]=(unsigned char)((stamp->date/100)%100);
-        store_context[0x2867]=(unsigned char)(stamp->date%100);
-        store_context[0x2868]=(unsigned char)(stamp->clock/3600);
-        store_context[0x2869]=(unsigned char)((stamp->clock/60)%60);
-        store_context[0x286a]=(unsigned char)(stamp->clock%60);
-        store_context[0x286b]=0;
-        z72_u32 millis=stamp->fraction/1000000u;
-        store_context[0x286c]=(unsigned char)millis; store_context[0x286d]=(unsigned char)(millis>>8);
+        for (z72_u32 i=0;i<12;++i) store_context[0x2864+i]=card_queue_frames[ring_card_job[slot]-1].date[i];
         /* The original finalizer closes/registers, releases the object,
          * applies its flush policy and emits 041f0002. It owns that release. */
         STORE(pre_notice_id,id);
@@ -234,6 +190,7 @@ static z72_u32 store_native(z72_u32 slot)
     store_stats[9]=6;
     store_stats[8]=0xffffffffu; /* Flush is managed by the native finalizer. */
     result=check_jpeg(destination
+        ,quality_type[slot]
     );
     if (result) { ++store_stats[10]; return result; }
     last_id=id; store_last_id=id;

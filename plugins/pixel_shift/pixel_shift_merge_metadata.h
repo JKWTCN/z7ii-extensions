@@ -117,6 +117,21 @@ static void merge_tiff_finish(const struct merge_tiff_ifd *ifd)
     nx_put(ifd->header+ifd->start,(ifd->next-ifd->start-2)/12,2);
 }
 
+static void merge_exif(struct merge_tiff_ifd *exif,const struct merge_metadata *metadata,
+                       int srgb,unsigned width,unsigned height)
+{
+    merge_tiff_metadata_fields(exif,metadata,META_EXPOSURE,META_DATE);
+    merge_tiff_tag(exif,0x9000,7,4,0x31333230u); /* 0231 */
+    merge_tiff_metadata_fields(exif,metadata,META_DATE,META_EXPOSURE_MODE);
+    if (srgb) merge_tiff_tag(exif,0xa001,3,1,1);
+    if (width) {
+        merge_tiff_tag(exif,0xa002,4,1,width);
+        merge_tiff_tag(exif,0xa003,4,1,height);
+    }
+    merge_tiff_metadata_fields(exif,metadata,META_EXPOSURE_MODE,META_FIELDS);
+    merge_tiff_finish(exif);
+}
+
 static void merge_tiff_header(unsigned char *header,unsigned scale,unsigned orientation,
                               const struct merge_metadata *metadata)
 {
@@ -149,10 +164,21 @@ static void merge_tiff_header(unsigned char *header,unsigned scale,unsigned orie
     merge_tiff_tag(&image,0x8769,4,1,exif.start);
     merge_tiff_finish(&image);
 
-    merge_tiff_metadata_fields(&exif,metadata,META_EXPOSURE,META_DATE);
-    merge_tiff_tag(&exif,0x9000,7,4,0x31333230u); /* 0231 */
-    merge_tiff_metadata_fields(&exif,metadata,META_DATE,META_EXPOSURE_MODE);
-    merge_tiff_tag(&exif,0xa001,3,1,1); /* sRGB */
-    merge_tiff_metadata_fields(&exif,metadata,META_EXPOSURE_MODE,META_FIELDS);
-    merge_tiff_finish(&exif);
+    merge_exif(&exif,metadata,1,0,0);
+}
+
+static void merge_jpeg_exif(unsigned char header[MERGE_HEADER_BYTES],unsigned width,
+                            unsigned height,unsigned orientation,const struct merge_metadata *metadata)
+{
+    unsigned values=MERGE_TIFF_VALUES;
+    struct merge_tiff_ifd image={header,8,10,&values};
+    struct merge_tiff_ifd exif={header,MERGE_TIFF_EXIF,MERGE_TIFF_EXIF+2,&values};
+    for (unsigned i=0;i<MERGE_HEADER_BYTES;++i) header[i]=0;
+    nx_put(header,0x002a4949u,4);
+    nx_put(header+4,image.start,4);
+    merge_tiff_metadata_fields(&image,metadata,META_MAKE,META_EXPOSURE);
+    merge_tiff_tag(&image,274,3,1,orientation);
+    merge_tiff_tag(&image,0x8769,4,1,exif.start);
+    merge_tiff_finish(&image);
+    merge_exif(&exif,metadata,1,width,height);
 }

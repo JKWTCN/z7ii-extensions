@@ -20,7 +20,7 @@ Native C extensions loaded automatically from an SD card for the Nikon Z 7II run
 | [RAW video recording](docs/movie-raw.md#english)               | In-camera RAW12 ZRV, optional MOV recording, file splitting, and CinemaDNG export                                                       | Hardware verified  |
 | [Automatic video orientation](docs/video-rotation.md#english)  | Locks orientation when each MOV or MP4 file opens and writes it to the video track                                                      | Hardware verified  |
 | [Flexible Color](docs/flexible-color.md#english)               | SD-based NP3 B slots in the photo i menu, with live preview and startup restoration                                                     | Hardware verified  |
-| [JPEG pre-capture](docs/jpeg-pre-capture.md)                   | Rolling JPEG buffer with selectable duration and continuous H+ capture through full press                                               | Hardware verified  |
+| [Pre-capture](docs/jpeg-pre-capture.md)                        | JPEG or RAW+JPEG, four time windows, half-press or AF-ON to start, and one H+ burst through full press                                  | Hardware verified  |
 | [Silent shutter sound](docs/shutter-sound.md)                  | Custom WAV clips from SD, with preview, five volume levels, and continuous-release controls                                             | Hardware verified  |
 | [Filtered playback](docs/filtered-playback.md)                 | Filter full-frame and thumbnail playback by protection, image type, rating, and date                                                    | Hardware verified  |
 | [AF-area shortcuts](docs/af-area-shortcut.md)                  | Assign photo AF-area shortcuts to five buttons through native Custom controls; press once to switch and keep the selected area          | Hardware verified  |
@@ -37,10 +37,11 @@ Native C extensions loaded automatically from an SD card for the Nikon Z 7II run
 ## Known issues
 
 - Automatic video orientation is currently unavailable in the native playback menu. Players that support orientation metadata display the recording in its recorded orientation. [Automatic video orientation](docs/video-rotation.md#english)
-- The Z 7II's CMOS sensor lacks dual data paths, so JPEG pre-capture relies on H+ burst mode. This can make live view stutter when pre-capture starts.
-- During playback, some JPEG pre-capture photos may temporarily show “Cannot display this file.” The camera registers these photos before writing them to the card. The photos become viewable once writing finishes.
+- The Z 7 II sensor lacks dual data paths, so live view may stutter or skip frames when pre-capture starts.
+- During playback, pre-capture photos may temporarily show “Cannot display this file” because the camera registers them before writing them to the card. They become viewable once writing finishes. Some pre-capture frames may be dropped if writes cannot keep up.
 - Measurements from user-submitted photos suggest that the Z 7II's in-body vibration reduction system may produce half-pixel shifts outside the target range of 0.5 ± 0.05 pixels. Run in-camera automatic calibration on your own camera before trying pixel shift, and ideally run it again before shooting. [Calibration guide](docs/IBIS-calibration.md#why-calibrate)
-- Pixel shift shooting always records uncompressed 14-bit NEFs. Use [parsek-nefx-gui.exe](releases/parsek-nefx-gui.exe) to merge them into NEFX, then export as JPEG or TIFF in NX Studio. [Pixel shift shooting](docs/pixel-shift.md) · [Camera measurements](docs/pixel-shift-measurements.md) · [Download Parsek NEFX for Windows x64](releases/parsek-nefx-gui.exe)
+- Pixel shift shooting records uncompressed 14-bit NEFs and merges them in-camera to TIF, NEFX, JPEG, or DNG. On a computer, you can merge the NEFs into NEFX with Parsek and export from NX Studio. [Pixel shift shooting](docs/pixel-shift.md) · [Camera measurements](docs/pixel-shift-measurements.md) · [Download Parsek NEFX for Windows x64](releases/parsek-nefx-gui.exe)
+- Enabling pre-capture switches the camera to H+ and silent photography. Enabling pixel shift switches it to single-frame release and silent photography. Turning either feature off restores the previous settings.
 
 **Flash at your own risk. Modified firmware and native modules may cause crashes, data loss, hardware damage, or an unbootable camera (bricking), potentially requiring professional repair.** Successful testing does not guarantee safety on every camera or in every situation.
 

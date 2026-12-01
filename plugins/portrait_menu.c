@@ -1912,7 +1912,7 @@ static u32 portrait_install_menu(void)
         {"Portrait probe: export log",export_probe,0xd7},
 #endif
 #ifdef Z72_JPEG_PRE_CAPTURE
-        {"JPEG pre-capture",open_jpeg_menu,0xd7},
+        {"Pre-capture",open_jpeg_menu,0xd7},
 #endif
 #ifdef Z72_SHUTTER_SOUND
         {0},

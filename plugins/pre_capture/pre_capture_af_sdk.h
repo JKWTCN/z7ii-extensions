@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* C 1.70 SDK entry relocation metadata; no vendor code bytes in source.
  * Runtime copies 103ba6ea..103bac40 into module-owned RAM. All calls keep
- * their native target/state except local AF admission.
+ * their native target/state except local AF admission, two phase wrappers
+ * and the selected image format in the native card pre-capture module.
  * Internal branches, three TBB tables and eight literal loads stay in place. */
 #define AF_SDK_START 0x103ba6eau
 #define AF_SDK_BYTES 0x556u
@@ -90,10 +91,20 @@ static const z72_u32 af_sdk_calls[][2]={
     {0x54au,0x1022827du},
 };
 
+static z72_u32 af_sdk_capture_format(z72_u32 property)
+{
+    (void)property;
+    return quality_setting;
+}
+
 static _Alignas(64) unsigned char af_sdk_code[2048];
 /* Init result, SDK calls, raw AF mask, allowed module admissions,
  * allowed SDK predicates, local-control busy exclusions, restoration exclusions. */
 static z72_u32 af_stats[7];
+/* Current phase, half calls/source mask/argument/result/last/max,
+ * full calls/result/last/max, phase start tick. Read-only diagnostics. */
+static volatile z72_u32 af_phase_stats[12],af_focus_edges[2][8];
+
 static z72_u32 local_af_active(void)
 {
     /* Only the locally held AF source and a module-owned shutter/destination.
@@ -121,6 +132,55 @@ static z72_u32 local_control_busy(void)
     return busy;
 }
 
+static z72_u32 af_sdk_half(z72_u32 mode,z72_u32 option)
+{
+    z72_u32 start=tick();
+    STORE(af_phase_stats[0],1); STORE(af_phase_stats[11],start);
+    ++af_phase_stats[1];
+    /* Preserve both original arguments. Native mode1 can wait400000 for
+     * up to10000ms; our current SDK request normally supplies mode0. */
+    STORE(af_phase_stats[2],CALL(0x1022bbd5u,z72_u32,void)());
+    STORE(af_phase_stats[3],mode);
+    z72_u32 result=CALL(0x103ba0e3u,z72_u32,z72_u32,z72_u32)(mode,option);
+    z72_u32 elapsed=tick()-start;
+    STORE(af_phase_stats[4],result); STORE(af_phase_stats[5],elapsed);
+    if (elapsed>LOAD(af_phase_stats[6])) STORE(af_phase_stats[6],elapsed);
+    STORE(af_phase_stats[0],0); return result;
+}
+
+static z72_u32 af_sdk_full(z72_u32 special,z72_u32 kind,z72_u32 target)
+{
+    z72_u32 start=tick();
+    STORE(af_phase_stats[0],2); STORE(af_phase_stats[11],start);
+    ++af_phase_stats[7];
+    z72_u32 result=CALL(0x103ba165u,z72_u32,z72_u32,z72_u32,z72_u32)(special,kind,target);
+    z72_u32 elapsed=tick()-start;
+    STORE(af_phase_stats[8],result); STORE(af_phase_stats[9],elapsed);
+    if (elapsed>LOAD(af_phase_stats[10])) STORE(af_phase_stats[10],elapsed);
+    STORE(af_phase_stats[0],0); return result;
+}
+
+static z72_u32 af_focus_begin(z72_u32 callback)
+{
+    if (!(LOAD(control)&~7u) || (callback!=0x1022d0a7u && callback!=0x1022d08fu)) return 0;
+    volatile z72_u32 *edge=af_focus_edges[callback==0x1022d08fu];
+    STORE(edge[0],0);
+    edge[2]=LOAD(af_phase_stats[0]); edge[3]=LOAD(af_phase_stats[11]);
+    edge[4]=LOAD(frames);
+    edge[6]=BYTE(0xb1869364u) | ((z72_u32)BYTE(0xb1869365u)<<8) |
+        ((z72_u32)BYTE(0xb186936bu)<<16);
+    return tick();
+}
+
+static void af_focus_end(z72_u32 callback,z72_u32 start)
+{
+    if (!start) return;
+    volatile z72_u32 *edge=af_focus_edges[callback==0x1022d08fu];
+    edge[1]=tick()-start; edge[5]=LOAD(frames);
+    edge[7]=CALL(0x1022bbd5u,z72_u32,void)();
+    STORE(edge[0],start);
+}
+
 static z72_u32 af_sdk_prepare(void)
 {
     /* Fail before publishing hooks if even one native byte differs. */
@@ -136,6 +196,10 @@ static z72_u32 af_sdk_prepare(void)
         z72_u32 stub=(z72_u32)af_sdk_code+0x558u+8*i;
         z72_u32 target=af_sdk_calls[i][1];
         if (af_sdk_calls[i][0]==0xd6u) target=(z72_u32)af_sdk_input_mask;
+        if (af_sdk_calls[i][0]==0x382u) target=(z72_u32)af_sdk_half;
+        if (af_sdk_calls[i][0]==0x4bcu) target=(z72_u32)af_sdk_full;
+        /* 103ba930 reads 161a for this SDK session's native format command. */
+        if (af_sdk_calls[i][0]==0x246u) target=(z72_u32)af_sdk_capture_format;
         WORD(stub)=0xf000f8dfu; /* LDR.W pc,[pc,#0]; interworks for native BLX. */
         WORD(stub+4)=target;
         z72_u32 delta=stub-site-4,s=delta>>24&1u;

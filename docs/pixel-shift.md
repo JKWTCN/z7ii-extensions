@@ -21,16 +21,20 @@
 
 ### 机内合成
 
-在 **设定菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。每组的原片须完整存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF** 或 **NEFX**。
+在 **设定菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。每组的原片须完整存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG 或 DNG**。
 
 | 输出格式 | 原片要求 | 结果 |
 | --- | --- | --- |
 | TIF | 14 位未压缩 NEF，也可读取早期的 14 位无损压缩照片组 | 16 位 RGB TIFF，写入可用的 EXIF，并在有适用镜头参数时校正横向色差 |
 | NEFX | 14 位未压缩 NEF | 可在尼康工坊继续显影和导出的合成文件 |
+| JPEG | 14 位未压缩或早期 14 位无损压缩 NEF | 全尺寸 8 位 sRGB JPEG，保留可用的 EXIF 和方向 |
+| DNG | 14 位未压缩或早期 14 位无损压缩 NEF | 未压缩的 16 位线性 RGB DNG，保留拍摄白平衡供后期调整 |
 
-机内合成会先对齐原片。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。合成中按 MENU 或点右上角的返回键可以取消。
+机内合成会先对齐原片。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度百分比下方会提示「请不要退出此界面」。需要取消时，按 MENU 或点右上角的返回键。
 
 四张一组的实机合成耗时为 TIF **74.411 秒**、NEFX **75.011 秒**。
+
+2026-12-01 的 16 张实机测试中，输出 JPEG 约 **4 分钟**，输出 DNG 约 **8 分钟**。
 
 「半格位移校准」可单独设定 X 和 Y，默认值分别为 11 和 9，设置保存在 SD 卡的 `Z72APP.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
 
@@ -66,16 +70,20 @@ In continuous mode, each full press starts one series. Single-set mode turns its
 
 ### In-camera merge
 
-Go to **Setup Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All originals for one series must be on the same card. Press OK or tap a thumbnail, then select **TIF** or **NEFX**.
+Go to **Setup Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All originals for one series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, or DNG**.
 
 | Output | Source NEFs | Result |
 | --- | --- | --- |
 | TIF | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | 16-bit RGB TIFF with available EXIF and lateral chromatic aberration correction when applicable lens data is available |
 | NEFX | 14-bit uncompressed | A merged file that NX Studio can develop and export |
+| JPEG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Full-resolution 8-bit sRGB JPEG with available EXIF and orientation |
+| DNG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Uncompressed 16-bit linear RGB DNG with the as-shot white balance available for editing |
 
-The camera aligns the originals before merging. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. Press MENU or tap the back button in the top-right corner to cancel a merge in progress.
+The camera aligns the originals before merging. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. A message below the percentage asks you to stay on the progress screen. Press MENU or tap the back button in the top-right corner to cancel.
 
 On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.011 seconds** for NEFX.
+
+In the December 1, 2026 camera test, merging 16 shots took about **4 minutes** for JPEG and **8 minutes** for DNG.
 
 **Half-step calibration** lets you set X and Y separately. The defaults are 11 and 9. The SD card's `Z72APP.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
 
@@ -162,6 +170,11 @@ DSC_8019 至 DSC_8026 合成为 8256 × 5504 的 NEFX。DSC_8019 through DSC_802
 ![8 张合成照片 / Eight-shot merge](images/pixel-shift/nx-8-merged.png)
 
 ## 版本更新 / Version history
+
+### v0.1.0-preview.54
+
+- 新增全尺寸 JPEG 和未压缩 16 位线性 DNG。合成期间在进度百分比下方显示「请不要退出此界面」。
+- Added full-resolution JPEG and uncompressed 16-bit linear DNG. The progress screen asks you to stay on the screen until the merge finishes.
 
 ### v0.1.0-preview.53
 

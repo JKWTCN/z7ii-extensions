@@ -71,6 +71,7 @@ enum {
     Z72_TEXT_PRECAP_SWITCH,
     Z72_TEXT_PRECAP_TIME,
     Z72_TEXT_PRECAP_START,
+    Z72_TEXT_PRECAP_TYPE,
     Z72_TEXT_PRECAP_ON,
     Z72_TEXT_PRECAP_OFF,
     Z72_TEXT_PRECAP_SW1,
@@ -82,6 +83,10 @@ enum {
     Z72_TEXT_PRECAP_05,
     Z72_TEXT_PRECAP_07,
     Z72_TEXT_PRECAP_10,
+    Z72_TEXT_PRECAP_RAW_JPEG,
+    Z72_TEXT_PRECAP_JPEG,
+    Z72_TEXT_PRECAP_RAW_JPEG_SELECTED,
+    Z72_TEXT_PRECAP_JPEG_SELECTED,
 #ifdef Z72_MENU_SOUND_FONT
     Z72_TEXT_SOUND_TITLE,
     Z72_TEXT_SOUND_FILE,
@@ -157,6 +162,7 @@ enum {
     Z72_TEXT_PIXEL_MERGE_CANCELLING,Z72_TEXT_PIXEL_MERGE_SAVED,Z72_TEXT_PIXEL_MERGE_NO_CA,
     Z72_TEXT_PIXEL_MERGE_FAILED,Z72_TEXT_PIXEL_MERGE_CANCELLED,
     Z72_TEXT_PIXEL_MERGE_PREVIOUS,Z72_TEXT_PIXEL_MERGE_NEXT,Z72_TEXT_PIXEL_MERGE_BLANK,
+    Z72_TEXT_PIXEL_JPEG,Z72_TEXT_PIXEL_DNG,Z72_TEXT_PIXEL_MERGE_STAY,
     Z72_TEXT_GRID_CAL_START,Z72_TEXT_GRID_CAL_RESET,Z72_TEXT_GRID_CAL_ARMED,Z72_TEXT_GRID_CAL_RUNNING,
     Z72_TEXT_GRID_CAL_SAVED,Z72_TEXT_GRID_CAL_CAPTURE,Z72_TEXT_GRID_CAL_FIT,Z72_TEXT_GRID_CAL_VERIFY,
     Z72_TEXT_GRID_CAL_CARD,Z72_TEXT_GRID_CAL_MANUAL,Z72_TEXT_GRID_CAL_CANCELLED,
@@ -284,9 +290,10 @@ static inline int z72_menu_locale_install(void)
          u"Shutter speed",u"Aperture",u"ISO sensitivity",u"Shooting mode",u"Release mode",
          u"Focus information",u"Other information",u"Focal length display",u"Battery percentage display",
          u"Wi-Fi region",u"Mainland China",u"United States",u"Follow camera",u"Enable 80 MHz WiFi",u"Wi-Fi settings",
-         u"JPEG pre-capture",u"Pre-capture switch",u"Pre-capture time",u"Start pre-capture",
+         u"Pre-capture",u"Pre-capture switch",u"Pre-capture time",u"Start pre-capture",u"Pre-capture type",
          u"Enable",u"Disable",u"Half-press only",u"AF-ON only",u"Half-press or AF-ON",
          u"Silent photography and H+",u"release mode required",u"0.3 s",u"0.5 s",u"0.7 s",u"1.0 s",
+         u"RAW+JPEG",u"JPEG",u"*RAW+JPEG",u"*JPEG",
 #ifdef Z72_MENU_SOUND_FONT
          u"Silent shutter sound",u"Custom shutter sound",u"Continuous release",u"Volume",u"Preview current sound",
          u"SHUTTER1.WAV",u"SHUTTER2.WAV",u"SHUTTER3.WAV",u"SHUTTER4.WAV",u"SHUTTER5.WAV",u"Off",
@@ -310,7 +317,7 @@ static inline int z72_menu_locale_install(void)
          u"Pixel shift shooting",u"Pixel shift mode",u"Number of shots",u"Start delay",u"Shot interval",
          u"On (continuous)",u"On (single set)",u"Off",u"4 shots",u"8 shots",u"16 shots",u"32 shots",
          u"0 s",u"1 s",u"2 s",u"3 s",u"5 s",u"10 s",
-         u"Shift calibration",u"X half-step",u"Y half-step",PIXEL_CAL_VALUES PIXEL_MERGE_EN,
+         u"Shift calibration",u"X half-step",u"Y half-step",PIXEL_CAL_VALUES PIXEL_MERGE_EN,u"JPEG",u"DNG",u"Please stay on this screen",
          u"Calibrate current shot count",u"Disable for current shot count",u"Exit menu and press shutter",u"Calibrating…",u"Grid calibration saved",u"Calibration capture failed",u"RAW alignment unreliable",u"Grid did not converge",u"Calibration save failed",u"Calibration disabled",u"Calibration canceled",u"Calibration CSV failed",u"Grid saved, CSV failed",u"Restore settings failed",u"Preparing calibration",u"Cal. 1/4  Shooting",u"Cal. 1/4  Analyzing",u"Cal. 2/4  Shooting",u"Cal. 2/4  Analyzing",u"Cal. 3/4  Shooting",u"Cal. 3/4  Analyzing",u"Cal. 4/4  Shooting",u"Cal. 4/4  Analyzing",u"Saving calibration log",
 #endif
 #ifdef Z72_FTP_FULL
@@ -337,9 +344,10 @@ static inline int z72_menu_locale_install(void)
          u"取景网格",u"直方图",u"水平仪",u"照片加亮",u"恢复预设",u"启用",u"禁用",u"参数信息页",
          u"快门速度",u"光圈",u"ISO感光度",u"拍摄模式",u"释放模式",u"对焦信息",u"其他信息",u"焦距显示",u"电量百分比显示",
          u"Wi-Fi 地区",u"中国大陆",u"美国",u"跟随机身",u"开启 80 MHz WiFi",u"Wi-Fi 设置",
-         u"JPEG 预拍摄",u"预拍摄开关",u"预拍摄时间",u"预拍摄启动方式",
+         u"预拍摄",u"预拍摄开关",u"预拍摄时间",u"预拍摄启动方式",u"预拍摄类型",
          u"开启",u"关闭",u"仅半按快门",u"仅 AF-ON",u"半按快门或 AF-ON",
          u"只有在静音拍摄和 H+",u"连拍模式下生效",u"0.3 s",u"0.5 s",u"0.7 s",u"1.0 s",
+         u"RAW+JPEG",u"JPEG",u"*RAW+JPEG",u"*JPEG",
 #ifdef Z72_MENU_SOUND_FONT
          u"静音拍摄快门声音",u"自定义快门声",u"连拍时播放",u"音量大小",u"试听当前音效",
          u"SHUTTER1.WAV",u"SHUTTER2.WAV",u"SHUTTER3.WAV",u"SHUTTER4.WAV",u"SHUTTER5.WAV",u"关闭",
@@ -363,7 +371,7 @@ static inline int z72_menu_locale_install(void)
          u"像素变化拍摄",u"像素变化拍摄模式",u"拍摄张数",u"开始拍摄延迟",u"拍摄间隔",
          u"开启（连续）",u"开启（单组）",u"关闭",u"4 张",u"8 张",u"16 张",u"32 张",
          u"0 秒",u"1 秒",u"2 秒",u"3 秒",u"5 秒",u"10 秒",
-         u"位移标定",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_CN,
+         u"位移标定",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_CN,u"JPEG",u"DNG",u"请不要退出此界面",
          u"自动标定当前张数",u"停用当前张数标定",u"请回到取景并按快门",u"正在标定…",u"网格标定已保存",u"标定拍摄失败",u"RAW 配准可信度不足",u"多轮标定未收敛",u"标定保存失败",u"已停用当前张数标定",u"标定已取消",u"标定 CSV 写入失败",u"标定已保存，CSV 写入失败",u"拍摄设置恢复失败",u"准备自动标定",u"标定 1/4 拍摄中",u"标定 1/4 分析中",u"标定 2/4 拍摄中",u"标定 2/4 分析中",u"标定 3/4 拍摄中",u"标定 3/4 分析中",u"标定 4/4 拍摄中",u"标定 4/4 分析中",u"正在写入标定日志",
 #endif
 #ifdef Z72_FTP_FULL
@@ -390,9 +398,10 @@ static inline int z72_menu_locale_install(void)
          u"取景網格",u"直方圖",u"水平儀",u"照片加亮",u"恢復預設",u"啟用",u"停用",u"參數資訊頁",
          u"快門速度",u"光圈",u"ISO感光度",u"拍攝模式",u"釋放模式",u"對焦資訊",u"其他資訊",u"焦距顯示",u"電量百分比顯示",
          u"Wi-Fi 地區",u"中國大陸",u"美國",u"跟隨機身",u"開啟 80 MHz WiFi",u"Wi-Fi 設定",
-         u"JPEG 預拍攝",u"預拍攝開關",u"預拍攝時間",u"預拍攝啟動方式",
+         u"預拍攝",u"預拍攝開關",u"預拍攝時間",u"預拍攝啟動方式",u"預拍攝類型",
          u"開啟",u"關閉",u"僅半按快門",u"僅 AF-ON",u"半按快門或 AF-ON",
          u"僅在靜音拍攝和 H+",u"連拍模式下生效",u"0.3 s",u"0.5 s",u"0.7 s",u"1.0 s",
+         u"RAW+JPEG",u"JPEG",u"*RAW+JPEG",u"*JPEG",
 #ifdef Z72_MENU_SOUND_FONT
          u"靜音拍攝快門聲音",u"自訂快門聲",u"連拍時播放",u"音量大小",u"試聽目前音效",
          u"SHUTTER1.WAV",u"SHUTTER2.WAV",u"SHUTTER3.WAV",u"SHUTTER4.WAV",u"SHUTTER5.WAV",u"關閉",
@@ -415,7 +424,7 @@ static inline int z72_menu_locale_install(void)
          u"像素變化拍攝",u"像素變化拍攝模式",u"拍攝張數",u"開始拍攝延遲",u"拍攝間隔",
          u"開啟（連續）",u"開啟（單組）",u"關閉",u"4 張",u"8 張",u"16 張",u"32 張",
          u"0 秒",u"1 秒",u"2 秒",u"3 秒",u"5 秒",u"10 秒",
-         u"位移標定",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_TW,
+         u"位移標定",u"X 半格位移",u"Y 半格位移",PIXEL_CAL_VALUES PIXEL_MERGE_TW,u"JPEG",u"DNG",u"請不要離開此畫面",
          u"自動標定目前張數",u"停用目前張數標定",u"請回到取景並按快門",u"正在標定…",u"網格標定已儲存",u"標定拍攝失敗",u"RAW 配準可信度不足",u"多輪標定未收斂",u"標定儲存失敗",u"已停用目前張數標定",u"標定已取消",u"標定 CSV 寫入失敗",u"標定已儲存，CSV 寫入失敗",u"拍攝設定恢復失敗",u"準備自動標定",u"標定 1/4 拍攝中",u"標定 1/4 分析中",u"標定 2/4 拍攝中",u"標定 2/4 分析中",u"標定 3/4 拍攝中",u"標定 3/4 分析中",u"標定 4/4 拍攝中",u"標定 4/4 分析中",u"正在寫入標定日誌",
 #endif
 #ifdef Z72_FTP_FULL

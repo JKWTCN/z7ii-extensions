@@ -3,13 +3,14 @@ enum {
     MERGE_MENU_GROUPS, MERGE_MENU_FORMAT, MERGE_MENU_PROGRESS, MERGE_MENU_PAGES,
     MERGE_MENU_CANVAS=0x2ef0, MERGE_MENU_LABEL=0x2ef1, MERGE_MENU_STATUS=0x2ef7,
     MERGE_MENU_PREV=0x2ef8, MERGE_MENU_NEXT=0x2ef9, MERGE_MENU_PERCENT=0x2efa,
-    MERGE_MENU_ROW=0x2efb,
+    MERGE_MENU_ROW=0x2efb, MERGE_MENU_STAY=0x2eff,
     MERGE_MENU_INPUT_SLOT=0xb1824f14u, MERGE_MENU_INPUT_NATIVE=0x1044f6e1u,
-    MERGE_MENU_PENDING=~0u
+    MERGE_MENU_PENDING=~0u, MERGE_MENU_FORMAT_ROWS=MERGE_FORMAT_END-MERGE_TIFF
 };
 
 static struct {
-    z72_u32 header[6],title[13][8],rows[2][7],maps[2],events[2][PIXEL_MENU_EVENTS][4];
+    z72_u32 header[6],title[13][8],rows[MERGE_MENU_FORMAT_ROWS][7],maps[MERGE_MENU_FORMAT_ROWS];
+    z72_u32 events[MERGE_MENU_FORMAT_ROWS][PIXEL_MENU_EVENTS][4];
 } merge_menus[MERGE_MENU_PAGES];
 static z72_u32 merge_menu_callbacks[5],merge_menu_view,merge_menu_seen,merge_menu_focus;
 static z72_u32 merge_menu_refresh_pending;
@@ -215,8 +216,11 @@ static void merge_menu_update(void)
         merge_menu_text(scene,MERGE_MENU_NEXT,!scanning && merge_gallery_count==MERGE_GALLERY_TILES ?
             Z72_TEXT_PIXEL_MERGE_NEXT : Z72_TEXT_PIXEL_MERGE_BLANK,1);
     } else {
+        int merging=current==PIXEL_MERGING || current==PIXEL_MERGE_STARTING;
+        merge_menu_text(scene,MERGE_MENU_STAY,merging ?
+            Z72_TEXT_PIXEL_MERGE_STAY : Z72_TEXT_PIXEL_MERGE_BLANK,1);
         if (cancel) status=Z72_TEXT_PIXEL_MERGE_CANCELLING;
-        else if (current==PIXEL_MERGING || current==PIXEL_MERGE_STARTING)
+        else if (merging)
             status=percent<5 ? Z72_TEXT_PIXEL_MERGE_READ : percent<25 ? Z72_TEXT_PIXEL_MERGE_ALIGN :
                 percent<98 ? Z72_TEXT_PIXEL_MERGE_RENDER : Z72_TEXT_PIXEL_MERGE_SAVE;
         else if (result==MERGE_CANCELLED) status=Z72_TEXT_PIXEL_MERGE_CANCELLED;
@@ -423,6 +427,8 @@ MERGE_ACTION(merge_menu_pick,return merge_menu_choose_group())
 MERGE_ACTION(merge_menu_tap,merge_menu_touch(); return 0)
 MERGE_ACTION(merge_menu_tif,return merge_menu_start(MERGE_TIFF))
 MERGE_ACTION(merge_menu_nefx,return merge_menu_start(MERGE_NEFX))
+MERGE_ACTION(merge_menu_jpeg,return merge_menu_start(MERGE_JPEG))
+MERGE_ACTION(merge_menu_dng,return merge_menu_start(MERGE_DNG))
 MERGE_ACTION(merge_menu_back,return merge_menu_return())
 #undef MERGE_ACTION
 
@@ -460,6 +466,8 @@ static int merge_menu_prepare(void)
         {0x24f,(z72_u32)merge_menu_back,0,0x430},
         {0x2cf,(z72_u32)merge_menu_back,0,0x430}, {0x31a,0,0,0x430}
     };
+    static const unsigned formats[]={Z72_TEXT_PIXEL_TIF,Z72_TEXT_PIXEL_NEFX,Z72_TEXT_PIXEL_JPEG,Z72_TEXT_PIXEL_DNG};
+    static const z72_menu_callback actions[]={merge_menu_tif,merge_menu_nefx,merge_menu_jpeg,merge_menu_dng};
     for (unsigned view=0;view<MERGE_MENU_PAGES;++view) {
         int format=view==MERGE_MENU_FORMAT;
         const z72_u32 *source=format ? choice : modal;
@@ -469,13 +477,13 @@ static int merge_menu_prepare(void)
         header[2]=(z72_u32)title;
         header[3]=(z72_u32)merge_menus[view].rows;
         header[4]=(z72_u32)merge_menus[view].maps;
-        for (unsigned row=0;row<(format ? 2u : 1u);++row) {
+        for (unsigned row=0;row<(format ? MERGE_MENU_FORMAT_ROWS : 1u);++row) {
             z72_u32 *item=merge_menus[view].rows[row];
             __aeabi_memcpy4(item,(const void *)source[3],7*sizeof(*item));
             item[6]=MERGE_MENU_ROW+row;
             merge_menus[view].maps[row]=(z72_u32)merge_menus[view].events[row];
             if (!format) continue;
-            item[0]=row ? Z72_TEXT_PIXEL_NEFX : Z72_TEXT_PIXEL_TIF;
+            item[0]=formats[row];
             item[1]=item[2]=item[5]=0xffff;
             item[3]=0;
             item[4]=0x1000;
@@ -484,7 +492,7 @@ static int merge_menu_prepare(void)
             for (unsigned i=0;i<PIXEL_MENU_EVENTS;++i) {
                 unsigned event=events[i][0];
                 if (event==0x257 || event==0x25c || event==0x27d || event==0x270) {
-                    events[i][1]=(z72_u32)(row ? merge_menu_nefx : merge_menu_tif);
+                    events[i][1]=(z72_u32)actions[row];
                     events[i][2]=0; events[i][3]=0x430;
                 } else if (event==0x24f || event==0x252 || event==0x256 ||
                            event==0x271 || event==0x27f || event==0x2cf) {
@@ -494,6 +502,8 @@ static int merge_menu_prepare(void)
             }
         }
         if (format) {
+            header[1]=pixel_view_specs[PIXEL_COUNT_VIEW].layout;
+            header[5]=(MERGE_MENU_FORMAT_ROWS<<16)|MERGE_MENU_FORMAT_ROWS;
             __aeabi_memcpy4(title,(const void *)choice[2],24*sizeof(z72_u32));
             title[0][0]=Z72_TEXT_PIXEL_OUTPUT;
             continue;
@@ -524,6 +534,8 @@ static int merge_menu_prepare(void)
                              merge_menu_xy(132,138),merge_menu_xy(639,182));
             merge_menu_title(title[index++],MERGE_MENU_PERCENT,Z72_TEXT_PIXEL_LIVE+MERGE_GALLERY_TILES,1,
                              merge_menu_xy(132,255),merge_menu_xy(639,299));
+            merge_menu_title(title[index++],MERGE_MENU_STAY,Z72_TEXT_PIXEL_MERGE_STAY,1,
+                             merge_menu_xy(132,315),merge_menu_xy(639,359));
         }
         __aeabi_memcpy4(title[index++],back,8*sizeof(z72_u32));
         title[index][6]=title[index][7]=1;

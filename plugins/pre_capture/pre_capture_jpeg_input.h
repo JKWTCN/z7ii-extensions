@@ -1,15 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /* Select the arming source, without consuming AF-ON or changing AF settings.
  * SW1 ownership records real shutter edges separately from virtual AF arming. */
-static volatile z72_u32 jpeg_sw1_owned,jpeg_sw1_down;
+static volatile z72_u32 jpeg_sw1_owned,jpeg_sw1_down,jpeg_sources;
 static z72_u32 jpeg_sw2_ignored;
 static void jpeg_start_poll(void)
 {
-#ifdef Z72_PIXEL_SHIFT
-    if (pixel_running()) return;
-#endif
     z72_u32 af=CALL(0x1022cfa7u,z72_u32,z72_u32)(0x5a)==1;
     z72_u32 sources=(LOAD(jpeg_sw1_down) ? 1u : 0u)|(af ? 2u : 0u);
+    STORE(jpeg_sources,sources);
     z72_u32 selected=sources&(jpeg_start_mode==0 ? 1u : jpeg_start_mode==1 ? 2u : 3u);
     /* Finish actual swallowed SW2/SW1 up edges before rearming a held AF-ON.
      * An AF-only cycle must not invent a physical shutter-half release. */
@@ -30,16 +28,13 @@ static void jpeg_start_poll(void)
 }
 static z72_u32 jpeg_shutter_event(z72_u32 fn,z72_u32 i)
 {
-#ifdef Z72_PIXEL_SHIFT
-    if (pixel_running()) return 0;
-#endif
     if (fn==0x1022aa83u) {
         if (!LOAD(enabled) && !LOAD(in_flight)) return 0;
         if (!LOAD(in_flight) && capture_warning()) return 0;
         if (CALL(0x1022cfa7u,z72_u32,z72_u32)(0x58)==1) {
             if (photo_view() || LOAD(control) || LOAD(in_flight)) {
                 STORE(jpeg_sw1_owned,1); STORE(jpeg_sw1_down,1);
-                ++half_consumed; jpeg_start_poll(); return 1;
+                jpeg_start_poll(); return 1;
             }
         } else if (LOAD(half_latch) || LOAD(in_flight)) return 1;
         return 0;

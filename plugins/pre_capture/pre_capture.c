@@ -1,14 +1,51 @@
 /* SPDX-License-Identifier: MIT */
-/* Nikon Z 7II C 1.70 JPEG pre-capture. Included by the combined module. */
 #define Z72_PRE_CONTINUOUS 1
+#define Z72_PRE_QUALITY 1
+#define Z72_PRE_JPEG_MENU 1
 #define Z72_PRE_CARD_STREAM 1
 #define Z72_PRE_NATIVE_QUEUE 1
+#define Z72_PRE_BODY_QUEUE 1
+/* Nikon Z 7II C 1.70 pre-capture for the combined SD module. */
+#ifndef Z72_PRE_CONTINUOUS
+#define Z72_PRE_CONTINUOUS 0
+#endif
+#ifndef Z72_PRE_QUALITY
 #define Z72_PRE_QUALITY 0
+#endif
+#ifndef Z72_PRE_JPEG_FIXED
+#define Z72_PRE_JPEG_FIXED 0
+#endif
+#ifndef Z72_PRE_PROMOTE
 #define Z72_PRE_PROMOTE 0
+#endif
+#ifndef Z72_PRE_SEQUENCE
 #define Z72_PRE_SEQUENCE 0
+#endif
+#ifndef Z72_PRE_JPEG_MENU
+#define Z72_PRE_JPEG_MENU 0
+#endif
+#ifndef Z72_PRE_NATIVE_CARD
 #define Z72_PRE_NATIVE_CARD 0
-
+#endif
+#ifndef Z72_PRE_CARD_STREAM
+#define Z72_PRE_CARD_STREAM 0
+#endif
+#ifndef Z72_PRE_SEAMLESS
+#define Z72_PRE_SEAMLESS 0
+#endif
+#ifndef Z72_PRE_NATIVE_QUEUE
+#define Z72_PRE_NATIVE_QUEUE 0
+#endif
+#ifndef Z72_PRE_BODY_QUEUE
+#define Z72_PRE_BODY_QUEUE 0
+#endif
 static z72_u32 jpeg_start_mode=2;
+/* Native 161a: 0 NEF+JPEG, 1 NEF, 2 TIFF, 3 JPEG. Freeze per press. */
+static z72_u32 quality_setting=0xffffffffu,quality_mask,quality_files;
+enum { PRE_TYPE_RAW_JPEG, PRE_TYPE_JPEG };
+static z72_u32 pre_capture_type=PRE_TYPE_JPEG;
+static z72_u32 body_card_route,body_card_files;
+static volatile z72_u32 body_card_groups,body_card_expected;
 #define STREAM_SLOT 0xb18695b8u
 #define STREAM_NATIVE 0x103b9849u
 /* State0 idle/1 running/2 stop requested/3 native ended; total capture units,
@@ -17,7 +54,7 @@ static z72_u32 jpeg_start_mode=2;
  * validated local writers reopening a completed borrowed identity. */
 static volatile z72_u32 stream[13];
 
-/* EABI helper for constant-initialized, aligned native request buffers. */
+/* Clang lowers the bounded status snapshot's zero tail to this EABI helper. */
 void __aeabi_memclr8(void *ptr,z72_u32 size)
 {
     volatile unsigned char *out=ptr;
@@ -50,7 +87,7 @@ void __aeabi_memclr8(void *ptr,z72_u32 size)
 #define READY_FIELDS 4u
 #define CARD_SHOT 3u
 #define CARD_BURST 8u
-#define CARD_RECORDS (Z72_PRE_CARD_STREAM ? 256u : CARD_BURST)
+#define CARD_RECORDS (Z72_PRE_BODY_QUEUE ? 512u : Z72_PRE_CARD_STREAM ? 256u : CARD_BURST)
 #define GUI_SLOT 0xb1821b38u
 #define GUI_NATIVE 0x104e6cb5u
 #define GUI_CAPTURE_SLOT 0xb1821b5cu
@@ -63,6 +100,7 @@ enum { PIXEL_REVIEW_RPC=2 };
 #endif
 #define CAPTURE_CONTEXT 0xb23f6848u
 #define CAPTURE_IMAGE_REVIEW (CAPTURE_CONTEXT+0x94u)
+#define IMAGE_REVIEW_PROPERTY 0xb257586cu
 #define CAPTURE_UI_SLOT 0xb181c5a0u
 #define CAPTURE_UI_NATIVE 0x104be90bu
 #define FROZEN 4u
@@ -72,23 +110,21 @@ enum { PIXEL_REVIEW_RPC=2 };
 #define CHOICE_PAGE 0xb2bb720cu
 #define SETUP_PAGE 0xb2bbc6c8u
 #define CHOICE_EVENTS 16u
-
 static z72_u32 task_control[8];
 static _Alignas(4) unsigned char task_descriptor[28];
 static volatile z72_u32 enabled,half,half_latch,triggered,full_latch,control;
-static volatile z72_u32 half_forwarded,half_consumed;
 /* Last SW1 level, non-SW1 half events, in-flight generation holds,
  * owned outputs seen with native control flags, last such flag mask. */
-static z72_u32 input_stats[5];
 static volatile z72_u32 enable_request; /* 0 none, 1 OFF, 2 ON. */
 static volatile z72_u32 enable_servicing;
-static volatile z72_u32 in_flight,file_done;
+static volatile z72_u32 in_flight,file_done,completion_calls,completion_status;
 static volatile z72_u32 frames,published,trigger_tick,complete_tick;
 static volatile z72_u32 cycle_done,owned,timing[TIMING_FIELDS];
 /* A release ends the physical press even if another down arrives while files
  * are draining. Keep that edge separate from the current switch level. */
 static volatile z72_u32 full_released;
 static z72_u32 continuation,cycle_card_count,generation_sequence;
+static z72_u32 jpeg_menu_status;
 /* Scalar identities only: native writers retain all image/job ownership. */
 static volatile z72_u32 card_expected,card_finished,card_tracked;
 static z72_u32 card_jobs[CARD_RECORDS][5]; /* request, owner, context, ID, 1 ready / 2 done */
@@ -97,14 +133,15 @@ static volatile z72_u32 card_routes[CARD_RECORDS];
 static z72_u32 card_close_stats[4];
 static z72_u32 card_images[CARD_RECORDS][5];
 static volatile z72_u32 card_image_count;
-static volatile z72_u32 card_peer_inflight;
+static volatile z72_u32 card_peer_inflight, card_stream_stop;
 static volatile z72_u32 card_image_next, card_image_seen[CARD_RECORDS];
-static z72_u32 card_stream_quota;
 static z72_u32 card_burst_stats[4];
 /* Published with card_jobs[]. Native IDs survive only as scalar reservations. */
 static struct {
     z72_u32 control,tick,exposure,cached;
     volatile z72_u32 discard;
+    z72_u32 group;
+    unsigned char date[12];
 } card_queue_frames[CARD_RECORDS];
 static volatile z72_u32 card_queue_pre_done,card_queue_post_seen,card_queue_cancelled;
 static void clean_cache(void);
@@ -116,20 +153,25 @@ static z72_u32 release_stats[4];
 /* Kind 1: parsed native review RPC; kind 2: native GUI event 6.
  * Only scalar display selection is retained, never a borrowed RPC pointer. */
 static volatile z72_u32 review_kind,review_ready,review_value;
+static z72_u32 review_stats[7];
 static volatile z72_u32 checks[CHECK_FIELDS];
 static volatile z72_u32 fallback[FALLBACK_FIELDS];
 static volatile z72_u32 shot[SHOT_FIELDS];
 static volatile z72_u32 card[CARD_FIELDS];
 /* Source-ready stamp, observation tick, delayed-close saves, rejected candidates. */
-static volatile z72_u32 readiness[READY_FIELDS];
 
 static z72_u32 task_result,backend_result,io_result,close_result,last_id;
 static z72_u32 frame_control,frame_slot,frame_tick,session_control;
 static z72_u32 native_request,native_id,native_size,file_calls,saved_id;
 static z72_u32 waiting_since,last_attempt;
 static z72_u32 admission[6],admission_tick,admission_waits,worker_steps;
+static z72_u32 resource_intersection[4];
+static z72_u32 capture_route,frame_completion_calls;
+static volatile z72_u32 completion_tick,completion_arg,completion_value;
+static volatile z72_u32 completion_phase,completion_mode,completion_busy;
 static z72_u32 file_observed[11];
 static z72_u32 file_format=0xffffffffu;
+static z72_u32 view_before,view_current;
 /* Destination phases: 0 none, 1 settling, 2 submitted/ready, 3 restore. */
 static z72_u32 destination_before,destination_value,destination_phase;
 static z72_u32 destination_target;
@@ -176,12 +218,21 @@ static z72_u32 capture_view(z72_u32 current,z72_u32 normal)
         (Z72_PRE_NATIVE_CARD || (LOAD(half_latch) && LOAD(half))) && continue_held();
     return !(mask&(continuing ? 0x1fu : 0x7fu));
 }
+static z72_u32 pre_capture_format(void)
+{
+    return LOAD(pre_capture_type)==PRE_TYPE_RAW_JPEG ? 0u : 3u;
+}
 #include "pre_capture_af_sdk.h"
+#include "pre_capture_body_queue_route.h"
 
 static const char *capture_warning(void)
 {
-    /* Both SDK request formats are explicitly JPEG; user quality is ignored. */
-    if (CALL(0x10496b8bu,z72_u32,void)()!=1) return "Pre-capture: SELECT SINGLE CARD";
+    if (pixel_running() || PIXEL_LOAD(pixel_full_owned) || PIXEL_LOAD(pixel_settings_restore_mask))
+        return "Pre-capture: PIXEL SHIFT BUSY";
+    z72_u32 active=LOAD(in_flight);
+    z72_u32 route=body_queue_route(active ? quality_setting : pre_capture_format(),0);
+    if (!route) return "Pre-capture: CHECK CARD";
+    if (active && route!=body_card_route) return "Pre-capture: CARD CHANGED";
     if (CALL(0x1063c7d5u,z72_u32,z72_u32)(0x057a)!=1)
         return "Pre-capture: ENABLE SILENT";
     if (CALL(0x104d1e8bu,z72_u32,void)()!=0x8019)
@@ -192,6 +243,7 @@ static const char *capture_warning(void)
 static z72_u32 stream_reusable(z72_u32 i);
 static void stream_recycled(z72_u32 i);
 #include "pre_capture_ring.h"
+#include "pre_capture_quality_cache.h"
 static volatile z72_u32 pre_notice_id,pre_notice_pending,pre_notice_payload[5];
 /* Native metadata requests/success/result and pre notices held/delivered. */
 static z72_u32 metadata_stats[5];
@@ -203,26 +255,20 @@ static void finish_pre_notice(void);
  * playback/catalog view; publishing older IDs after the formal ID regresses
  * that view. Never invent/replay a completion or retain its borrowed pointer.
  */
-static volatile z72_u32 image_pending,image_payload[5];
+static volatile z72_u32 image_pending;
 static void finish_card(z72_u32 result);
 static z72_u32 card_stream_close(z72_u32 argument)
 {
     z72_u32 id=WORD(argument);
     for (z72_u32 i=0;i<CARD_RECORDS;++i) {
         if (!id || LOAD(card_jobs[i][3])!=id) continue;
-        if (__atomic_exchange_n(&card_image_seen[i],1,__ATOMIC_ACQ_REL)) {
-
-            return 1;
-        }
+        if (__atomic_exchange_n(&card_image_seen[i],1,__ATOMIC_ACQ_REL)) return 1;
         /* Distinct local and peer closes can overlap. Reserve one payload
          * slot per verified native ID and publish its count after the copy. */
         z72_u32 slot=__atomic_fetch_add(&card_image_next,1,__ATOMIC_ACQ_REL);
         for (z72_u32 j=0;j<5;++j) {
             card_images[slot][j]=WORD(argument+4*j);
-            if (!slot) image_payload[j]=card_images[slot][j];
         }
-
-
         if (LOAD(card_routes[i])==2) {
             z72_u32 ready=1;
             if (__atomic_compare_exchange_n(&card_jobs[i][4],&ready,2,0,
@@ -272,7 +318,6 @@ static void image_notice(z72_u32 event,z72_u32 argument)
     }
     if (event==0x041f0002u && LOAD(in_flight) && fallback[7]==CARD_SHOT &&
         pre_capture_ram(argument,20) && card_stream_close(argument)) return;
-
     notify_image_native(event,argument);
 }
 static void finish_pre_notice(void)
@@ -299,9 +344,7 @@ static void finish_image_notice(void)
             z72_u32 tmp=card_images[i][j]; card_images[i][j]=card_images[first][j]; card_images[first][j]=tmp;
         }
         notify_image_native(0x041f0002u,(z72_u32)card_images[i]);
-
     }
-
     STORE(image_pending,0);
 }
 
@@ -337,7 +380,7 @@ static z72_u32 hold_review(void)
 }
 static void discard_review(void)
 {
-    __atomic_exchange_n(&review_kind,0,__ATOMIC_ACQ_REL);
+    if (__atomic_exchange_n(&review_kind,0,__ATOMIC_ACQ_REL)) ++review_stats[5];
     STORE(review_ready,0);
 }
 static void card_queue_cancel_review(void)
@@ -378,7 +421,7 @@ static void review_event(z72_u32 event,z72_u32 value)
     }
     if (event==6 && hold_review()) {
         if (!LOAD(review_kind)) STORE(review_kind,2);
-        return;
+        ++review_stats[0]; review_stats[3]=tick(); return;
     }
     if (event==6) discard_review(); /* A newer native request supersedes ours. */
     CALL(REVIEW_NATIVE,void,z72_u32,z72_u32)(event,value);
@@ -413,7 +456,9 @@ static z72_u32 card_native_busy(void)
     if (mask) { ++card_close_stats[2]; card_close_stats[3]=mask; }
     return mask;
 }
-static z72_u32 track_card(z72_u32 request,z72_u32 owner,z72_u32 context,z72_u32 id)
+static z72_u32 track_card(z72_u32 request,z72_u32 owner,z72_u32 context,z72_u32 id
+    ,z72_u32 group,z72_u32 observed,z72_u32 observed_control
+)
 {
     if (!id) return CARD_RECORDS;
     if (!pre_capture_ram(context,0x3400)) return CARD_RECORDS;
@@ -423,10 +468,11 @@ static z72_u32 track_card(z72_u32 request,z72_u32 owner,z72_u32 context,z72_u32 
         if (!current && __atomic_compare_exchange_n(&card_jobs[i][3],&empty,id,0,
                 __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
             card_jobs[i][0]=request; card_jobs[i][1]=owner; card_jobs[i][2]=context;
-            card_queue_frames[i].tick=tick();
-            card_queue_frames[i].control=LOAD(control);
+            card_queue_frames[i].tick=observed;
+            card_queue_frames[i].control=observed_control;
+            card_queue_frames[i].group=group;
+            for (z72_u32 j=0;j<12;++j) card_queue_frames[i].date[j]=BYTE(context+0x2864+j);
             card_queue_frames[i].exposure=WORD(context+0x2858);
-
             if (card_queue_frames[i].control&FROZEN) STORE(card_queue_post_seen,1);
             STORE(card_jobs[i][4],1); __atomic_fetch_add(&card_tracked,1,__ATOMIC_RELAXED);
             empty=0; __atomic_compare_exchange_n(&native_card_id,&empty,id,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
@@ -443,60 +489,14 @@ static z72_u32 track_card(z72_u32 request,z72_u32 owner,z72_u32 context,z72_u32 
  * A single card record must reach zero with its own writer result equal to 0.
  * request+4bb4 is not a positive success flag: real successful jobs keep it 0.
  */
+#include "pre_capture_body_queue_notice.h"
 static z72_u32 card_notice(z72_u32 event,z72_u32 request)
 {
-    if (fallback[7]!=CARD_SHOT || !LOAD(in_flight) || LOAD(file_done) ||
-        !pre_capture_ram(request,0x4bdc)) return 0;
-    z72_u32 owner=WORD(request+0xc),context=0;
-    if (pre_capture_ram(owner,0x4f8)) context=WORD(owner+0x4f4);
-    if (!pre_capture_ram(context,0x27fb)) return 0;
-    if ((event==0x041b0090u || event==0x041b0095u) && BYTE(context+0x27fa)==0 &&
-        !WORD(request+4) && WORD(owner+0x10)==1 && WORD(owner+0x14)==1) {
-        /* Native 102c9604 walks owner+10 groups, group+4 count, group+8
-         * IDs. This restricted JPEG-only path accepts exactly one card ID.
-         * The peer proxy need not contain a local request+d8 writer record. */
-        z72_u32 id=WORD(owner+0x18),format=CALL(0x105094dfu,z72_u32,z72_u32)(id);
-        if ((format!=0 && format!=3) || !CALL(0x105094e5u,z72_u32,z72_u32)(id)) return 0;
-        z72_u32 slot=track_card(request,owner,context,id);
-        if (slot<CARD_RECORDS && !LOAD(card_routes[slot])) {
-            STORE(card_routes[slot],2); ++card_close_stats[0];
-        }
-        return 0;
-    }
-    if (event==0x041b0030u && BYTE(context+0x27fa)==0 &&
-        !WORD(request+4) && WORD(request+0x7c)==1 && !WORD(request+0x360)) {
-        /* 102c1006..1048: entry=request+count*b8-38, record=entry+58. */
-        if (!pre_capture_ram(context,0x3400)) return 0;
-        z72_u32 slot=track_card(request,owner,context,WORD(request+0xd8));
-        if (slot==CARD_RECORDS) return 0;
-        /* The local start may follow an earlier peer/producer notification. */
-        card_jobs[slot][0]=request; card_jobs[slot][1]=owner; card_jobs[slot][2]=context;
-        STORE(card_routes[slot],1);
-        card[1]=owner; card[2]=context; card[3]=1;
-        STORE(card[0],request);
-    } else if (event==0x041b0031u && BYTE(context+0x27fa)==0) {
-        z72_u32 match=CARD_RECORDS;
-        for (z72_u32 i=0;i<CARD_RECORDS;++i) if (LOAD(card_jobs[i][4])==1 && card_jobs[i][0]==request &&
-            card_jobs[i][1]==owner && card_jobs[i][2]==context) { match=i; break; }
-        if (match==CARD_RECORDS) return 0;
-        /* For count=1, entry=request+0x80. Native 0x102c1050 stores
-         * the writer return byte at entry+b4 before returning its lease.
-         */
-        card[4]=BYTE(request+0x134);
-        z72_u32 result=(WORD(request+4)!=0) | ((WORD(request+0x7c)!=0)<<1) | ((card[4]!=0)<<2);
-        card[5]=result;
-        if (result&2u) return 0; /* Native join returns 2 and continues this request. */
-        z72_u32 ready=1;
-        if (!__atomic_compare_exchange_n(&card_jobs[match][4],&ready,2,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
-        card[0]=request; card[1]=owner; card[2]=context;
-        card[3]=2;
-        return result ? 4 : 1;
-    }
-    return 0;
+    return body_queue_notice(event,request);
 }
 
 /* Native 0x103cdbb2 installs this file-pipeline notification callback.
- * Only inspect verified request arguments. Forward opaque events to stock.
+ * Track live requests and leave the native notification chain intact.
  */
 static void pipeline_notify(z72_u32 event,z72_u32 argument)
 {
@@ -557,19 +557,22 @@ static void input_dispatch(z72_u32 flags)
     }
 #endif
     for (z72_u32 i=0;i<16;++i) if (flags&(1u<<i)) {
-        z72_u32 fn=WORD(INPUT_CALLBACKS+4*i);
+        z72_u32 fn=WORD(INPUT_CALLBACKS+4*i),consume=0;
 #ifdef Z72_PIXEL_SHIFT
         /* An existing JPEG generation owns its input until drained. */
         if (fn==0x1022aa25u && pixel_shutter_event(fn)) continue;
         if (fn==0x1022aa5du && !LOAD(control) && !LOAD(in_flight) && !LOAD(cycle_done) &&
-            !LOAD(release_pending) && !LOAD(jpeg_sw1_owned) && pixel_shutter_event(fn)) continue;
+            !LOAD(release_pending) && !LOAD(jpeg_sw1_owned) && !LOAD(enable_servicing) &&
+            pixel_shutter_event(fn)) continue;
 #endif
 #ifdef Z72_SHUTTER_SOUND
         sound_shutter_event(fn);
 #endif
-        z72_u32 consume=jpeg_shutter_event(fn,i);
+        z72_u32 af_started=af_focus_begin(fn);
+        consume=jpeg_shutter_event(fn,i);
         if (fn==0x1022aa5du && !consume) STORE(card_queue_cancelled,0);
         if (!consume) CALL(INPUT_NATIVE,void,z72_u32)(1u<<i);
+        af_focus_end(fn,af_started);
     }
     if (flags&0xffff0000u) CALL(INPUT_NATIVE,void,z72_u32)(flags&0xffff0000u);
 }
@@ -593,6 +596,7 @@ static void finish_frame(z72_u32 result)
  * Full JPEG decoding remains a separate hardware/desktop validation step.
  */
 static z72_u32 check_jpeg(const char *path
+    ,z72_u32 format
 )
 {
     z72_u32 file[10],actual=0;
@@ -610,6 +614,8 @@ static z72_u32 check_jpeg(const char *path
         CALL(0x1034fa29u,void,void *,z72_u32)(header,sizeof(header));
         checks[5]=WORD((z72_u32)header);
         result=read!=SDK_OK || actual!=8 ? 2 :
+            format==1 ? !((header[0]=='I' && header[1]=='I' && header[2]==42 && !header[3]) ||
+                (header[0]=='M' && header[1]=='M' && !header[2] && header[3]==42))*3 :
             header[0]!=0xff || header[1]!=0xd8 ? 3 : 0;
     }
     if (CALL(0x104d3c91u,z72_u32,z72_u32 *)(file)!=SDK_OK) result=5;
@@ -621,7 +627,7 @@ static z72_u32 export_frame(z72_u32 record,z72_u32 mode,const struct capture_job
     timing[4]=tick(); checks[2]=WORD(record+0x34);
     native_id=WORD(record); native_size=WORD(record+0x18);
     z72_u32 object=CALL(0x10567c09u,z72_u32,z72_u32)(native_id);
-    if (!object) { ring_error(1,record,mode,0,0,0,0,0,job->order); return 3; }
+    if (!object) return 3;
     CALL(0x105681bfu,void,z72_u32,z72_u32,z72_u32,z72_u32)(object,0,native_size,0);
     z72_u32 result=ring_copy_jpeg(record,mode,job);
     CALL(0x105678b5u,z72_u32,z72_u32,z72_u32)(object,0);
@@ -633,6 +639,27 @@ static z72_u32 export_frame(z72_u32 record,z72_u32 mode,const struct capture_job
  * the native unpacker. The copier requires 8-byte alignment on all operands.
  * Never dereference a slave address with the master CPU.
  */
+static z72_u32 peer_read(z72_u32 address,z72_u32 bytes,z72_u32 *out)
+{
+    _Alignas(8) z72_u32 scratch[6];
+    ++peer[20];
+    if ((address&3u) || !bytes || bytes>20 || address<0xc1000000u ||
+        address>0xc60f0000u-24u) { peer[21]=address; return 0; }
+    z72_u32 base=address&~7u,span=((address&7u)+bytes+7u)&~7u;
+    z72_u32 mapped=CALL(0x103880e5u,z72_u32,z72_u32,z72_u32,z72_u32)(0,base,span);
+    if (!mapped || mapped==0xffffffffu || (mapped&7u)) {
+        peer[21]=address; return 0;
+    }
+    /* 10387f22 is a CPU LDRD copy, not a DMA/coherency operation. Invalidate
+     * only our read-only mapped source, never clean stale foreign metadata. */
+    CALL(0x1034fa29u,void,z72_u32,z72_u32)(mapped,span);
+    ++peer_recovery[2];
+    if (!CALL(0x10387f23u,z72_u32,void *,z72_u32,z72_u32)(scratch,mapped,span)) {
+        peer[21]=address; return 0;
+    }
+    for (z72_u32 i=0;i<bytes/4;++i) out[i]=scratch[(address&7u)/4+i];
+    return 1;
+}
 
 /* "slot" is the full native request sequence, not a 0..31 array index.
  * IPC preserves all bits; native event waits mask it with 0x1f locally. */
@@ -717,7 +744,7 @@ static void peer_dispatch(z72_u32 event,z72_u32 packet)
     ++peer[0]; peer[1]=WORD(packet); peer[16]=0;
     peer[2]=BYTE(packet+8); peer[3]=BYTE(packet+9);
     if (peer[1]!=7 || peer[2]!=1 ||
-        (peer[3]!=0 && peer[3]!=3) ||
+        (peer[3]>1 || !(quality_mask&(1u<<peer[3]))) ||
         !LOAD(batch_created) || LOAD(peer_active)) {
         peer[16]=1;
         CALL(PEER_NATIVE,void,z72_u32,z72_u32)(event,packet); return;
@@ -736,7 +763,6 @@ static void peer_dispatch(z72_u32 event,z72_u32 packet)
     z72_u32 reject=0;
     struct peer_identity matched={0};
     if (peer_record[2]!=(z72_u32)peer_context || peer_record[3]!=(z72_u32)peer_headers ||
-        !peer_headers[0] || !peer_headers[10] ||
         peer_record[7] || peer_record[6]<4 ||
         peer_record[6]>128u*1024u*1024u || (peer_record[0]&15u)!=peer[3] ||
         BYTE((z72_u32)peer_context+0xe7) ||
@@ -758,20 +784,22 @@ static void peer_dispatch(z72_u32 event,z72_u32 packet)
         !__atomic_compare_exchange_n(&jobs[claim-1].claimed,&unclaimed,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
         STORE(peer_active,0); CALL(PEER_NATIVE,void,z72_u32,z72_u32)(event,packet); return;
     }
-    /* SDK control-state words can change after admission (native events
-     * 04100078/79). They cannot revoke our issued, identity-verified output
-     * permission; refusing that output strands the batch and shutdown. */
-    z72_u32 controls=!!WORD(0xb18693a8u) | (!!WORD(0xb18693acu)<<1);
-    if (controls) { ++input_stats[3]; input_stats[4]=controls; }
+    if (!quality_begin(claim-1,matched.request,peer_record[0])) {
+        STORE(jobs[claim-1].claimed,0); STORE(peer_active,0);
+        CALL(PEER_NATIVE,void,z72_u32,z72_u32)(event,packet); return;
+    }
     CALL(0x104ef19bu,void,z72_u32,z72_u32)(peer[3],(z72_u32)peer_record);
     z72_u32 exported=export_frame((z72_u32)peer_record,peer[3],&jobs[claim-1]);
     peer[6]=exported;
     unsigned char result=(unsigned char)exported;
-    STORE(jobs[claim-1].claimed,2);
     z72_u32 reply=CALL(0x10388667u,z72_u32,z72_u32,z72_u32,z72_u32,const void *)(6,8,1,&result);
     peer[7]=reply;
     ++peer[8];
     if (reply==1) {
+        z72_u32 done=quality_finish(claim-1,peer_record[0]&15u,exported);
+        STORE(jobs[claim-1].claimed,done ? 2 : 0);
+        if (!done) { STORE(peer_active,0); return; }
+        exported=quality_result[claim-1];
         STORE(gate_ready[claim-1],3); ++gate_stats[2];
         STORE(peer_active,0); STORE(gate_active,0);
         /* A newly permitted callback may now overwrite diagnostic peer[]. */
@@ -779,7 +807,7 @@ static void peer_dispatch(z72_u32 event,z72_u32 packet)
     } else {
         ++gate_stats[6]; STORE(gate_fault,1); STORE(enabled,0);
         STORE(peer_active,0);
-    }
+        }
 }
 
 /* Slave 0x101359e6 sends class 5/op 3 and waits for op 4. The original
@@ -789,15 +817,17 @@ static void peer_dispatch(z72_u32 event,z72_u32 packet)
  * the acknowledgement lets the slave retire its job. No source lease release.
  */
 #include "pre_capture_native_queue.h"
+#include "pre_capture_body_queue_store.h"
 static void card_peer_dispatch(z72_u32 event,z72_u32 packet)
 {
     /* Observe the full native card write and ACK lifetime. Success is
      * counted from its real close notice, not from the borrowed packet. */
     z72_u32 owned=LOAD(in_flight) && fallback[7]==CARD_SHOT;
     if (owned) __atomic_fetch_add(&card_peer_inflight,1,__ATOMIC_ACQ_REL);
-    photo_peer_fix(event,packet);
     if (!owned || !card_queue_peer(event,packet))
+    {
         CALL(CARD_PEER_NATIVE,void,z72_u32,z72_u32)(event,packet);
+    }
     if (owned) __atomic_fetch_sub(&card_peer_inflight,1,__ATOMIC_ACQ_REL);
 }
 
@@ -805,82 +835,15 @@ static void card_peer_dispatch(z72_u32 event,z72_u32 packet)
  * native task owns this job until its completion bit is posted below. All
  * other work, including normal card shooting, retains the original dispatcher.
  */
+#include "pre_capture_quality_output.h"
 static void file_dispatch(z72_u32 flags)
 {
-    if (!(flags&1u) || !LOAD(in_flight) || fallback[7]==CARD_SHOT) {
-        CALL(FILE_NATIVE,void,z72_u32)(flags); return;
-    }
-    z72_u32 request=WORD(FILE_STATE+0x30),owner=0,context=0,reject=0;
-    ++file_observed[0]; file_observed[1]=flags;
-    file_format=0xffffffffu;
-    file_observed[2]=request;
-    for (z72_u32 i=3;i<10;++i) file_observed[i]=0xffffffffu;
-    if (pre_capture_ram(request,0x4bb8)) {
-        owner=WORD(request+0xc); file_observed[5]=WORD(request+4);
-        file_observed[9]=WORD(request+0x360);
-        if (file_observed[5]) reject|=8;
-        if (file_observed[9]!=1) reject|=128;
-    } else reject|=1;
-    file_observed[3]=owner;
-    if (pre_capture_ram(owner,0x4f8)) {
-        context=WORD(owner+0x4f4); file_observed[8]=WORD(owner+0x41c);
-        if (!file_observed[8]) reject|=64;
-    } else reject|=2;
-    file_observed[4]=context;
-    if (pre_capture_ram(context,0x27fb)) {
-        file_observed[6]=BYTE(context+0xe7);
-        file_observed[7]=BYTE(context+0x27fa);
-        if (file_observed[6]) reject|=16;
-        /* 0x102c0d22..2c accepts both native RAM destinations. */
-        if (file_observed[7]!=1 && file_observed[7]!=2) reject|=32;
-    } else reject|=4;
-    file_observed[10]=reject;
-    if (reject) {
-        /* A mismatching job is not ours to cancel, free or rewrite. */
-        CALL(FILE_NATIVE,void,z72_u32)(flags); return;
-    }
-    z72_u32 entry=request+0x2b0+0xb8,record=entry+0x58;
-    z72_u32 format=CALL(0x105094dfu,z72_u32,z72_u32)(WORD(record));
-    file_format=format;
-    /* Native 0x102c0d66 table maps 0/1/2/3 directly to export modes;
-     * the JPEG component assembler is selected only for 0 and 3.
-     */
-    if (format!=0 && format!=3) {
-        file_observed[10]|=256;
-        CALL(FILE_NATIVE,void,z72_u32)(flags); return;
-    }
-    batch_track(Z72_PRE_CONTINUOUS ? 0 : 0x041b0001u,request);
-    z72_u32 claim=batch_claim(request);
-    if (!claim) { CALL(FILE_NATIVE,void,z72_u32)(flags); return; }
-    native_request=request; ++file_calls;
-    /* Native master entry 0x104eeb66 clears the source flag; peer entry
-     * 0x104ee954 preserves the slave's flag from wire+164 instead.
-     */
-    timing[4]=tick();
-    z72_u32 result=3;
-    if (!BYTE(FILE_STATE+1)) {
-        checks[1]=WORD(record+0x34); WORD(record+0x34)=0;
-        CALL(0x104ef19bu,void,z72_u32,z72_u32)(format,record);
-        result=export_frame(record,format,&jobs[claim-1]);
-    }
-    else CALL(0x104eeb87u,z72_u32,z72_u32)(WORD(record));
-    BYTE(entry+0xb4)=(unsigned char)result;
-    if (result) WORD(request+0x4bb4)=0;
-    CALL(0x1030d9a5u,void,z72_u32,z72_u32)(WORD(owner+0x430),0xe);
-    WORD(owner+0x430)=0;
-    WORD(request+0x360)=0;
-    STORE(jobs[claim-1].claimed,2);
-    if (CALL(0x105095d9u,z72_u32,z72_u32)(WORD(owner+0x34))!=6) {
-        z72_u32 done=WORD(FILE_STATE+0x14);
-        CALL(done,void,z72_u32,z72_u32)(0x041b0002u,1);
-        WORD(request+0x78)|=4;
-    }
-    CALL(0x103610cdu,void,z72_u32,z72_u32)(FILE_STATE+0x28,1);
-    finish_frame(result);
-    if (flags&~1u) CALL(FILE_NATIVE,void,z72_u32)(flags&~1u);
+    quality_file_dispatch(flags);
 }
 
-/* Route only owned pre-trigger JPEGs away from the native card writer. */
+/* Observe the other output task before forwarding it exactly once. A card
+ * job is evidence of routing, never a frame to rename, delete or adopt.
+ */
 static void card_dispatch(z72_u32 flags)
 {
     if ((flags&1u) && LOAD(in_flight) && fallback[7]==CARD_SHOT && card_queue_local()) {
@@ -892,7 +855,16 @@ static void card_dispatch(z72_u32 flags)
 
 static z72_u32 capture_done(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 {
-    (void)a; (void)b; (void)c; (void)d; return 0;
+    (void)c; (void)d;
+    STORE(completion_status,a);
+    STORE(completion_arg,b);
+    STORE(completion_value,pre_capture_ram(b,4) ? WORD(b) : 0xffffffffu);
+    STORE(completion_phase,BYTE(0xb186936bu));
+    STORE(completion_mode,BYTE(0xb1869365u));
+    STORE(completion_busy,BYTE(0xb1869364u));
+    STORE(completion_tick,tick());
+    __atomic_fetch_add(&completion_calls,1,__ATOMIC_RELEASE);
+    return 0;
 }
 #include "pre_capture_stream.h"
 
@@ -917,32 +889,16 @@ static z72_u32 reserve_frames(void)
      * sensor-exposure window. Encoding/IPC may finish after that fixed cutoff.
      */
     ring_expire(cutoff,generation);
-    /* A late producer can first announce an older DCF reservation after
-     * SW2. Keep only pre images whose native IDs precede the first card
-     * output, so an ambiguous boundary cannot invert playback order. */
-    if (native_card_id) for (z72_u32 i=0;i<RING_SLOTS;++i) {
-        z72_u32 job=ring_card_job[i];
-        if (ring[i].state!=2 || !job) continue;
-        z72_u32 id=LOAD(card_jobs[job-1][3]);
-        if ((id>>29)==(native_card_id>>29) &&
-            (id&0x1fffffe0u)>=(native_card_id&0x1fffffe0u)) ring_release(i);
-    }
+    body_queue_reserve();
     store_plan[7]=generation;
-    window_stats[0]=window_stats[1]=window_stats[2]=0;
-    window_stats[3]=cutoff; window_stats[7]=durations[duration_index];
-    z72_u32 valid=store_prepare();
-    store_plan[0]=valid && store_reserve() ? 1 : 2;
+    store_plan[0]=1;
     store_plan[4]=tick()-store_plan[3];
-    if (store_plan[0]==2) {
-        ++save_failures; STORE(pre_failed,1);
-    }
     ring_leave(); return 1;
 }
 static z72_u32 commit_frames(void)
 {
     if (!ring_enter()) return 0;
-    z72_u32 cutoff=LOAD(trigger_tick);
-    if (store_plan[0]!=1 || (store_plan[1] &&
+    if (store_plan[0]!=1 || (!Z72_PRE_BODY_QUEUE && store_plan[1] &&
         native_card_id &&
         (!CALL(0x105094e5u,z72_u32,z72_u32)(native_card_id) ||
          (native_card_id>>29)!=store_plan[5] ||
@@ -954,30 +910,14 @@ static z72_u32 commit_frames(void)
     }
     for (z72_u32 i=store_plan[2];i<store_plan[1];++i) {
         z72_u32 slot=store_order[i];
-        struct cached_jpeg *f=&ring[slot];
-        ring_card_job[slot]=0; /* Irrevocable: the next call may open the ID. */
-        z72_u32 result=store_native(slot);
+        z72_u32 result=body_queue_save(slot);
         if (result) { ++save_failures; break; }
-        saved_id=last_id; if (!cycle_pre_saves) cycle_first_file=last_id;
-        if (!window_stats[0] || cutoff-f->ready_tick>cutoff-window_stats[1]) window_stats[1]=f->ready_tick;
-        if (!window_stats[0] || cutoff-f->ready_tick<cutoff-window_stats[2]) window_stats[2]=f->ready_tick;
-        if (cycle_pre_saves<RING_SLOTS) {
-            store_times[cycle_pre_saves][0]=photo_stamps[slot].date;
-            store_times[cycle_pre_saves][1]=photo_stamps[slot].clock;
-            store_times[cycle_pre_saves][2]=photo_stamps[slot].fraction;
-            store_times[cycle_pre_saves][3]=last_id;
-        }
-        ++window_stats[0];
-        cycle_last_file=last_id; ++cycle_pre_saves; ++cache_saves; ++shot[1];
-        shot[2]=last_id; ++timing[2]; ++store_plan[2];
-        ring_release(slot);
+        ++store_plan[2];
+        ring_release_one(slot);
     }
     if (store_plan[2]==store_plan[1]) store_plan[0]=3;
-    if (save_failures) {
-        STORE(enabled,0);
-    }
-    else if (LOAD(pre_failed)) { STORE(enabled,0); }
-
+    card_queue_cancel_expired();
+    if (save_failures || LOAD(pre_failed)) STORE(enabled,0);
     ring_leave(); return 1;
 }
 static void complete_card_shot(void)
@@ -996,12 +936,12 @@ static void complete_card_shot(void)
             native_card_id=id;
     }
     if (!reserve_frames()) return;
-    card_queue_cancel_expired();
     z72_u32 finished=LOAD(card_image_count);
     fallback[1]+=finished; fallback[2]=CARD_SHOT;
-    cycle_card_count+=finished;
+    cycle_card_count+=body_queue_saved_groups();
     shot[6]=native_card_id; shot[7]=tick();
-    /* Publish the reserved pre-capture frames before the formal close notices. */
+    /* Commit the reserved pre prefix once, then publish every real formal
+     * completion of this batch before admitting another bounded batch. */
     STORE(cycle_done,continuation ? 3 : 1); STORE(fallback[3],0);
 }
 
@@ -1019,6 +959,7 @@ static z72_u32 admission_ready(z72_u32 now)
     admission[2]=CALL(0x1022bbd5u,z72_u32,void)();
     admission[3]=CALL(0x1022c8c7u,z72_u32,void)();
     admission[4]=admission[5]=0xffffffffu;
+    for (z72_u32 i=0;i<4;++i) resource_intersection[i]=0;
     z72_u32 af_mask=admission[2];
     if (af_mask==1 && local_af_active()) { af_mask=0; ++af_stats[3]; }
     if (admission[0] || admission[1] || af_mask || admission[3]) {
@@ -1026,6 +967,10 @@ static z72_u32 admission_ready(z72_u32 now)
     }
     admission[4]=CALL(0x10229fddu,z72_u32,void)();
     admission[5]=CALL(0x103bbb37u,z72_u32,void)();
+    z72_u32 primary=WORD(0xb186989cu),filtered=WORD(0xb18698b4u);
+    if (pre_capture_ram(primary,16) && pre_capture_ram(filtered,16))
+        for (z72_u32 i=0;i<4;++i)
+            resource_intersection[i]=WORD(primary+4*i)&WORD(filtered+4*i);
     if (!admission[4] && admission[5]!=2) {
         ++admission_waits; return 0;
     }
@@ -1073,6 +1018,7 @@ static z72_u32 prepare_destination(z72_u32 now,z72_u32 target)
         destination_phase=2;
     }
     if (!destination_phase || (destination_phase==2 && destination_target!=target)) {
+        view_current=CALL(0x10352375u,z72_u32,void)(); view_before=BYTE(0xb186936cu);
         if (destination_value>2 || local_control_busy()) {
             ++destination_waits; return 0;
         }
@@ -1099,6 +1045,68 @@ static z72_u32 prepare_destination(z72_u32 now,z72_u32 target)
     return 0;
 }
 
+/* Match the native release menu's order for H+, including its timer override. */
+static const struct {
+    z72_u32 property, value, maximum;
+} pre_capture_settings[] = {
+    {PIXEL_SILENT_PHOTOGRAPHY, PIXEL_SILENT_ON, 1},
+    {PIXEL_SELF_TIMER, 0, 1},
+    {PIXEL_RELEASE_MODE, 1, 4},
+    {0x020a, 2, 2},
+};
+enum { PRE_CAPTURE_SETTINGS_COUNT=sizeof(pre_capture_settings)/sizeof(pre_capture_settings[0]) };
+static z72_u32 pre_capture_saved_settings[PRE_CAPTURE_SETTINGS_COUNT];
+static volatile z72_u32 pre_capture_restore_mask;
+
+static int pre_capture_settings_idle(void)
+{
+    return !LOAD(in_flight) && !LOAD(control) && !LOAD(cycle_done) &&
+        !LOAD(half_latch) && !LOAD(full_latch) && !LOAD(release_pending) &&
+        !LOAD(ring_busy) && !LOAD(peer_active) && !LOAD(image_pending) &&
+        !LOAD(pre_notice_pending) && !destination_phase && !WORD(0xb25519b8u) &&
+        !pixel_cal_powering_off() && !pixel_running() && !PIXEL_LOAD(pixel_full_owned) &&
+        PIXEL_LOAD(pixel_job)!=2 && !PIXEL_LOAD(pixel_settings_restore_mask) && pixel_capture_idle() &&
+        !CALL(0x1022cfa7u,z72_u32,z72_u32)(0x58) && !CALL(0x1022cfa7u,z72_u32,z72_u32)(0x59);
+}
+
+static int pre_capture_settings_restore(void)
+{
+    if (!LOAD(pre_capture_restore_mask)) return 1;
+    if (!pre_capture_settings_idle()) return 0;
+    for (z72_u32 i=PRE_CAPTURE_SETTINGS_COUNT;i--;) {
+        z72_u32 bit=1u<<i;
+        if (!(LOAD(pre_capture_restore_mask)&bit)) continue;
+        if (!pre_capture_settings_idle()) return 0;
+        z72_u32 property=pre_capture_settings[i].property, current=pixel_setting_get(property);
+        if (current>pre_capture_settings[i].maximum ||
+            (current==pre_capture_settings[i].value && !pixel_setting_set(property,pre_capture_saved_settings[i])))
+            return 0;
+        __atomic_fetch_and(&pre_capture_restore_mask,~bit,__ATOMIC_RELEASE);
+    }
+    return 1;
+}
+
+static int pre_capture_settings_prepare(void)
+{
+    /* As with pixel shift, enabling silent photography would clear this bracket. */
+    if (pixel_setting_get(PIXEL_SILENT_PHOTOGRAPHY)!=PIXEL_SILENT_ON &&
+        pixel_setting_get(PIXEL_BRACKETING_TYPE)==PIXEL_BRACKETING_FLASH_ONLY &&
+        (pixel_setting_get(PIXEL_BRACKETING_COUNT) || pixel_setting_get(PIXEL_BRACKETING_PROGRAM)))
+        return 0;
+    for (z72_u32 i=0;i<PRE_CAPTURE_SETTINGS_COUNT;++i) {
+        pre_capture_saved_settings[i]=pixel_setting_get(pre_capture_settings[i].property);
+        if (pre_capture_saved_settings[i]>pre_capture_settings[i].maximum) return 0;
+    }
+    for (z72_u32 i=0;i<PRE_CAPTURE_SETTINGS_COUNT;++i) {
+        z72_u32 property=pre_capture_settings[i].property, value=pre_capture_settings[i].value;
+        if (!pre_capture_settings_idle()) return 0;
+        if (pre_capture_saved_settings[i]!=value)
+            __atomic_fetch_or(&pre_capture_restore_mask,1u<<i,__ATOMIC_RELEASE);
+        if (pixel_setting_get(property)!=value && !pixel_setting_set(property,value)) return 0;
+    }
+    return CALL(0x104d1e8bu,z72_u32,void)()==0x8019;
+}
+
 static void enable_pre_capture(void)
 {
     if (task_result || WORD(INPUT_SLOT)!=(z72_u32)input_dispatch ||
@@ -1110,14 +1118,32 @@ static void enable_pre_capture(void)
         WORD(GUI_CAPTURE_OTHER_SLOT)!=(z72_u32)gui_capture) {
         return;
     }
+    quality_select();
     if (ring_bytes || save_failures || copy_failures || LOAD(pre_failed)) {
         return;
     }
-    if (!finish_input_releases()) {
-        STORE(enable_request,2); return;
+    if (!finish_input_releases() || !pre_capture_settings_idle() || !pre_capture_settings_restore()) {
+        z72_u32 empty=0;
+        __atomic_compare_exchange_n(&enable_request,&empty,2,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+        return;
     }
+    if (!pre_capture_settings_prepare() || LOAD(enable_request)==1) return;
     session_control=0; STORE(control,0); STORE(triggered,0); STORE(fallback[3],0);
     STORE(enabled,1);
+}
+
+static void service_pre_capture_switch(void)
+{
+    z72_u32 idle=0;
+    if (!__atomic_compare_exchange_n(&enable_servicing,&idle,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
+    z72_u32 requested=__atomic_exchange_n(&enable_request,0,__ATOMIC_ACQ_REL);
+    if (requested==1) {
+        STORE(enabled,0); STORE(fallback[3],0); STORE(triggered,0);
+        discard_review();
+        if (!copy_failures && !save_failures) clean_cache();
+    } else if (requested==2 && !LOAD(enabled)) enable_pre_capture();
+    if (!LOAD(enabled)) pre_capture_settings_restore();
+    STORE(enable_servicing,0);
 }
 
 __attribute__((noinline)) static void worker_step(void)
@@ -1133,8 +1159,7 @@ __attribute__((noinline)) static void worker_step(void)
         cycle_stats[0]=LOAD(control)&~7u; cycle_stats[1]=LOAD(trigger_tick);
         cycle_stats[2]=LOAD(ring_count); cycle_stats[3]=0;
         cycle_stats[4]=cycle_stats[5]=0;
-        cycle_pre_saves=cycle_first_file=cycle_last_file=0;
-    }
+        }
     ring_maintain();
     if (LOAD(in_flight)) {
         if (fallback[7]==1) gate_pump();
@@ -1169,12 +1194,10 @@ __attribute__((noinline)) static void worker_step(void)
             if (fallback[7]==CARD_SHOT) {
                 clean_cache();
                 card_queue_cancel_expired();
+                cycle_card_count=body_queue_saved_groups();
+                STORE(cycle_done,2);
             }
-            if (fallback[7]==1 && !copy_failures && LOAD(enabled) && LOAD(fallback[3])) {
-                /* Validation stopped before DMA. All source outputs retired;
-                 * keep the distinct full-press card exposure owed to the user.
-                 */
-            } else {
+            if (fallback[7]!=1 || copy_failures || !LOAD(enabled) || !LOAD(fallback[3])) {
                 STORE(enabled,0); STORE(fallback[3],0);
             }
         } else if (fallback[7]==CARD_SHOT && (Z72_PRE_CARD_STREAM || LOAD(fallback[3]))) {
@@ -1189,8 +1212,7 @@ __attribute__((noinline)) static void worker_step(void)
     if (LOAD(cycle_done)) {
         if (LOAD(cycle_done)==1) {
             if (!commit_frames()) return;
-            cycle_stats[3]=cycle_pre_saves;
-        }
+            }
         finish_image_notice();
         if (LOAD(image_pending)) return;
         if (!Z72_PRE_CARD_STREAM && LOAD(enabled) && continue_held() &&
@@ -1209,7 +1231,6 @@ __attribute__((noinline)) static void worker_step(void)
         session_control=0; STORE(cycle_done,0); ++timing[14];
         STORE(review_ready,cycle_card_count && !save_failures && !LOAD(pre_failed));
         cycle_stats[4]=cycle_card_count; cycle_stats[5]=tick();
-        if (cycle_pre_saves && !save_failures) ++shot[5];
         if (LOAD(half) && LOAD(half_latch)) {
             z72_u32 empty=0;
             z72_u32 next=__atomic_add_fetch(&generation_sequence,8,__ATOMIC_RELAXED);
@@ -1217,15 +1238,8 @@ __attribute__((noinline)) static void worker_step(void)
         }
         return;
     }
-    if (LOAD(enable_request)) {
-        STORE(enable_servicing,1);
-        z72_u32 requested=__atomic_exchange_n(&enable_request,0,__ATOMIC_ACQ_REL);
-        if (requested==1) {
-            STORE(enabled,0); STORE(fallback[3],0); STORE(triggered,0);
-            discard_review();
-            if (!copy_failures && !save_failures) clean_cache();
-        } else if (requested==2 && !LOAD(enabled)) enable_pre_capture();
-        STORE(enable_servicing,0);
+    if (LOAD(enable_request) || (!LOAD(enabled) && LOAD(pre_capture_restore_mask))) {
+        service_pre_capture_switch();
         return;
     }
     if (!LOAD(enabled)) return;
@@ -1234,7 +1248,8 @@ __attribute__((noinline)) static void worker_step(void)
         if (!LOAD(review_ready)) discard_review();
         return;
     }
-    if (capture_warning()) {
+    const char *warning=capture_warning();
+    if (warning) {
         /* Retire any acquired input without changing the menu switch. */
         if (LOAD(control)) {
             cycle_card_count=0;
@@ -1256,7 +1271,9 @@ __attribute__((noinline)) static void worker_step(void)
     if (!(current&~7u) || (!normal && (current&FROZEN))) return;
     if ((current&~7u)!=session_control) {
         clean_cache(); session_control=current&~7u;
-        cycle_pre_saves=cycle_first_file=cycle_last_file=0;
+        quality_select();
+        body_card_route=body_queue_route(quality_setting,&body_card_files);
+        if (!body_card_route) return;
         for (z72_u32 i=0;i<8;++i) store_plan[i]=0;
         for (z72_u32 i=0;i<RING_SLOTS;++i) store_ids[i]=0;
         native_card_id=0;
@@ -1291,12 +1308,13 @@ __attribute__((noinline)) static void worker_step(void)
         }
         for (z72_u32 i=0;i<CARD_RECORDS;++i) for (z72_u32 j=0;j<5;++j) card_jobs[i][j]=0;
         STORE(card_peer_inflight,0);
-
+        STORE(card_stream_stop,0);
         STORE(card_image_next,0);
-        card_stream_quota=0;
         STORE(card_queue_pre_done,0);
         STORE(card_queue_post_seen,0);
         STORE(card_queue_cancelled,0);
+        STORE(body_card_groups,0); STORE(body_card_expected,0);
+        store_first_id=store_last_id=0; store_first_path[0]=store_last_path[0]=0;
     }
     for (z72_u32 i=0;i<BATCH_JOBS;++i) for (z72_u32 j=0;j<sizeof(jobs[i])/4;++j) ((volatile z72_u32 *)&jobs[i])[j]=0;
     if (normal) native_card_id=0;
@@ -1304,6 +1322,8 @@ __attribute__((noinline)) static void worker_step(void)
     STORE(gate_active,0); STORE(gate_fault,0);
     STORE(batch_created,0); STORE(batch_seen,0); STORE(batch_expected,normal ? CARD_BURST : BURST_FRAMES);
     STORE(peer[9],0); STORE(file_done,0); STORE(in_flight,1);
+    frame_completion_calls=LOAD(completion_calls);
+    capture_route=CALL(0x103c09e9u,z72_u32,z72_u32)(0x11b);
     io_result=close_result=0;
     /* Keep both RAM and card requests on the normal H* path. P4=1 at
      * 1700==5 sets SDK+38, selects +9 rather than +8 and enters the distinct
@@ -1311,15 +1331,16 @@ __attribute__((noinline)) static void worker_step(void)
      * keep acquisition running past the native initial quota.
      * Native admission remains required. Never retire on the first writer.
      */
-    z72_u32 request[5]={card_target ? 0x00000200u : 0x00010200u,0,
+    z72_u32 request[5]={Z72_PRE_BODY_QUEUE ? 0u : card_target ? 0x00000200u : 0x00010200u,0,
         Z72_PRE_CONTINUOUS && (!card_target || Z72_PRE_CARD_STREAM),0,
-        card_target ? CARD_BURST : BURST_FRAMES
+        CARD_BURST
     };
     if (!normal || Z72_PRE_CARD_STREAM) {
         STORE(stream[1],0); STORE(stream[2],0); STORE(stream[3],0);
         STORE(stream[7],tick()); STORE(stream[8],0); STORE(stream[11],0);
         STORE(stream[0],1); ++stream[4];
     }
+    z72_u32 entered=tick(); ++batch_calls;
     z72_u32 expected_ui=CAPTURE_UI_NATIVE;
     __atomic_compare_exchange_n(&WORD(CAPTURE_UI_SLOT),&expected_ui,(z72_u32)capture_ui_event,
         0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
@@ -1328,15 +1349,10 @@ __attribute__((noinline)) static void worker_step(void)
         if (!backend_result) {
             z72_u32 accepted=WORD(0xb18693a0u);
             ++card_burst_stats[0]; card_burst_stats[1]=accepted;
-            if (accepted && accepted<=
-                CARD_BURST
-            ) {
-                /* A terminal callback can already have published its final
-                 * total. The SDK admission quota is diagnostic only. */
-                card_stream_quota=accepted;
-            } else ++card_burst_stats[3];
+            if (!accepted || accepted>CARD_BURST) ++card_burst_stats[3];
         }
     }
+    timing[15]=tick()-entered;
     if (!backend_result && !card_target) {
         z72_u32 accepted=WORD(0xb18693a0u);
         if (accepted && accepted<=BURST_FRAMES) STORE(batch_expected,accepted);
@@ -1408,7 +1424,6 @@ static z72_u32 pixel_review_update(z72_u32 state)
 }
 #endif
 
-static z72_u32 jpeg_menu_status;
 static z72_u32 pre_capture_review_update(void)
 {
     z72_u32 active=LOAD(enabled);
@@ -1464,6 +1479,7 @@ static z72_u32 choose_on(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
     (void)a; (void)b; (void)c; (void)d;
     if (LOAD(enabled)) return 0;
     if (LOAD(in_flight)) {
+
         menu_refresh(); return 0;
     }
     if (task_result) {
@@ -1475,7 +1491,8 @@ static z72_u32 choose_on(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
     if (!LOAD(enable_request) && !LOAD(enable_servicing) && !LOAD(release_pending) &&
         !LOAD(control) && !LOAD(half_latch) && !LOAD(full_latch) && !LOAD(cycle_done) &&
         !LOAD(triggered) && !LOAD(fallback[3]) && !destination_phase && !LOAD(ring_busy)) {
-        enable_pre_capture();
+        STORE(enable_request,2);
+        service_pre_capture_switch();
         return 0;
     }
     STORE(enable_request,2);

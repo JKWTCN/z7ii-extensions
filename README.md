@@ -20,7 +20,7 @@ Nikon Z 7II C 1.70 的 SD 卡原生 C 扩展框架，开机自动加载卡上的
 | [RAW 视频录制](docs/movie-raw.md)                       | 机内录制 RAW12 ZRV，支持普通视频双录、分段和 CinemaDNG 导出                            | 已实机验证 |
 | [视频自动方向](docs/video-rotation.md)                  | 开档时锁定方向，写入 MOV／MP4 视频轨元数据                                             | 已实机验证 |
 | [风味灵活颜色](docs/flexible-color.md)                  | 照片 i 菜单支持 SD 卡 NP3 的 B 插槽、实时预览和开机恢复                                | 已实机验证 |
-| [JPEG 预拍摄](docs/jpeg-pre-capture.md)                 | 四档预拍摄时间，可由半按快门或 AF-ON 启动，全按接续 H+ 连拍                            | 已实机验证 |
+| [预拍摄](docs/jpeg-pre-capture.md)                      | 支持 JPEG、RAW＋JPEG 和四档时长，可由半按或 AF-ON 启动，全按沿用同一次 H+ 连拍         | 已实机验证 |
 | [静音拍摄快门声音](docs/shutter-sound.md)               | 从 SD 卡读取自定义 WAV，支持试听、五档音量和连拍播放设置                               | 已实机验证 |
 | [筛选的播放](docs/filtered-playback.md)                 | 按保护状态、影像类型、评级和日期筛选全屏及缩略图播放                                   | 已实机验证 |
 | [AF 区域快捷切换](docs/af-area-shortcut.md)             | 原厂自定义控制中为五个按键分配照片 AF 区域，按一次切换并保持                           | 已实机验证 |
@@ -37,10 +37,11 @@ Nikon Z 7II C 1.70 的 SD 卡原生 C 扩展框架，开机自动加载卡上的
 ## 已知问题
 
 - 原厂回放菜单暂未实现视频方向跟随。支持方向元数据的播放器可按录像方向显示。[视频自动方向](docs/video-rotation.md)
-- 在 JPEG 预拍摄中,启动预拍摄时取景卡顿是因为 z7ii 的 cmos 没有双数据通路,只能使用 H+ 模式进行捕获,导致取景卡顿.
-- 在 JPEG 预拍摄中,可能出现无法显示此文件,这个是由于预拍摄的图片先注册了后写入,此时因为写入性能不够还没有写入,过一会写入了就能看到了.
-- 根据反馈的照片进行统计分析, z7ii 的防抖组件精度可能达不到半格位移最佳的 0.5 ± 0.05 像素.请使用前根据你自己的相机进行机内自动标定,并且最好在拍摄之前再跑一遍机内自动标定.参考 [标定指南](docs/IBIS-calibration.md) .
-- 像素变化拍摄固定输出 14 位未压缩 NEF，请使用 [parsek-nefx-gui.exe](releases/parsek-nefx-gui.exe) 进行 NEFX 合成,最后使用尼康工坊进行导出 jpeg/tif。[像素变化拍摄](docs/pixel-shift.md) · [实拍数据对比](docs/pixel-shift-measurements.md) · [下载 Parsek NEFX（Windows x64）](releases/parsek-nefx-gui.exe)
+- 预拍摄因为 z7ii 的 cmos 没有双数据通路,在触发预拍摄的时候取景会出现卡顿或跳帧。
+- 在预拍摄中,可能出现无法显示此文件,这个是由于预拍摄的图片先注册了后写入,此时因为写入性能不够还没有写入,过一会写入了就能看到了.有些预拍摄的照片写入来不及的会被丢弃。
+- 根据反馈的照片进行统计分析, z7ii 的防抖组件精度可能达不到半格位移最佳的 0.5 ± 0.05 像素.请使用前根据你自己的相机进行机内自动标定,并且最好在拍摄之前再跑一遍机内自动标定.参考 [标定指南](docs/IBIS-calibration.md) 。
+- 像素变化拍摄记录 14 位未压缩 NEF，机内可合成 TIF、NEFX、JPEG 和 DNG。电脑端也可用 Parsek 合成 NEFX，再用尼康工坊导出。[像素变化拍摄](docs/pixel-shift.md) · [实拍数据对比](docs/pixel-shift-measurements.md) · [下载 Parsek NEFX（Windows x64）](releases/parsek-nefx-gui.exe)
+- 启动预拍摄会自动打开 H+ 连拍,静音拍摄;启动像素变化拍摄会自己打开单张拍摄,静音拍摄.这个是正常正常现象,关闭后会恢复原设置。
 
 **刷机有风险，请谨慎操作。修改版固件和原生模块可能导致死机、数据丢失、硬件损坏，甚至相机无法启动（变砖），可能需要专业维修。** 已有实机验证不代表所有相机和使用场景均安全。
 

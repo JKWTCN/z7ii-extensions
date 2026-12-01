@@ -8,7 +8,8 @@ enum {
     MERGE_OUTPUT_ERROR, MERGE_CANCELLED, MERGE_DECODE_ERROR,
     MERGE_REVIEW_ERROR, MERGE_READ_CHUNK=0x10000, MERGE_KEEP_OPEN=4
 };
-enum { MERGE_TIFF=1, MERGE_NEFX=2 };
+enum { MERGE_TIFF=1, MERGE_NEFX, MERGE_JPEG, MERGE_DNG, MERGE_FORMAT_END };
+static const char *const merge_extensions[]={"TIF","NEFX","JPG","DNG"};
 _Static_assert((unsigned)MERGE_INPUT_BYTES>=MERGE_READ_CHUNK,"Merge input fits a compressed read");
 
 struct merge_lossless {
@@ -42,7 +43,7 @@ struct merge_source {
     struct merge_reader reader;
 };
 struct merge_color {
-    unsigned black[3], gain[3], orientation;
+    unsigned black[3], gain[3], wb[3], orientation;
 };
 static struct merge_source merge_sources[PIXEL_MAX_SHOTS+1];
 
@@ -130,6 +131,7 @@ static int merge_read_note(z72_u32 *file,z72_u32 note,z72_u32 size,struct merge_
     const unsigned wb_rgb[]={gains[0],green,gains[1]};
     for (unsigned i=0;i<3;++i) {
         if (color->black[i]>2048 || wb_rgb[i]>green*4) return 0;
+        color->wb[i]=wb_rgb[i];
         unsigned wb_q10=merge_ratio(wb_rgb[i]*1024,green);
         unsigned white_q10=merge_ratio(16383u*1024,16383u-color->black[i]);
         color->gain[i]=(wb_q10*white_q10+512)/1024;
@@ -187,6 +189,7 @@ static unsigned merge_prepare(const z72_u32 *ids,unsigned count,struct merge_col
             for (unsigned c=0;c<3;++c) {
                 color->gain[c]=current.gain[c];
                 color->black[c]=current.black[c];
+                color->wb[c]=current.wb[c];
             }
             color->orientation=current.orientation;
         } else {
@@ -501,6 +504,10 @@ static int merge_write(int file,const void *data,unsigned size)
 }
 
 #include "pixel_shift_merge_nefx.h"
+#include "ibis_merge_dng.h"
+#define tick pixel_tick
+#include "ibis_merge_jpeg.h"
+#undef tick
 
 #define MERGE_OUTPUT_DIRECTORY "B:\\Synthesis"
 enum {
@@ -555,7 +562,7 @@ static unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_r
 
     char final[MERGE_OUTPUT_PATH_SIZE]=MERGE_OUTPUT_DIRECTORY "\\PS000000.";
     char temp[MERGE_OUTPUT_PATH_SIZE]=MERGE_OUTPUT_DIRECTORY "\\PS000000.TMP";
-    const char *extension=format==MERGE_NEFX ? "NEFX" : "TIF";
+    const char *extension=merge_extensions[format-MERGE_TIFF];
     for (unsigned i=0;extension[i];++i) final[MERGE_OUTPUT_NAME_OFFSET+9+i]=extension[i];
     if (!merge_output_paths(final,temp)) return MERGE_OUTPUT_ERROR;
     const unsigned scale=count>=16 ? 2u : 1u,repeated=(count==8 || count==32);
@@ -605,14 +612,17 @@ static unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_r
     *ca_status=merge_ca_init(&ca,&profile,position,scale,&ca_owner);
     enum { NEFX_PREVIEW_ALLOCATION=(NEFX_PREVIEW_BYTES+63u)&~63u };
     struct merge_nefx nefx={0};
-    void *nefx_owner=0;
+    struct merge_jpeg *jpeg=0;
+    void *format_owner=0;
     if (format==MERGE_NEFX)
-        nefx.preview=nx_alloc(NEFX_PREVIEW_ALLOCATION+sizeof(struct nefx_directories),&nefx_owner);
+        nefx.preview=nx_alloc(NEFX_PREVIEW_ALLOCATION+sizeof(struct nefx_directories),&format_owner);
+    if (format==MERGE_JPEG)
+        jpeg=nx_alloc(sizeof(*jpeg)+MERGE_JPEG_ROWS*MERGE_WIDTH*scale*3,&format_owner);
 
     int cancelled=stop_requested();
 
-    status=cancelled ? MERGE_CANCELLED : format==MERGE_NEFX && !nefx.preview ?
-        MERGE_MEMORY_ERROR : MERGE_OUTPUT_ERROR;
+    int missing_buffer=(format==MERGE_NEFX && !nefx.preview) || (format==MERGE_JPEG && !jpeg);
+    status=cancelled ? MERGE_CANCELLED : missing_buffer ? MERGE_MEMORY_ERROR : MERGE_OUTPUT_ERROR;
     int file=status==MERGE_OUTPUT_ERROR ? CALL(0x105beb2bu,int,const char *,z72_u32)(temp,0) : -1;
 
     if (file>=0) {
@@ -621,6 +631,12 @@ static unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_r
             struct nefx_directories *dirs=(struct nefx_directories *)(nefx.preview+NEFX_PREVIEW_ALLOCATION);
             status=nefx_write_header(file,&merge_sources[0],dirs,&nefx,input,count,scale,
                                      *ca_status==MERGE_CA_APPLIED,stop_requested);
+        } else if (format==MERGE_DNG) {
+            merge_dng_header(input,scale,&color,&metadata);
+            status=merge_write(file,input,MERGE_DNG_HEADER) ? 0 : MERGE_OUTPUT_ERROR;
+        } else if (jpeg) {
+            merge_jpeg_header(jpeg,MERGE_WIDTH*scale,MERGE_HEIGHT*scale,color.orientation,&metadata);
+            status=merge_jpeg_flush(file,jpeg) ? 0 : MERGE_OUTPUT_ERROR;
         } else {
             _Alignas(64) unsigned char header[MERGE_HEADER_BYTES];
             merge_tiff_header(header,scale,color.orientation,&metadata);
@@ -663,10 +679,12 @@ static unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_r
                 if (format==MERGE_NEFX) {
                     nefx_preview_band(&nefx,band,rows,scale,repeated);
                     bytes=nefx_pack_band(band,samples,repeated);
-                } else merge_render(band,samples,repeated,color.black,color.gain);
+                } else if (format==MERGE_DNG) merge_dng_band(band,samples,repeated);
+                else merge_render(band,samples,repeated,color.black,color.gain);
 
-                if (!merge_write(file,band,bytes)) status=MERGE_OUTPUT_ERROR;
-                else {
+                if (jpeg) status=merge_jpeg_band(file,jpeg,band,rows,stop_requested,0);
+                else if (!merge_write(file,band,bytes)) status=MERGE_OUTPUT_ERROR;
+                if (!status) {
                     written_rows+=rows;
                     progress(25+merge_ratio(72*written_rows,MERGE_HEIGHT*scale));
                 }
@@ -680,6 +698,10 @@ static unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_r
 
     if (file>=0) {
         if (!status) progress(98);
+        if (!status && jpeg) {
+            if (stop_requested()) status=MERGE_CANCELLED;
+            else if (!merge_jpeg_finish(file,jpeg)) status=MERGE_OUTPUT_ERROR;
+        }
 
         if (CALL(0x105be9ddu,z72_u32,int)(file) && !status) status=MERGE_OUTPUT_ERROR;
         if (!status && format==MERGE_NEFX && !nefx_finish_preview(temp,&nefx,scale,stop_requested))
@@ -691,7 +713,7 @@ static unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_r
 
         if (!status) progress(100);
     }
-    if (nefx_owner) CALL(0x1034fe7fu,void,void *)(nefx_owner);
+    if (format_owner) CALL(0x1034fe7fu,void,void *)(format_owner);
     if (ca_owner) CALL(0x1034fe7fu,void,void *)(ca_owner);
     if (carry_owner) CALL(0x1034fe7fu,void,void *)(carry_owner);
     CALL(0x1034fe7fu,void,void *)(owner);
