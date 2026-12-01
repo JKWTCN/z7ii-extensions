@@ -1,0 +1,89 @@
+name: Publish release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Version.md
+      - releases/**
+      - .github/workflows/release.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Read the latest version and package release folders
+        id: package
+        shell: bash
+        run: |
+          version=$(python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          changelog = Path("Version.md").read_text(encoding="utf-8-sig")
+          heading = re.search(r"^## (v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)[ \t]*$", changelog, re.MULTILINE)
+          if heading is None:
+              raise SystemExit("Version.md needs a version heading such as '## v0.1.0-preview.53'.")
+
+          version = heading[1]
+          body = re.split(r"^#{1,2}[ \t]+", changelog[heading.end():], maxsplit=1, flags=re.MULTILINE)[0]
+          if not body.strip():
+              raise SystemExit(f"Version.md has no release notes for {version}.")
+          package_version = Path("releases/latest/VERSION").read_text(encoding="utf-8-sig").strip()
+          if version != package_version:
+              raise SystemExit(f"Version.md ({version}) differs from releases/latest/VERSION ({package_version}).")
+
+          notes = Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          notes.write_text(f"{heading[0]}{body.rstrip()}\n", encoding="utf-8")
+          print(version)
+          PY
+          )
+
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          for folder in releases/*/; do
+            folder=${folder%/}
+            archive="$RUNNER_TEMP/release-assets/z7ii-extensions-$version-${folder##*/}.zip"
+            git -c core.autocrlf=false archive --format=zip --output="$archive" "HEAD:$folder"
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          if draft=$(gh release view "$RELEASE_VERSION" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "$RELEASE_VERSION is already published."
+              exit 0
+            fi
+          else
+            gh release create "$RELEASE_VERSION" --draft --target "$GITHUB_SHA" \
+              --title "$RELEASE_VERSION" --notes-file "$notes"
+          fi
+
+          prerelease=false
+          latest=true
+          if [[ "$RELEASE_VERSION" == *-* ]]; then
+            prerelease=true
+            latest=false
+          fi
+
+          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP"/release-assets/*.zip --clobber
+          gh release edit "$RELEASE_VERSION" --draft=false --target "$GITHUB_SHA" \
+            --title "$RELEASE_VERSION" --notes-file "$notes" \
+            --prerelease="$prerelease" --latest="$latest"
