@@ -558,6 +558,9 @@ static void input_dispatch(z72_u32 flags)
 #endif
     for (z72_u32 i=0;i<16;++i) if (flags&(1u<<i)) {
         z72_u32 fn=WORD(INPUT_CALLBACKS+4*i),consume=0;
+#ifdef Z72_TRAP_FOCUS
+        if (trap_shutter_event(fn)) continue;
+#endif
 #ifdef Z72_PIXEL_SHIFT
         /* An existing JPEG generation owns its input until drained. */
         if (fn==0x1022aa25u && pixel_shutter_event(fn)) continue;
@@ -1060,6 +1063,9 @@ static volatile z72_u32 pre_capture_restore_mask;
 
 static int pre_capture_settings_idle(void)
 {
+#ifdef Z72_TRAP_FOCUS
+    if (trap_capture_active()) return 0;
+#endif
     return !LOAD(in_flight) && !LOAD(control) && !LOAD(cycle_done) &&
         !LOAD(half_latch) && !LOAD(full_latch) && !LOAD(release_pending) &&
         !LOAD(ring_busy) && !LOAD(peer_active) && !LOAD(image_pending) &&

@@ -119,6 +119,40 @@ static void layout_histogram(void)
     CALL(0x10522ec9,void,u32)(HISTOGRAM_WIDGET);
 }
 
+#ifdef Z72_CUSTOM_DISP
+__attribute__((noinline)) static void disp_horizon_white_balance(void)
+{
+    const u32 widget=38;
+    if (BYTE(DISPLAY_SNAPSHOT+0x19e)!=3 || BYTE(DISPLAY_SNAPSHOT+0x40) ||
+        !disp_custom_live() ||
+        !(z72_disp_information(disp_components(),disp_preset_index)&Z72_DISP_STATUS)) return;
+
+    u32 descriptor=WORD(0x1094aa24u+4*widget);
+    u32 control=WORD(descriptor+0x2c);
+    /* The native WB producer clears the two ordinary icon slots on page 3.
+     * Restore their visibility and let the native updater select the glyphs. */
+    if (BYTE(control+1) && BYTE(control+0x31)) return;
+    /* The stock preset-specific path already has its own visibility rules. */
+    u32 wb=BYTE(DISPLAY_SNAPSHOT+0x18c);
+    if (wb>=0x11 && wb<=0x16 && WORD(DISPLAY_SNAPSHOT+0x25c)) return;
+    if (display_work_pending() || !CALL(0x1052336bu,u32,void)() ||
+        CALL(0x1055503bu,u32,u32)(widget)) return;
+    BYTE(control)=1;
+    BYTE(control+1)=1;
+    BYTE(control+0x30)=1;
+    BYTE(control+0x31)=1;
+    CALL(0x10555007u,void,u32)(widget);
+    CALL(0x10522ec9u,void,u32)(widget);
+    if (BYTE(control+1) && BYTE(control+0x31)) {
+        CALL(0x10527591u,void,void)();
+        if (!display_work_pending() && active_photo_output()==LCD_OUTPUT &&
+            CALL(0x1052273fu,u32,void)() && !display_work_pending() &&
+            active_photo_output()==LCD_OUTPUT)
+            CALL(0x105218bbu,void,void)();
+    }
+}
+#endif
+
 #ifdef Z72_FOCAL_LENGTH
 #include "focal_length.h"
 #endif
@@ -286,6 +320,12 @@ static u32 gui_update(u32 a,u32 b,u32 c,u32 d)
     battery_prepare();
 #endif
     u32 result=original(a,b,c,d);
+#ifdef Z72_CUSTOM_DISP
+    if ((output_before&7u)==LCD_OUTPUT) {
+        disp_grid_update();
+        disp_horizon_white_balance();
+    }
+#endif
 #ifdef Z72_FOCAL_LENGTH
     focal_update(output_before&7u);
 #endif

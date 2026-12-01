@@ -2,6 +2,15 @@
 
 <!-- 将新版本放在顶部，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.26.0
+
+- 新增陷阱对焦，使用原厂合焦结果自动释放快门。支持半按快门、AF-ON、任一按钮或持续检测，以及每次拍摄 1／2／3／4／5／10／20 张。
+- 陷阱对焦的开关、启动方式和张数随 SD 模块设置保存，初始为 OFF。
+- 照片后屏的自定义 DISP 支持各预设独立选择取景网格，右栏显示当前样式。修复开启水平仪后快门类型、白平衡和防抖图标缺失的问题。
+- Added trap focus, which releases the shutter when the camera confirms focus. Choose shutter half-press, AF-ON, either button, or continuous detection, with 1, 2, 3, 4, 5, 10, or 20 shots per trigger.
+- The trap focus switch, start mode, and shot count are saved with the SD module settings. Trap focus defaults to off.
+- Photo rear-LCD Custom DISP presets can select independent framing-grid styles. The grid row shows the current selection. Restored shutter type, white balance, and vibration reduction icons when the virtual horizon is enabled.
+
 ## v0.1.0-preview.54
 
 - 机内合成新增全尺寸 JPEG 和 16 位线性 DNG。16 张实机测试耗时约为 JPEG 4 分钟、DNG 8 分钟。

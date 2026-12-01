@@ -21,6 +21,7 @@ Nikon Z 7II C 1.70 的 SD 卡原生 C 扩展框架，开机自动加载卡上的
 | [视频自动方向](docs/video-rotation.md)                  | 开档时锁定方向，写入 MOV／MP4 视频轨元数据                                             | 已实机验证 |
 | [风味灵活颜色](docs/flexible-color.md)                  | 照片 i 菜单支持 SD 卡 NP3 的 B 插槽、实时预览和开机恢复                                | 已实机验证 |
 | [预拍摄](docs/jpeg-pre-capture.md)                      | 支持 JPEG、RAW＋JPEG 和四档时长，可由半按或 AF-ON 启动，全按沿用同一次 H+ 连拍         | 已实机验证 |
+| [陷阱对焦](docs/trap-focus.md)                           | 原厂合焦后自动拍摄，支持按键启动、持续检测和每次拍摄张数                               | 已实机验证 |
 | [静音拍摄快门声音](docs/shutter-sound.md)               | 从 SD 卡读取自定义 WAV，支持试听、五档音量和连拍播放设置                               | 已实机验证 |
 | [筛选的播放](docs/filtered-playback.md)                 | 按保护状态、影像类型、评级和日期筛选全屏及缩略图播放                                   | 已实机验证 |
 | [AF 区域快捷切换](docs/af-area-shortcut.md)             | 原厂自定义控制中为五个按键分配照片 AF 区域，按一次切换并保持                           | 已实机验证 |
@@ -123,4 +124,4 @@ python -B tools/build.py --stock-package "path/to/original/Z7_2_0170.bin" --outp
 
 ## 许可证
 
-采用 [MIT 许可证](LICENSE)，版权所有 © 2026 JKWTCN。「静音拍摄快门声音」「筛选的播放」和「浏览器相册」使用的补充字形采用单独的[字体许可证](releases/menu-font-license.txt)。
+采用 [MIT 许可证](LICENSE)，版权所有 © 2026 JKWTCN。「陷阱对焦」「静音拍摄快门声音」「筛选的播放」和「浏览器相册」使用的补充字形采用单独的[字体许可证](releases/menu-font-license.txt)。

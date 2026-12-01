@@ -21,6 +21,7 @@ Native C extensions loaded automatically from an SD card for the Nikon Z 7II run
 | [Automatic video orientation](docs/video-rotation.md#english)  | Locks orientation when each MOV or MP4 file opens and writes it to the video track                                                      | Hardware verified  |
 | [Flexible Color](docs/flexible-color.md#english)               | SD-based NP3 B slots in the photo i menu, with live preview and startup restoration                                                     | Hardware verified  |
 | [Pre-capture](docs/jpeg-pre-capture.md)                        | JPEG or RAW+JPEG, four time windows, half-press or AF-ON to start, and one H+ burst through full press                                  | Hardware verified  |
+| [Trap focus](docs/trap-focus.md#english)                       | Releases on camera-confirmed focus, with button or continuous detection and a selectable shot count                                     | Hardware verified  |
 | [Silent shutter sound](docs/shutter-sound.md)                  | Custom WAV clips from SD, with preview, five volume levels, and continuous-release controls                                             | Hardware verified  |
 | [Filtered playback](docs/filtered-playback.md)                 | Filter full-frame and thumbnail playback by protection, image type, rating, and date                                                    | Hardware verified  |
 | [AF-area shortcuts](docs/af-area-shortcut.md)                  | Assign photo AF-area shortcuts to five buttons through native Custom controls; press once to switch and keep the selected area          | Hardware verified  |
@@ -121,4 +122,4 @@ Both scripts extract the master internally and reuse the verified release's publ
 
 ## License
 
-[MIT](LICENSE) © 2026 JKWTCN. The supplemental menu glyphs for silent shutter sound, filtered playback, and the browser gallery carry their own [font license](releases/menu-font-license.txt).
+[MIT](LICENSE) © 2026 JKWTCN. The supplemental menu glyphs for trap focus, silent shutter sound, filtered playback, and the browser gallery carry their own [font license](releases/menu-font-license.txt).

@@ -1,0 +1,38 @@
+# 陷阱对焦
+
+简体中文 | [English](#english)
+
+在照片模式进入 **设定菜单 → 陷阱对焦**。相机确认所选对焦点合焦时，模块自动释放快门。
+
+| 设置         | 选项                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------ |
+| 陷阱对焦     | OFF（默认）、ON                                                                      |
+| 启动方式     | 按住快门释放按钮、按住 AF-ON 按钮、按住快门释放按钮或者 AF-ON 按钮（默认）、持续检测 |
+| 每次拍摄张数 | 1（默认）、2、3、4、5、10、20                                                        |
+
+用 MF 时，把对焦点放在主体上，半按住快门或按住 AF-ON，再转动对焦环。选择「持续检测」时，取景期间无需按住按钮。拍摄一组后，模块等待原厂重新判定失焦并再次合焦。
+
+设置随卡根目录的 `Z72APP.CFG` 保存。预拍摄或像素变化拍摄接管快门期间，陷阱对焦暂停。
+
+## English
+
+In photo mode, open **Setup Menu → Trap focus**. The module releases the shutter when the camera confirms focus at the selected point.
+
+| Setting           | Options                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Trap focus        | OFF (default), ON                                                                                      |
+| Start mode        | Hold the shutter button halfway, hold AF-ON, hold either button (default), or use continuous detection |
+| Shots per trigger | 1 (default), 2, 3, 4, 5, 10, 20                                                                        |
+
+In MF, place the focus point on the subject. Hold the shutter button halfway or hold AF-ON and turn the focus ring. Continuous detection runs in live view without a held button. After a group of shots, trap focus waits for the camera to register loss of focus and then confirm focus again.
+
+These settings are saved in `Z72APP.CFG` at the root of the SD card. Trap focus pauses while pre-capture or pixel shift controls the shutter.
+
+# 版本更新 / Version history
+
+## v0.26.0
+
+- 首次纳入正式 SD 组合模块。陷阱对焦使用原厂合焦结果触发拍摄，提供四种启动方式和每次 1、2、3、4、5、10 或 20 张的选项。
+- 开关、启动方式和张数统一保存在 `Z72APP.CFG`。初始为 OFF，启动方式默认半按快门或 AF-ON，每次默认拍 1 张。
+- First release in the combined SD module. Trap focus uses the camera’s focus confirmation and offers four start modes and 1, 2, 3, 4, 5, 10, or 20 shots per trigger.
+- The switch, start mode, and shot count are saved in `Z72APP.CFG`. The defaults are Off, shutter half-press or AF-ON, and one shot.

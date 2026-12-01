@@ -16,14 +16,8 @@
 static z72_u32 disp_preset_index,disp_active,disp_saved_property,disp_saved_page,disp_owned_page;
 static z72_u32 disp_masks[DISP_WIDGETS],disp_operation_masks[DISP_WIDGETS],disp_mask_key=0xffffffffu;
 static volatile z72_u32 disp_masks_ready,disp_dirty;
-static z72_u32 disp_suspended,disp_grid_hidden;
+static z72_u32 disp_suspended;
 static z72_u32 disp_restore_pending;
-
-static void disp_refresh_grid(void)
-{
-    z72_u32 grid_state=DISP_CALL(0x105b0105u,z72_u32,void)();
-    if (grid_state) DISP_CALL(0x105b00fdu,void,z72_u32)(grid_state);
-}
 
 /* Photo LCD only. The stock parameter display has its own app and snapshot;
  * menus, playback, movie mode and other outputs retain their native policy. */
@@ -109,11 +103,7 @@ static void disp_restore(void)
     disp_restore_page();
     disp_mask_key=0xffffffffu;
     DISP_CALL(0x10554cf9u,void,void)();
-    if (disp_grid_hidden) {
-        disp_grid_hidden=0;
-        if (disp_photo_lcd() && !DISP_CALL(0x106355a1u,z72_u32,void)())
-            disp_refresh_grid();
-    }
+
 }
 
 /* Run on the existing GUI task before the native snapshot and layout pass.
@@ -156,7 +146,7 @@ static void disp_update(void)
     z72_u32 details=z72_disp_information(components,disp_preset_index);
     /* Show the native ISO adjustment text while the ISO button is held. */
     if (!information && DISP_BYTE(0xb202be70u)==5) details|=Z72_DISP_ISO;
-    z72_u32 key=(disp_preset_index<<24)|(details<<16)|components;
+    z72_u32 key=(disp_preset_index<<24)|(details<<16)|(components&~Z72_DISP_GRID_STYLE_BITS);
     z72_u32 dirty=__atomic_exchange_n(&disp_dirty,0,__ATOMIC_ACQ_REL);
     if (key!=disp_mask_key || dirty) {
         /* Explicit ordinary status groups only. Unidentified controls,
@@ -167,6 +157,7 @@ static void disp_update(void)
             [2]=Z72_DISP_STATUS,[7]=Z72_DISP_STATUS,[8]=Z72_DISP_STATUS,[9]=Z72_DISP_STATUS,
             [13]=Z72_DISP_STATUS,[14]=Z72_DISP_STATUS,[16]=Z72_DISP_STATUS,[17]=Z72_DISP_STATUS,
             [26]=Z72_DISP_STATUS,[27]=Z72_DISP_STATUS,[34]=Z72_DISP_STATUS,[38]=Z72_DISP_STATUS,
+            [40]=Z72_DISP_STATUS, /* Native shutter type, separate from shutter speed. */
             [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,[50]=Z72_DISP_STATUS,
             [52]=Z72_DISP_STATUS, /* Native VR indicator beside focal length. */
             [53]=Z72_DISP_STATUS,[60]=Z72_DISP_FOCAL};
@@ -188,11 +179,7 @@ static void disp_update(void)
         __asm__ volatile("dmb sy" ::: "memory");
         disp_mask_key=key;
         DISP_CALL(0x10554cf9u,void,void)();
-        z72_u32 hide_grid=!information && !(components&Z72_DISP_GRID);
-        if (hide_grid!=disp_grid_hidden) {
-            disp_grid_hidden=hide_grid;
-            if (disp_photo_lcd()) disp_refresh_grid();
-        }
+
     }
     if (DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(disp_saved_property)!=base) {
         if (!DISP_CALL(0x105543bbu,z72_u32,z72_u32)(base)) {

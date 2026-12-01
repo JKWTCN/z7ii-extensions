@@ -27,6 +27,42 @@ static u32 zebra_packet_cancel(const void *message);
 #endif
 
 volatile u32 selected_style;
+#ifdef Z72_CUSTOM_DISP
+static u32 disp_grid_last_style=Z72_DISP_GRID_FOLLOW;
+static u32 disp_grid_last_origin,disp_grid_last_size;
+
+static u32 disp_grid_mode(void)
+{
+    return disp_custom_live() ? z72_disp_grid_style(disp_components()) : Z72_DISP_GRID_FOLLOW;
+}
+
+__attribute__((noinline)) static void disp_grid_update(void)
+{
+    if ((DISP_WORD(0xb181d3a4u)&7u)!=1 || DISP_BYTE(0xb180854cu)) return;
+    u32 style=disp_grid_mode();
+    if (style==Z72_DISP_GRID_FOLLOW && disp_grid_last_style==Z72_DISP_GRID_FOLLOW) return;
+
+    /* Viewport used by the native grid producer, including changes with d12 Off. */
+    u32 origin=DISP_WORD(0xb23cd1d0u),size=DISP_WORD(0xb23cd1d4u);
+    u32 enabled=style==Z72_DISP_GRID_FOLLOW ?
+        DISP_CALL(0x1063c7d5u,u32,u32)(0x112d)==1 : style!=Z72_GRID_OFF;
+    u32 visible=!!DISP_CALL(0x10636669u,u32,u32,u32)(1,4);
+    if (enabled!=visible || (enabled && (style!=disp_grid_last_style ||
+        origin!=disp_grid_last_origin || size!=disp_grid_last_size))) {
+        /* Respect the stock grid's availability gates. Register and toggle
+         * type 4 only on LCD; do not write the persistent d12 property. */
+        if (DISP_CALL(0x106355a1u,u32,void)() || !DISP_CALL(0x105afeebu,u32,void)() ||
+            DISP_CALL(0x106200e7u,u32,void)() ||
+            DISP_CALL(0x1061dd6du,u32,u32)(0x2b) ||
+            DISP_CALL(0x1061dd6du,u32,u32)(0x89)) return;
+        if (enabled && !DISP_CALL(0x105afe6du,u32,u32)(0)) return;
+        if (enabled!=visible && !DISP_CALL(0x1063644bu,u32,u32,u32,u32)(1,4,enabled)) return;
+    }
+    disp_grid_last_style=style;
+    disp_grid_last_origin=origin;
+    disp_grid_last_size=size;
+}
+#endif
 #if Z72_GRID_TRACE
 #define RECORDS 16u
 #define RECORD_WORDS 24u
@@ -80,6 +116,13 @@ static void capture(u32 channel,void *message,u32 mode,u32 immediate)
         u32 descriptor=entry[1];
         if(!ram(descriptor,48)) { GRID_STAT(++stats[7]); continue; }
         u32 style=selected_style;
+#ifdef Z72_CUSTOM_DISP
+        u32 local_style=Z72_DISP_GRID_FOLLOW;
+        if ((code&0xffffff00u)==0x42060000u && !mode) {
+            local_style=disp_grid_mode();
+            if (local_style!=Z72_DISP_GRID_FOLLOW) style=local_style;
+        }
+#endif
 #if Z72_GRID_TRACE
         ++stats[2];
         u32 index=stats[3];
@@ -102,8 +145,7 @@ static void capture(u32 channel,void *message,u32 mode,u32 immediate)
          */
         u32 changed;
 #ifdef Z72_CUSTOM_DISP
-        if ((code&0xffffff00u)==0x42060000u && !mode && disp_custom_live() &&
-            !(disp_components()&Z72_DISP_GRID)) {
+        if (local_style==Z72_GRID_OFF) {
             volatile unsigned char *grid=(volatile unsigned char *)descriptor;
             changed=grid[0x12] || grid[0x1e];
             grid[0x12]=grid[0x1e]=0;

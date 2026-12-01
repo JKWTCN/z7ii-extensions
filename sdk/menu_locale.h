@@ -204,6 +204,17 @@ enum {
     Z72_TEXT_REFERENCE_END=Z72_TEXT_REFERENCE_PERCENT+Z72_REFERENCE_OPACITIES-1,
     Z72_TEXT_REFERENCE_PICK,
 #endif
+#ifdef Z72_TRAP_FOCUS
+    Z72_TEXT_TRAP_TITLE,Z72_TEXT_TRAP_START,Z72_TEXT_TRAP_COUNT,
+    Z72_TEXT_TRAP_OFF,Z72_TEXT_TRAP_ON,
+    Z72_TEXT_TRAP_SHUTTER,Z72_TEXT_TRAP_AF_ON,Z72_TEXT_TRAP_EITHER,Z72_TEXT_TRAP_CONTINUOUS,
+    Z72_TEXT_TRAP_ONE,Z72_TEXT_TRAP_TWO,Z72_TEXT_TRAP_THREE,Z72_TEXT_TRAP_FOUR,
+    Z72_TEXT_TRAP_FIVE,Z72_TEXT_TRAP_TEN,Z72_TEXT_TRAP_TWENTY,
+#endif
+#ifdef Z72_CUSTOM_DISP
+    Z72_TEXT_DISP_GRID_OFF,Z72_TEXT_DISP_GRID_FOLLOW,Z72_TEXT_DISP_GRID_TWO,
+    Z72_TEXT_DISP_GRID_THIRDS,Z72_TEXT_DISP_GRID_FOUR,
+#endif
 #ifdef Z72_MOVIE_RAW
     Z72_TEXT_RAW_VIDEO,
     Z72_TEXT_RAW_VIDEO_LAST=Z72_TEXT_RAW_VIDEO+Z72_RAW_LABEL_COUNT-1,
@@ -338,6 +349,14 @@ static inline int z72_menu_locale_install(void)
          u"Press to toggle",u"Show while held",u"Reference image unavailable",
          Z72_REFERENCE_VALUE_TEXT,u"OK Select",
 #endif
+#ifdef Z72_TRAP_FOCUS
+         u"Trap focus",u"Start mode",u"Shots per trigger",u"OFF",u"ON",
+         u"Hold shutter button",u"Hold AF-ON button",u"Hold shutter button or AF-ON",u"Continuous detection",
+         u"1",u"2",u"3",u"4",u"5",u"10",u"20",
+#endif
+#ifdef Z72_CUSTOM_DISP
+         u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",
+#endif
         },
         {u"黄金分割",u"自动旋转信息显示",u"照片拍摄加亮显示",u"加亮阈值",u"显示图案",
          u"自定义DISP页面",u"自定义页面",u"标准",u"极简",u"构图",u"曝光",u"页面启用",u"拍摄信息",
@@ -392,6 +411,14 @@ static inline int z72_menu_locale_install(void)
          u"按一下切换",u"按住显示",u"参考图片不可用",
          Z72_REFERENCE_VALUE_TEXT,u"OK 选定",
 #endif
+#ifdef Z72_TRAP_FOCUS
+         u"陷阱对焦",u"启动方式",u"每次拍摄张数",u"OFF",u"ON",
+         u"按住快门释放按钮",u"按住 AF-ON 按钮",u"按住快门释放按钮或者AF-ON按钮",u"持续检测",
+         u"1",u"2",u"3",u"4",u"5",u"10",u"20",
+#endif
+#ifdef Z72_CUSTOM_DISP
+         u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",
+#endif
         },
         {u"黃金分割",u"自動旋轉資訊顯示",u"照片拍攝加亮顯示",u"加亮閾值",u"顯示圖案",
          u"自訂DISP頁面",u"自訂頁面",u"標準",u"精簡",u"構圖",u"曝光",u"頁面啟用",u"拍攝資訊",
@@ -444,6 +471,14 @@ static inline int z72_menu_locale_install(void)
          u"構圖輔助",u"參考圖片",u"不透明度",
          u"按一下切換",u"按住顯示",u"參考圖片無法使用",
          Z72_REFERENCE_VALUE_TEXT,u"OK 選定",
+#endif
+#ifdef Z72_TRAP_FOCUS
+         u"陷阱對焦",u"啟動方式",u"每次拍攝張數",u"OFF",u"ON",
+         u"按住快門",u"按住 AF-ON",u"按住快門或 AF-ON",u"持續偵測",
+         u"1",u"2",u"3",u"4",u"5",u"10",u"20",
+#endif
+#ifdef Z72_CUSTOM_DISP
+         u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",
 #endif
         }
     };

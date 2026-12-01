@@ -6,13 +6,14 @@ enum { DISP_TITLE_SLOT=6, DISP_MASTER_SLOT=7, DISP_PRESET_SLOT=8,
        DISP_ENABLED_SLOT=12, DISP_COMPONENT_SLOT=13, DISP_RESET_SLOT=18,
        DISP_ENABLE_SLOT=19, DISP_DISABLE_SLOT=20, DISP_SUBTITLE_SLOT=21,
        DISP_INFORMATION_SLOT=22, DISP_INFO_SLOT=23,
-       DISP_BATTERY_SLOT=32, DISP_BATTERY_CHOICE=16 }; /* Slot 286 holds live battery text. */
+       DISP_BATTERY_SLOT=32, DISP_BATTERY_CHOICE=16, DISP_GRID_FOLLOW_SLOT=33,
+       DISP_GRID_VALUE_SLOT=295, DISP_GRID_VIEW=4, DISP_GRID_ROW_ID=0x2f88 };
 
 /* The native page transition disposes of the previous view's widgets before
  * constructing the target. Keep every view's records alive until power-off. */
 static struct {
     u32 header[6],title[32],rows[8][7],maps[8],events[8][ROTATION_EVENTS][4];
-} disp_views[4];
+} disp_views[5];
 static u32 disp_callbacks[5],disp_view,disp_preset,disp_root_row,disp_editor_row;
 static u32 disp_choice_target,disp_choice_parent,disp_info_row;
 static u32 disp_list_layout[4];
@@ -20,10 +21,30 @@ static const u32 disp_preset_defaults[]={3,1,10,21};
 static const char *const disp_preset_names[]={"Standard","Minimal","Composition","Exposure"};
 static const char *const disp_info_names[]={"Shutter speed","Aperture","ISO sensitivity",
     "Shooting mode","Release mode","Focus information","Other information","Focal length display"};
+static const unsigned char disp_grid_order[]={Z72_GRID_OFF,Z72_DISP_GRID_FOLLOW,Z72_GRID_TWO,
+    Z72_GRID_THIRDS,Z72_GRID_FOUR,Z72_GRID_GOLDEN};
+
+static u32 disp_grid_row(void)
+{
+    u32 style=z72_disp_grid_style(z72_config_current.disp_components[disp_preset]);
+    for (u32 row=0;row<sizeof(disp_grid_order);++row)
+        if (disp_grid_order[row]==style) return row;
+    return 0;
+}
+
+static u32 disp_grid_label(u32 row)
+{
+    static const u32 labels[]={Z72_TEXT_DISP_GRID_OFF,Z72_TEXT_DISP_GRID_FOLLOW,
+        Z72_TEXT_DISP_GRID_TWO,Z72_TEXT_DISP_GRID_THIRDS,Z72_TEXT_DISP_GRID_FOUR,Z72_TEXT_GRID_GOLDEN};
+    static const u32 ascii[]={Z72_GRID_MENU_SLOT,Z72_MENU_SLOT+DISP_GRID_FOLLOW_SLOT,
+        Z72_GRID_MENU_SLOT+1,Z72_GRID_MENU_SLOT+2,Z72_GRID_MENU_SLOT+3,Z72_GRID_MENU_SLOT+4};
+    return choice_localized ? labels[row] : ascii[row];
+}
 
 static u32 disp_header_owned(u32 header)
 {
-    for (u32 i=0;i<4;++i) if (header==(u32)disp_views[i].header) return 1;
+    for (u32 i=0;i<sizeof(disp_views)/sizeof(disp_views[0]);++i)
+        if (header==(u32)disp_views[i].header) return 1;
     return 0;
 }
 
@@ -42,6 +63,7 @@ static u32 disp_choice_value(void)
 
 static void disp_menu_values(void)
 {
+    static const char *const grid_values[]={"OFF","D12","2x2","3x3","4x4","GOLD"};
     u32 enabled=z72_config_current.disp_enabled;
     disp_views[0].rows[0][5]=rotation_value(enabled&16u);
     for (u32 i=0;i<Z72_DISP_PAGES;++i)
@@ -50,7 +72,17 @@ static void disp_menu_values(void)
     disp_views[0].rows[6][5]=rotation_value(enabled&Z72_BATTERY_PERCENT_ON);
     disp_views[1].rows[0][5]=rotation_value(enabled&(1u<<disp_preset));
     disp_views[1].rows[1][5]=0xd7; /* Native -- marks the information submenu. */
-    for (u32 i=1;i<5;++i)
+    /* Setup's right column uses status resources by default. Select its
+     * dynamic text mode before referencing an ASCII label in that column. */
+    u32 *grid=disp_views[1].rows[2];
+    grid[4]&=~8u;
+    grid[5]=0xd7u;
+    if (WORD(0xb20287b8u+12*DISP_GRID_VALUE_SLOT)) {
+        CALL(0x10636a07u,void,const char *,u32,u32)(grid_values[disp_grid_row()],DISP_GRID_VALUE_SLOT,2);
+        grid[4]|=8u;
+        grid[5]=DISP_GRID_VALUE_SLOT;
+    }
+    for (u32 i=2;i<5;++i)
         disp_views[1].rows[i+1][5]=rotation_value(z72_config_current.disp_components[disp_preset]&(1u<<i));
     u32 information=z72_disp_information(z72_config_current.disp_components[disp_preset],disp_preset);
     for (u32 i=0;i<Z72_DISP_INFO_GROUPS;++i)
@@ -61,8 +93,8 @@ static void disp_menu_values(void)
 static void disp_page_init(const u32 *page)
 {
     u32 row=disp_view==0 ? disp_root_row : disp_view==1 ? disp_editor_row :
-            disp_view==3 ? disp_info_row : !disp_choice_value();
-    u32 id=0x2f40u+disp_view*16+row;
+            disp_view==3 ? disp_info_row : disp_view==DISP_GRID_VIEW ? disp_grid_row() : !disp_choice_value();
+    u32 id=(disp_view==DISP_GRID_VIEW ? DISP_GRID_ROW_ID : 0x2f40u+disp_view*16)+row;
     if (CALL(0x1063bf77u,u32,void)()!=1)
         CALL(0x10638983u,void,const u32 *,u32)(page,id);
     CALL(0x1063ac0du,void,const u32 *,u32,u32)(page,id,1);
@@ -99,7 +131,7 @@ static u32 disp_show(u32 view)
 #ifdef Z72_FILTERED_PLAYBACK
     known=known || filter_header_owned(header);
 #endif
-    if (view>3 || WORD(ROTATION_PAGE)!=2 || !known ||
+    if (view>DISP_GRID_VIEW || WORD(ROTATION_PAGE)!=2 || !known ||
         (WORD(ROTATION_PAGE+0x24) && !owned)) return 1;
     const char *subtitle=disp_preset_names[disp_preset];
     u32 subtitle_id=Z72_TEXT_DISP_STANDARD+disp_preset;
@@ -135,7 +167,7 @@ static u32 disp_show(u32 view)
 static u32 disp_back(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
-    return disp_show(disp_view==2 ? disp_choice_parent : disp_view==3 ? 1 : 0);
+    return disp_show(disp_view==2 ? disp_choice_parent : disp_view>=3 ? 1 : 0);
 }
 
 static void disp_save(struct z72_config config)
@@ -152,6 +184,17 @@ static void disp_save(struct z72_config config)
 
 static u32 disp_select(u32 row)
 {
+    if (disp_view==DISP_GRID_VIEW) {
+        if (row>=sizeof(disp_grid_order)) return 1;
+        struct z72_config config=z72_config_current;
+        u32 style=disp_grid_order[row];
+        u32 components=config.disp_components[disp_preset]&~(Z72_DISP_GRID|Z72_DISP_GRID_STYLE_BITS);
+        if (style!=Z72_GRID_OFF) components|=Z72_DISP_GRID;
+        if (style!=Z72_DISP_GRID_FOLLOW) components|=style<<Z72_DISP_GRID_SHIFT;
+        config.disp_components[disp_preset]=components;
+        disp_save(config);
+        return disp_show(1);
+    }
     if (disp_view==2) {
         if (row>1) return 1;
         struct z72_config config=z72_config_current;
@@ -216,6 +259,7 @@ static u32 disp_select(u32 row)
             disp_info_row=0;
             return disp_show(3);
         }
+        if (row==2) return disp_show(DISP_GRID_VIEW);
         if (row==6) {
             struct z72_config config=z72_config_current;
             config.disp_components[disp_preset]=disp_preset_defaults[disp_preset];
@@ -253,13 +297,14 @@ static void disp_menu_prepare(void)
     static const char *const labels[]={"Custom DISP pages","Custom pages","Standard","Minimal",
         "Composition","Exposure","Page enabled","Shooting info","Framing grid","Histogram",
         "Virtual horizon","Photo highlights","Reset preset","Enable","Disable"};
-    static const u32 counts[]={7,7,2,Z72_DISP_INFO_GROUPS};
+    static const u32 counts[]={7,7,2,Z72_DISP_INFO_GROUPS,sizeof(disp_grid_order)};
     const z72_menu_callback picks[]={disp_pick_0,disp_pick_1,disp_pick_2,disp_pick_3,
                                    disp_pick_4,disp_pick_5,disp_pick_6,disp_pick_7};
     const u32 *events=(const u32 *)WORD(0x118111bcu);
     for (u32 i=0;i<sizeof(labels)/sizeof(labels[0]);++i) z72_menu_set_label(DISP_TITLE_SLOT+i,labels[i]);
     z72_menu_set_label(DISP_INFORMATION_SLOT,"Information display");
     z72_menu_set_label(DISP_BATTERY_SLOT,"Battery percentage display");
+    z72_menu_set_label(DISP_GRID_FOLLOW_SLOT,"Follow d12");
     for (u32 i=0;i<Z72_DISP_INFO_GROUPS;++i) z72_menu_set_label(DISP_INFO_SLOT+i,disp_info_names[i]);
     const u32 *setup=(const u32 *)Z72_SETUP_MENU;
     const u32 *setup_layout=(const u32 *)setup[1];
@@ -267,7 +312,7 @@ static void disp_menu_prepare(void)
      * seven rows, including separate label/status columns and scrollbar bounds. */
     disp_list_layout[0]=7;
     for (u32 i=1;i<4;++i) disp_list_layout[i]=setup_layout[i]+8;
-    for (u32 view=0;view<4;++view) {
+    for (u32 view=0;view<sizeof(counts)/sizeof(counts[0]);++view) {
         const u32 *stock=(const u32 *)(view==2 ? 0xb18545fcu : 0xb18512e4u);
         const u32 *stock_title=(const u32 *)stock[2];
         const u32 *stock_rows=(const u32 *)(view==2 ? stock[3] : setup[3]);
@@ -278,8 +323,10 @@ static void disp_menu_prepare(void)
             header[1]=view ? (u32)disp_list_layout : setup[1];
         }
         for (u32 i=0;i<8;++i) title[i]=rotation_menu.title[i];
-        title[0]=choice_localized ? (view==3 ? Z72_TEXT_DISP_SHOOTING_INFO : Z72_TEXT_DISP_TITLE) :
-                 Z72_MENU_SLOT+(view==3 ? DISP_COMPONENT_SLOT : DISP_TITLE_SLOT);
+        title[0]=choice_localized ? (view==3 ? Z72_TEXT_DISP_SHOOTING_INFO :
+                 view==DISP_GRID_VIEW ? Z72_TEXT_DISP_FRAMING_GRID : Z72_TEXT_DISP_TITLE) :
+                 Z72_MENU_SLOT+(view==3 ? DISP_COMPONENT_SLOT :
+                 view==DISP_GRID_VIEW ? DISP_COMPONENT_SLOT+1 : DISP_TITLE_SLOT);
         title[1]=choice_localized ? 1 : 2;
         if (view!=0) {
             const u32 *sub=(const u32 *)WORD(0xb18512e4u+8);
@@ -297,13 +344,16 @@ static void disp_menu_prepare(void)
             for (u32 i=0;i<7;++i) item[i]=stock_rows[i];
             u32 label=view==0 ? (row==6 ? DISP_BATTERY_SLOT : row==5 ? DISP_INFORMATION_SLOT : DISP_MASTER_SLOT+row) :
                       view==1 ? DISP_ENABLED_SLOT+row : view==3 ? DISP_INFO_SLOT+row : DISP_ENABLE_SLOT+row;
-            item[0]=choice_localized ? (view==3 ? Z72_TEXT_DISP_SHUTTER+row :
+            item[0]=view==DISP_GRID_VIEW ? disp_grid_label(row) :
+                    choice_localized ? (view==3 ? Z72_TEXT_DISP_SHUTTER+row :
                     view==0 && row==6 ? Z72_TEXT_BATTERY_PERCENT :
                     view==0 && row==5 ? Z72_TEXT_DISP_INFORMATION :
                     Z72_TEXT_DISP_TITLE+label-DISP_TITLE_SLOT) : Z72_MENU_SLOT+label;
             item[1]=item[2]=0xffff;
-            item[4]=(choice_localized ? 0x1000u : 0x1200u)|(!(view==2 || (view==1 && row==6)));
-            item[5]=0xffff; item[6]=0x2f40u+view*16+row;
+            item[4]=(choice_localized ? 0x1000u : 0x1200u)|
+                (!(view==2 || view==DISP_GRID_VIEW || (view==1 && row==6)));
+            item[5]=0xffff;
+            item[6]=(view==DISP_GRID_VIEW ? DISP_GRID_ROW_ID : 0x2f40u+view*16)+row;
             for (u32 i=0;i<ROTATION_EVENTS;++i) {
                 u32 *entry=disp_views[view].events[row][i];
                 for (u32 col=0;col<4;++col) entry[col]=events[i*4+col];

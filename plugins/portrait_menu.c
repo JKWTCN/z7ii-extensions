@@ -12,6 +12,11 @@ static z72_u32 jpeg_menu_prepare(void);
 static z72_u32 pre_capture_review_update(void);
 static z72_u32 pre_capture_menu_available;
 #endif
+#ifdef Z72_TRAP_FOCUS
+static u32 trap_header_owned(u32 header);
+static z72_u32 trap_focus_ready(void);
+static z72_u32 trap_menu_available;
+#endif
 #ifdef Z72_SHUTTER_SOUND
 static z72_u32 open_sound_menu(z72_u32,z72_u32,z72_u32,z72_u32);
 static z72_u32 sound_header_owned(z72_u32);
@@ -1823,6 +1828,9 @@ static u32 firmware_info_header_owned(u32 header);
 #ifdef Z72_JPEG_PRE_CAPTURE
 static u32 pre_capture_menu_source(u32 header);
 #endif
+#ifdef Z72_TRAP_FOCUS
+#include "trap_focus_menu.h"
+#endif
 #ifdef Z72_FIRMWARE_INFO
 #include "firmware_info_menu.h"
 #endif
@@ -1935,11 +1943,17 @@ static u32 portrait_install_menu(void)
 #ifdef Z72_COMPOSITION_REFERENCE
         {0},
 #endif
+#ifdef Z72_TRAP_FOCUS
+        {0},
+#endif
     };
 #ifdef Z72_FIRMWARE_INFO
     _Static_assert(sizeof(rows)/sizeof(rows[0])+1<=Z72_MENU_EXTRA_ROWS,"Setup menu row capacity");
 #endif
     u32 count=sizeof(rows)/sizeof(rows[0]);
+#ifdef Z72_TRAP_FOCUS
+    --count;
+#endif
 #ifdef Z72_COMPOSITION_REFERENCE
     --count;
 #endif
@@ -2005,6 +2019,11 @@ static u32 portrait_install_menu(void)
     const u32 reference_row=count;
     rows[count++]=(struct z72_menu_row){0,open_composition_menu,0xd7};
 #endif
+#ifdef Z72_TRAP_FOCUS
+    const u32 trap_row=count;
+    trap_menu_available=trap_focus_ready() && !trap_menu_prepare();
+    if (trap_menu_available) rows[count++]=(struct z72_menu_row){0,trap_open,0xd7};
+#endif
     if (z72_menu_prepare_rows(&menu,rows,count)) return 1;
     if (z72_menu_locale_install()) {
         menu.rows[0][0]=Z72_TEXT_AUTO_ROTATE;
@@ -2060,6 +2079,12 @@ static u32 portrait_install_menu(void)
         menu.rows[reference_row][4]=0x1001;
         composition_menu_prepare();
 #endif
+#ifdef Z72_TRAP_FOCUS
+        if (trap_menu_available) {
+            menu.rows[trap_row][0]=Z72_TEXT_TRAP_TITLE;
+            menu.rows[trap_row][4]=0x1001;
+        }
+#endif
 #ifdef Z72_FIRMWARE_INFO
         u32 last=Z72_MENU_ROWS+count;
         firmware_info_prepare();
@@ -2070,6 +2095,10 @@ static u32 portrait_install_menu(void)
 #endif
     } else {
         u32 unlocalized_count=count;
+#ifdef Z72_TRAP_FOCUS
+        unlocalized_count-=trap_menu_available;
+        trap_menu_available=0;
+#endif
 #ifdef Z72_COMPOSITION_REFERENCE
         --unlocalized_count;
 #endif

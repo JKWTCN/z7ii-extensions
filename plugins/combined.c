@@ -5,7 +5,7 @@
 #define Z72_GRID_WITH_PORTRAIT 1
 #define Z72_DEFER_PORTRAIT_HOOKS 1
 #define Z72_PHOTO_ZEBRA 1
-#define Z72_MENU_EXTRA_ROWS 13u
+#define Z72_MENU_EXTRA_ROWS 14u
 #define Z72_FIRMWARE_INFO 1
 #define Z72_WIDE_AF 1
 #define Z72_SUBJECT_TRACKING 1
@@ -18,6 +18,7 @@
 #define Z72_WIFI_GALLERY 1
 #define Z72_COMPOSITION_REFERENCE 1
 #define Z72_JPEG_PRE_CAPTURE 1
+#define Z72_TRAP_FOCUS 1
 #define Z72_SHUTTER_SOUND 1
 #define Z72_MENU_SOUND_FONT 1
 #define Z72_FILTERED_PLAYBACK 1
@@ -60,7 +61,10 @@ static u32 pre_capture_menu_source(u32 header)
 }
 
 static void sound_shutter_event(z72_u32 fn);
+static z72_u32 trap_shutter_event(z72_u32 callback);
+static z72_u32 trap_capture_active(void);
 #include "pre_capture/pre_capture.c"
+#include "trap_focus.h"
 #include "shutter_sound.c"
 #include "pixel_shift/pixel_shift_menu.h"
 
@@ -101,6 +105,10 @@ z72_u32 z72_main(const struct z72_api *api)
     if (pixel_menu_available) {
         if (WORD(INPUT_SLOT)==INPUT_NATIVE) install_shared_capture_hooks();
         pixel_load_settings();
+    }
+    if (trap_menu_available) {
+        if (WORD(INPUT_SLOT)==INPUT_NATIVE) install_shared_capture_hooks();
+        trap_focus_install();
     }
     if (sound_menu_available) sound_install();
     /* Activate display/GUI hooks only after all dependent subsystems finish installing. */

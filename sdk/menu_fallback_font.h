@@ -56,13 +56,19 @@ static inline unsigned char z72_menu_fallback_style(unsigned char style,z72_u32 
 {
     if (style!=stock_style && style!=Z72_FALLBACK_LATIN_STYLE) return style;
     const unsigned short *missing;
+#ifdef Z72_TRAP_FOCUS
+#define Z72_TRAP_FOCUS_MISSING u"陷阱"
+#else
+#define Z72_TRAP_FOCUS_MISSING u""
+#endif
     switch (language) {
     case 0: missing=u"jq"; break;
-    case 8: missing=u"Y厂混"; break;
-    case 9: missing=u"Y廠混跟逾齊"; break;
+    case 8: missing=u"Y厂混" Z72_TRAP_FOCUS_MISSING; break;
+    case 9: missing=u"Y廠混跟逾齊" Z72_TRAP_FOCUS_MISSING; break;
     case 10: missing=u"Yjqw"; break;
     default: return style;
     }
+#undef Z72_TRAP_FOCUS_MISSING
     for (z72_u32 i=0;i<length;++i)
         for (const unsigned short *ch=missing;*ch;++ch)
             if (*ch==label[i])
