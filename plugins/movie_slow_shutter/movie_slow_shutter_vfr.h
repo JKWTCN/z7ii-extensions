@@ -1,0 +1,275 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef Z72_MOVIE_SLOW_SHUTTER_VFR_H
+#define Z72_MOVIE_SLOW_SHUTTER_VFR_H
+
+#include "movie_slow_shutter_vfr_dispatch.h"
+
+enum {
+    VFR_AUDIO_STATE=0xb1811798u, VFR_AUDIO_STATS=0xb1f59998u,
+    VFR_VIDEO_PACKETS=0xb1f59880u, VFR_AUDIO_PACKETS=0xb1f598a4u,
+    VFR_AUDIO_VIDEO_COUNT=VFR_AUDIO_STATS+0xa4u,
+    VFR_VIDEO_SUBMITTED=0xb1f58f3cu,
+    VFR_MUX_WORK=0xb1f58dc8u, VFR_MUX_WORK_OFFSET=0x800u, MUX_TASK_SLOT=0xb1f2d84cu,
+    VFR_MAX_FRAMES=45000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u
+};
+
+static struct {
+    u32 active, start_ms, stop_ms;
+    u32 frames, first_frame, failed, mux_written, audio_mode;
+    u32 codec_fault, encoder_fault;
+} vfr;
+struct vfr_tables {
+    u32 timestamps[VFR_MAX_FRAMES];
+    _Alignas(64) u32 stts[2u*(VFR_MAX_FRAMES+1u)];
+};
+static struct vfr_tables *vfr_tables;
+static u32 vfr_table_owner;
+static int vfr_prepared;
+static u32 vfr_mux_task;
+static void (*vfr_audio_next)(u32);
+
+static int vfr_active(void)
+{
+    return __atomic_load_n(&vfr.active,__ATOMIC_ACQUIRE)!=0;
+}
+
+static void vfr_codec_task(u32 events)
+{
+    if (!vfr_active()) {
+        CALL(VFR_CODEC_NATIVE,void,u32)(events);
+        return;
+    }
+    if (events&0x200u) __atomic_store_n(&vfr.codec_fault,1u,__ATOMIC_RELEASE);
+    if (events&0xffffu)
+        CALL(((u32)vfr_codec_code+2u+VFR_CODEC_ENTRY)|1u,void,u32)(events&0xffffu);
+    if (events&0xffff0000u) CALL(VFR_CODEC_NATIVE,void,u32)(events&0xffff0000u);
+}
+
+static void vfr_audio_task(u32 events)
+{
+    if (!vfr_active()) {
+        vfr_audio_next(events);
+        return;
+    }
+    const u32 stop=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
+    if (!(events&0x120u) ||
+        (!stop && !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE))) {
+        CALL(VFR_AUDIO_NATIVE,void,u32)(events);
+        return;
+    }
+
+    /* The audio writer's time allowance is expressed in nominal video frames. */
+    const u32 count=WORD(VFR_AUDIO_VIDEO_COUNT);
+    const u32 now=stop ? stop : tick();
+    const u32 elapsed=now-vfr.start_ms;
+    const u32 budget=elapsed>VFR_MAX_MS ? 0u : clip_rate->setting==4u ?
+        ((elapsed+200u)*30u+1000u)/1001u : (elapsed+239u)/40u;
+    const u32 extra=budget>count ? budget-count : 0u;
+    WORD(VFR_AUDIO_VIDEO_COUNT)=count+extra;
+    /* A sparse video track can leave whole audio packets waiting between
+     * video bundles. Use the stock audio writer after the first video write. */
+    if (count && BYTE(VFR_AUDIO_STATE)==1u && WORD(VFR_AUDIO_STATS+0x90u)==1u &&
+        !(WORD(VFR_AUDIO_STATS+0x98u)|WORD(VFR_AUDIO_STATS+0x9cu)) &&
+        !CALL(0x10550d43u,u32,u32,u32)(VFR_VIDEO_PACKETS,0u) &&
+        CALL(0x10550d43u,u32,u32,u32)(VFR_AUDIO_PACKETS,0u)) {
+        CALL(0x104a500fu,void,void)();
+    }
+    CALL(VFR_AUDIO_NATIVE,void,u32)(events);
+    const u32 after=WORD(VFR_AUDIO_VIDEO_COUNT);
+    if (after>=count+extra) WORD(VFR_AUDIO_VIDEO_COUNT)=after-extra;
+}
+
+static void vfr_encoder_task(u32 events)
+{
+    if (events&0x1c00u) __atomic_store_n(&vfr.encoder_fault,1u,__ATOMIC_RELEASE);
+    if (events&2u) {
+        u32 expected=0;
+        const u32 now=tick();
+        __atomic_compare_exchange_n(&vfr.stop_ms,&expected,now,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+    }
+    CALL(((u32)vfr_rec_code+VFR_REC_ENTRY)|1u,void,u32)(events);
+}
+
+static void vfr_rec_clock(u32 *limit_reached)
+{
+    CALL(0x1048583fu,void,u32 *)(limit_reached);
+    const u32 stop=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
+    const u32 elapsed=(stop ? stop : tick())-vfr.start_ms;
+    const u32 limit=WORD(ENCODER_ARGS+0x5cu);
+    WORD(RECORDED_MS)=elapsed;
+    if ((limit && elapsed>=limit) || elapsed>=VFR_LIMIT_MS) *limit_reached=1u;
+}
+
+static u32 vfr_be32(u32 address)
+{
+    return CALL(0x10620d7du,u32,u32)(address);
+}
+
+static u32 vfr_audio_samples(u32 context,u32 bytes)
+{
+    const u32 entries=vfr_be32(context+0x3acu), table=WORD(context+0x3b0u);
+    /* PCM stts entries count 48 kHz samples. AAC-LC entries count
+     * access units, each representing 1024 samples at the same rate. */
+    const u32 delta=vfr.audio_mode==2u ? 1024u : 1u;
+    const u32 limit=(VFR_MAX_MS*48u)/delta;
+    u32 count=WORD(context+0x494u);
+    if (entries>64u || (entries && (table<context || table-context>bytes-8u*entries)) ||
+        (count && WORD(context+0x48cu)!=delta) || count>limit) return 0;
+    for (u32 i=0;i<entries;++i) {
+        const u32 run=vfr_be32(table+8u*i);
+        if (vfr_be32(table+8u*i+4u)!=delta || run>limit-count) return 0;
+        count+=run;
+    }
+    return count*delta;
+}
+
+u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
+{
+    if (!vfr_active()) return finish(context,flags);
+    /* The recorder gives the muxer the type-4 work buffer after its 2 KiB
+     * prefix. The context and its sample tables share that allocation. */
+    const u32 work=WORD(VFR_MUX_WORK), work_size=WORD(VFR_MUX_WORK+4u);
+    if (!work || context-work!=VFR_MUX_WORK_OFFSET || (context&3u) ||
+        work_size<VFR_MUX_WORK_OFFSET+0x710u || work_size>~work)
+        return finish(context,flags);
+    const u32 scale=WORD(context+0x43cu)>>(BYTE(context+0x443u)==1u);
+    const u32 nominal_delta=WORD(context+0x448u);
+    if (WORD(context+0x430u)!=3840u || WORD(context+0x434u)!=2160u ||
+        scale!=clip_rate->numerator || nominal_delta!=clip_rate->denominator)
+        return finish(context,flags);
+
+    const u32 samples=WORD(context+0x464u);
+    const u32 recorded=__atomic_load_n(&vfr.frames,__ATOMIC_ACQUIRE);
+    const u32 first=vfr.first_frame;
+    const int stopped=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)!=0;
+    const u32 tail=stopped && !__atomic_load_n(&vfr.codec_fault,__ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&vfr.encoder_fault,__ATOMIC_ACQUIRE) ? 2u : 0u;
+    if (!samples || samples>recorded || recorded-samples>tail || first>=samples || vfr.failed ||
+        vfr_be32(context+0x268u)>1u) {
+        return finish(context,flags);
+    }
+
+    /* Hold the last written picture over the measured time of any input
+     * samples the recorder dropped at close. */
+    const u32 unwritten_ms=vfr_tables->timestamps[recorded-1u]-vfr_tables->timestamps[samples-1u];
+    if (unwritten_ms>1500u*(recorded-samples)) {
+        return finish(context,flags);
+    }
+
+    const u32 audio=vfr_audio_samples(context,work_size-VFR_MUX_WORK_OFFSET);
+    /* Match the native movie header's conversion from the 48 kHz track. */
+    const u32 ticks_per_ms=scale/1000u;
+    const u32 total=audio/48u*ticks_per_ms+audio%48u*ticks_per_ms/48u;
+    if (!total) {
+        return finish(context,flags);
+    }
+
+    u32 ticks=0, runs=0, run_count=0, run_delta=0;
+    for (u32 i=0;i<samples;++i) {
+        u32 delta=nominal_delta;
+        if (i+1u==samples) {
+            delta=total>ticks ? total-ticks : 0u;
+            if (!delta || delta>(1500u+unwritten_ms)*ticks_per_ms) return finish(context,flags);
+        } else if (i>=first) {
+            const u32 interval=vfr_tables->timestamps[i+1u]-vfr_tables->timestamps[i];
+            if (interval>1500u) return finish(context,flags);
+            if (interval>150u) delta=ticks_per_ms*interval;
+        }
+        if (run_count && delta!=run_delta) {
+            vfr_tables->stts[2u*runs]=__builtin_bswap32(run_count);
+            vfr_tables->stts[2u*runs+1u]=__builtin_bswap32(run_delta);
+            ++runs;
+            run_count=0;
+        }
+        run_delta=delta;
+        ++run_count;
+        ticks+=delta;
+    }
+
+    /* The native finalizer appends the last run and rebuilds all durations. */
+    const u32 table=WORD(context+0x204u), old_runs=WORD(context+0x200u);
+    const u32 old_count=WORD(context+0x46cu), old_delta=WORD(context+0x470u);
+    WORD(context+0x204u)=(u32)vfr_tables->stts;
+    WORD(context+0x200u)=__builtin_bswap32(runs);
+    WORD(context+0x46cu)=run_count;
+    WORD(context+0x470u)=run_delta;
+    const u32 result=finish(context,flags);
+    WORD(context+0x204u)=table;
+    WORD(context+0x200u)=old_runs;
+    WORD(context+0x46cu)=old_count;
+    WORD(context+0x470u)=old_delta;
+    __atomic_store_n(&vfr.mux_written,!result,__ATOMIC_RELEASE);
+    return result;
+}
+
+static int vfr_owns_hooks(void)
+{
+    return WORD(VFR_CODEC_SLOT)==(u32)vfr_codec_task && WORD(VFR_AUDIO_SLOT)==(u32)vfr_audio_task &&
+        WORD(MUX_TASK_SLOT)==vfr_mux_task;
+}
+
+static int vfr_prepare(void)
+{
+    if (vfr_prepared) return vfr_owns_hooks();
+    if (WORD(VFR_CODEC_SLOT)!=VFR_CODEC_NATIVE || WORD(VFR_AUDIO_SLOT)!=(u32)vfr_audio_next ||
+        !vfr_audio_next || !vfr_mux_task || WORD(MUX_TASK_SLOT)!=vfr_mux_task ||
+        !vfr_build_dispatch((u32)vfr_rec_clock)) return 0;
+    __atomic_store_n((volatile u32 *)VFR_CODEC_SLOT,(u32)vfr_codec_task,__ATOMIC_RELEASE);
+    __atomic_store_n((volatile u32 *)VFR_AUDIO_SLOT,(u32)vfr_audio_task,__ATOMIC_RELEASE);
+    vfr_prepared=1;
+    return 1;
+}
+
+static void vfr_release_tables(void)
+{
+    if (vfr_table_owner) CALL(0x1034fe7fu,void,u32)(vfr_table_owner);
+    vfr_table_owner=0;
+    vfr_tables=0;
+}
+
+static int vfr_arm(u32 audio_mode)
+{
+    if (BYTE(CODEC_STATE) || vfr_table_owner || !vfr_prepare()) return 0;
+    const u32 owner=CALL(0x1034fe31u,u32,u32,u32)(sizeof(*vfr_tables)+63u,0u);
+    if (!owner) return 0;
+    vfr_table_owner=owner;
+    vfr_tables=(struct vfr_tables *)((owner+63u)&~63u);
+    CALL(0x10361035u,void,void *,u32)(&output,sizeof(output));
+    CALL(0x10361035u,void,void *,u32)(&vfr,sizeof(vfr));
+    if (!install_graph()) {
+        vfr_release_tables();
+        return 0;
+    }
+    vfr.audio_mode=audio_mode;
+    vfr.start_ms=tick();
+    __atomic_store_n(&vfr.active,1u,__ATOMIC_RELEASE);
+    __atomic_store_n(&output.enabled,1u,__ATOMIC_RELEASE);
+    return 1;
+}
+
+static int vfr_submit(const u32 *request,u32 entries,u32 now)
+{
+    if (!CALL(0x10360f19u,int,u32)(VIDEO_MUTEX)) {
+        vfr.failed=1;
+        return 0;
+    }
+    int result=0;
+    const u32 ordinal=WORD(VFR_VIDEO_SUBMITTED)+CALL(0x10550d43u,u32,u32,u32)(VIDEO_QUEUE,0u);
+    if (ordinal<VFR_MAX_FRAMES && (!vfr.frames || vfr.frames==ordinal) && recording() &&
+        queue_matches(entries) && room_for_frames(1u)) {
+        u32 copy[8];
+        for (u32 i=0;i<7u;++i) copy[i]=WORD(request[0]+4u*i);
+        copy[7]=0;
+        if (CALL(0x10550bb3u,u32,u32,u32,const u32 *)(VIDEO_QUEUE,0u,copy)) {
+            if (!vfr.frames) vfr.first_frame=ordinal;
+            vfr_tables->timestamps[ordinal]=now;
+            __atomic_store_n(&vfr.frames,ordinal+1u,__ATOMIC_RELEASE);
+            result=1;
+        }
+    }
+    CALL(0x10360f13u,void,u32)(VIDEO_MUTEX);
+    if (!result) vfr.failed=1;
+    return result;
+}
+
+#endif

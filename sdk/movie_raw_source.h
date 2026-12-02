@@ -117,6 +117,23 @@ static inline z72_u32 z72_source_fps_num(void)
 }
 #endif
 
+static inline int z72_raw_geometry_matches(z72_u32 type,z72_u32 format,z72_u32 width,
+                                           z72_u32 height,z72_u32 stride)
+{
+    if (Z72_RAW_BYTE(CAPTURE_TYPE)!=type || Z72_RAW_WORD(PENDING_STOP) ||
+        Z72_RAW_WORD(GEOMETRY+0x2cu)!=2u || Z72_RAW_WORD(GEOMETRY+0x14u)!=format ||
+        Z72_RAW_WORD(GEOMETRY+0x18u)!=(width<<16) ||
+        Z72_RAW_WORD(GEOMETRY+0x1cu)!=(height<<16) ||
+        Z72_RAW_WORD(PREVIEW+8u)!=stride || Z72_RAW_BYTE(CONFIG)!=2u ||
+        Z72_RAW_HALF(CONFIG+0x1au)!=stride) return 0;
+    for (z72_u32 i=0;i<2u*RAW_SLOT_COUNT;++i) {
+        z72_u32 expected=z72_raw_slot_address(i%RAW_SLOT_COUNT);
+        if (Z72_RAW_WORD(PREVIEW+0x50u+4u*i)!=expected ||
+            Z72_RAW_WORD(CONFIG+0x24u+4u*i)!=expected) return 0;
+    }
+    return 1;
+}
+
 static inline int z72_raw_profile_matches(void)
 {
     Z72_RAW_PROFILE_MODE;
@@ -129,19 +146,8 @@ static inline int z72_raw_profile_matches(void)
 #ifdef Z72_RAW_STANDBY
     if (Z72_RAW_PROFILE_VALUE(!z72_raw_movie_idle(),0)) return 0;
 #endif
-    const z72_u32 stride=Z72_EXPECT(stride,RAW_STRIDE,3120u);
-    if (Z72_RAW_BYTE(CAPTURE_TYPE)!=Z72_EXPECT(type,RAW_TYPE,0x0au) || Z72_RAW_WORD(PENDING_STOP) ||
-        Z72_RAW_WORD(GEOMETRY+0x2cu)!=2u || Z72_RAW_WORD(GEOMETRY+0x14u)!=Z72_RAW_PROFILE_VALUE(RAW_FORMAT,2u) ||
-        Z72_RAW_WORD(GEOMETRY+0x18u)!=(Z72_EXPECT(width,RAW_WIDTH,2070u)<<16) ||
-        Z72_RAW_WORD(GEOMETRY+0x1cu)!=(Z72_EXPECT(height,RAW_HEIGHT,1166u)<<16) ||
-        Z72_RAW_WORD(PREVIEW+8u)!=stride || Z72_RAW_BYTE(CONFIG)!=2u ||
-        Z72_RAW_HALF(CONFIG+0x1au)!=stride) return 0;
-    for (z72_u32 i=0;i<2u*RAW_SLOT_COUNT;++i) {
-        z72_u32 expected=z72_raw_slot_address(i%RAW_SLOT_COUNT);
-        if (Z72_RAW_WORD(PREVIEW+0x50u+4u*i)!=expected ||
-            Z72_RAW_WORD(CONFIG+0x24u+4u*i)!=expected) return 0;
-    }
-    return 1;
+    return z72_raw_geometry_matches(Z72_EXPECT(type,RAW_TYPE,0x0au),Z72_RAW_PROFILE_VALUE(RAW_FORMAT,2u),
+        Z72_EXPECT(width,RAW_WIDTH,2070u),Z72_EXPECT(height,RAW_HEIGHT,1166u),Z72_EXPECT(stride,RAW_STRIDE,3120u));
 }
 
 static inline z72_u32 z72_raw_completed_slot(void)

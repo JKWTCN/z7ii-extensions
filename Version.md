@@ -2,6 +2,11 @@
 
 <!-- 将新版本放在顶部，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.27.0
+
+- 视频拍摄菜单新增「扩展快门速度范围(M 模式)」。支持 FX 1080p 24p／25p 和 FX 4K 24p／25p／30p，最长 1 秒。
+- Added **Extended shutter speeds (mode M)** to the Movie shooting menu. Supported FX modes are 1080p at 24p or 25p and 4K at 24p, 25p, or 30p, with exposures up to one second.
+
 ## v0.26.1
 
 - 照片后屏的自定义 DISP 网格在眼感切换完成、渲染器空闲后刷新，减少网格更新对取景和后屏／取景器切换的影响。

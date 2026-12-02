@@ -320,6 +320,9 @@ static u32 gui_update(u32 a,u32 b,u32 c,u32 d)
     battery_prepare();
 #endif
     u32 result=original(a,b,c,d);
+#ifdef Z72_MOVIE_SLOW_SHUTTER
+    z72_slow_shutter_hud_update();
+#endif
 #ifdef Z72_CUSTOM_DISP
     if ((output_before&7u)==LCD_OUTPUT) {
         disp_grid_update();

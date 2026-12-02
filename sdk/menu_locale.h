@@ -215,6 +215,9 @@ enum {
     Z72_TEXT_DISP_GRID_OFF,Z72_TEXT_DISP_GRID_FOLLOW,Z72_TEXT_DISP_GRID_TWO,
     Z72_TEXT_DISP_GRID_THIRDS,Z72_TEXT_DISP_GRID_FOUR,
 #endif
+#ifdef Z72_MOVIE_SLOW_SHUTTER
+    Z72_TEXT_MOVIE_SLOW_SHUTTER,
+#endif
 #ifdef Z72_MOVIE_RAW
     Z72_TEXT_RAW_VIDEO,
     Z72_TEXT_RAW_VIDEO_LAST=Z72_TEXT_RAW_VIDEO+Z72_RAW_LABEL_COUNT-1,
@@ -561,6 +564,16 @@ static inline int z72_menu_locale_install(void)
             if (id==TEXT_ROTATE_INVERTED) attribute_template=0x178;
 #endif
             const unsigned short *label=translations[label_language][id-Z72_MENU_STOCK_TEXTS];
+#ifdef Z72_MOVIE_SLOW_SHUTTER
+            if (id==Z72_TEXT_MOVIE_SLOW_SHUTTER) {
+                static const unsigned short *const shutter_titles[]={
+                    u"Extended shutter speeds (mode M)",
+                    u"扩展快门速度范围(M 模式)",
+                    u"擴展快門速度範圍(M 模式)"
+                };
+                label=shutter_titles[translation];
+            }
+#endif
 #ifdef Z72_MOVIE_RAW
             if (id>=Z72_TEXT_RAW_VIDEO && id<=Z72_TEXT_RAW_VIDEO_LAST)
                 label=z72_raw_menu_label(translation,id-Z72_TEXT_RAW_VIDEO);

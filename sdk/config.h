@@ -24,6 +24,7 @@
 #define Z72_DISP_GRID_STYLE_BITS (7u<<Z72_DISP_GRID_SHIFT)
 #define Z72_DISP_GRID_FOLLOW 5u
 #define Z72_CFG_DISP_GRID_VERSION 27u
+#define Z72_CFG_MOVIE_SLOW_VERSION 28u
 enum { Z72_DISP_INFO=1u, Z72_DISP_GRID=2u, Z72_DISP_HISTOGRAM=4u,
        Z72_DISP_HORIZON=8u, Z72_DISP_ZEBRA=16u, Z72_DISP_CUSTOM=16u,
        Z72_DISP_INFORMATION=32u };
@@ -65,7 +66,7 @@ enum {
     TRAP_SHUTTER=0, TRAP_AF_ON, TRAP_EITHER, TRAP_CONTINUOUS,
     TRAP_DEFAULT=TRAP_EITHER<<TRAP_START_SHIFT, TRAP_SHOT_OPTIONS=7
 };
-#define Z72_CONFIG_DEFAULTS {Z72_CFG_NO_GRID,1,0,1,31,Z72_DISP_DEFAULTS,{0,0,0,0,0},Z72_WIFI_REGION_BODY,0,0,Z72_SOUND_BURST_EVERY,Z72_SOUND_VOLUME_MAX,0,Z72_WIDE_AF_DEFAULTS,0,Z72_PIXEL_SHIFT_DEFAULT,0,0,Z72_REFERENCE_DEFAULT,0,1,Z72_PIXEL_HALF_STEPS_DEFAULT,Z72_RAW_CFG_DEFAULT,Z72_PRE_CAPTURE_DEFAULT,TRAP_DEFAULT}
+#define Z72_CONFIG_DEFAULTS {Z72_CFG_NO_GRID,1,0,1,31,Z72_DISP_DEFAULTS,{0,0,0,0,0},Z72_WIFI_REGION_BODY,0,0,Z72_SOUND_BURST_EVERY,Z72_SOUND_VOLUME_MAX,0,Z72_WIDE_AF_DEFAULTS,0,Z72_PIXEL_SHIFT_DEFAULT,0,0,Z72_REFERENCE_DEFAULT,0,1,Z72_PIXEL_HALF_STEPS_DEFAULT,Z72_RAW_CFG_DEFAULT,Z72_PRE_CAPTURE_DEFAULT,TRAP_DEFAULT,0}
 
 enum { Z72_DISP_SHUTTER=1u, Z72_DISP_APERTURE=2u, Z72_DISP_ISO=4u,
        Z72_DISP_SHOOTING=8u, Z72_DISP_RELEASE=16u,
@@ -126,6 +127,7 @@ struct z72_config {
     z72_u32 movie_raw; /* Routing, segmentation, timeout, compression and MOV sync. */
     z72_u32 pre_capture; /* Window (bits 0–1), start control (2–3), JPEG (4). */
     z72_u32 trap_focus; /* Enable (bit 0), start control (1–2), shot-count index (3–5). */
+    z72_u32 movie_slow_shutter;
 };
 
 /* The freestanding build lowers copies of the settings record to these helpers. */
@@ -161,7 +163,7 @@ static inline struct z72_config z72_config_load(void)
     z72_u32 size=file[6],result=1;
     if((size==16 || size==24 || size==32 || size==40 || size==80 || size==120 || size==128 ||
         size==136 || size==160 || size==168 || size==184 || size==192 || size==200 || size==208 || size==216 ||
-        size==224 || size==232 || size==240 || size==248 || size==256 || size==264 || size==272) && file[7]==0) {
+        size==224 || size==232 || size==240 || size==248 || size==256 || size==264 || size==272 || size==280) && file[7]==0) {
         /* The native reader needs one byte of capacity beyond EOF. */
         struct { z72_u32 kind; void *buffer; z72_u32 capacity; } request={1,data,size+1};
         Z72_CFG_FN(0x1034fa29,void,void *,z72_u32)(data,sizeof(data));
@@ -185,7 +187,8 @@ static inline struct z72_config z72_config_load(void)
         (size==200 && data[1]==18) || (size==208 && data[1]==19) ||
         (size==216 && data[1]==20) || (size==224 && data[1]==21) || (size==232 && data[1]==22) ||
         (size==240 && data[1]==23) || (size==248 && (data[1]==24 || data[1]==Z72_CFG_DISP_GRID_VERSION)) || (size==256 && data[1]==25) ||
-        (size==264 && (data[1]==26 || data[1]==Z72_CFG_DISP_GRID_VERSION)) || (size==272 && data[1]==Z72_CFG_DISP_GRID_VERSION)) &&
+        (size==264 && (data[1]==26 || data[1]==Z72_CFG_DISP_GRID_VERSION)) || (size==272 && data[1]==Z72_CFG_DISP_GRID_VERSION) ||
+        (size==280 && data[1]==Z72_CFG_MOVIE_SLOW_VERSION)) &&
        (data[2]<=4 || data[2]==Z72_CFG_NO_GRID) &&
        data[4]<=1 && data[5]==~data[4] && data[6]<=2 && data[7]==~data[6] &&
        data[8]<=7 && data[9]==~data[8])
@@ -261,6 +264,7 @@ static inline struct z72_config z72_config_load(void)
                 config.pre_capture=data[64];
             if(size>=272 && data[67]==~data[66] && (data[66]>>TRAP_SHOTS_SHIFT)<TRAP_SHOT_OPTIONS)
                 config.trap_focus=data[66];
+            if(size>=280 && data[68]<=1 && data[69]==~data[68]) config.movie_slow_shutter=data[68];
             if(size>=184)
                 for(z72_u32 i=0;i<2;++i) {
                     if(data[43+2*i]!=~data[42+2*i] || !z72_wide_af_valid(data[42+2*i])) continue;
@@ -298,6 +302,7 @@ static inline z72_u32 z72_config_save(struct z72_config config)
        config.movie_raw==z72_config_current.movie_raw &&
        config.pre_capture==z72_config_current.pre_capture &&
        config.trap_focus==z72_config_current.trap_focus &&
+       config.movie_slow_shutter==z72_config_current.movie_slow_shutter &&
        config.tracking_assist==z72_config_current.tracking_assist &&
        config.ftp_4mib==z72_config_current.ftp_4mib &&
        config.reference==z72_config_current.reference &&
@@ -324,7 +329,8 @@ static inline z72_u32 z72_config_save(struct z72_config config)
         config.sound_volume!=Z72_SOUND_VOLUME_MAX;
     static const z72_u32 wide_defaults[2]=Z72_WIDE_AF_DEFAULTS;
     z72_u32 wide=config.wide_af[0]!=wide_defaults[0] || config.wide_af[1]!=wide_defaults[1];
-    z72_u32 version=grid_override || config.trap_focus!=TRAP_DEFAULT ? Z72_CFG_DISP_GRID_VERSION :
+    z72_u32 version=config.movie_slow_shutter ? Z72_CFG_MOVIE_SLOW_VERSION :
+                    grid_override || config.trap_focus!=TRAP_DEFAULT ? Z72_CFG_DISP_GRID_VERSION :
                     config.pre_capture!=Z72_PRE_CAPTURE_DEFAULT ? 26 :
                     config.movie_raw!=Z72_RAW_CFG_DEFAULT ? 25 :
                     config.pixel_half_steps!=Z72_PIXEL_HALF_STEPS_DEFAULT ? 24 :
@@ -338,11 +344,11 @@ static inline z72_u32 z72_config_save(struct z72_config config)
                     config.photo_zebra_pattern || config.photo_zebra_threshold!=1 ? 4 :
                     config.auto_rotate && config.grid_style!=Z72_CFG_NO_GRID ? 1 : 2;
     z72_u32 size=version==1 ? 16 : version==2 ? 24 : version==4 ? 40 :
-                 version==Z72_CFG_DISP_GRID_VERSION ? 272 : version==26 ? 264 : version==25 ? 256 : version==24 ? 248 : version==23 ? 240 : version==22 ? 232 : version==21 ? 224 : version==20 ? 216 : version==19 ? 208 : version==18 ? 200 :
+                 version==Z72_CFG_MOVIE_SLOW_VERSION ? 280 : version==Z72_CFG_DISP_GRID_VERSION ? 272 : version==26 ? 264 : version==25 ? 256 : version==24 ? 248 : version==23 ? 240 : version==22 ? 232 : version==21 ? 224 : version==20 ? 216 : version==19 ? 208 : version==18 ? 200 :
                  version==17 ? 192 : version==16 ? 184 : version==15 ? 168 :
                  version==14 ? 160 : version==13 ? 136 :
                  version==12 ? 128 : version==10 ? 120 : 80,actual=0;
-    _Alignas(64) z72_u32 data[68];
+    _Alignas(64) z72_u32 data[70];
     data[0]=Z72_CFG_MAGIC; data[1]=version;
     data[2]=config.grid_style; data[3]=~config.grid_style;
     data[4]=config.auto_rotate; data[5]=~config.auto_rotate;
@@ -402,6 +408,8 @@ static inline z72_u32 z72_config_save(struct z72_config config)
     data[65]=~data[64];
     data[66]=config.trap_focus;
     data[67]=~data[66];
+    data[68]=config.movie_slow_shutter;
+    data[69]=~data[68];
     struct { z72_u32 kind; void *buffer; z72_u32 capacity; } request={1,data,size};
     int opened=Z72_CFG_FN(0x105beb2b,int,const char *,z72_u32)("B:\\Z72APP.CFG",0);
     if(opened<0) return (z72_u32)opened;

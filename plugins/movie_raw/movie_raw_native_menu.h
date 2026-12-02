@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "movie_slow_shutter.h"
 
 enum {
     MOVIE_HEADER=0xb1852724u, MOVIE_PAGE=0xb2bb9d88u, RAW_PAGE=0xb2bc2d0cu, RAW_PAGE_ID=1088u,
@@ -30,6 +31,7 @@ enum {
     TEXT_MOV_SYNC,
 #endif
     TEXT_END,
+    SLOW_ROW=INSERT_ROW+1, SLOW_ROW_ID=0x3270, SLOW_VIEW=VIEWS,
     MOV_UI_SLOT=0xb2982114u
 };
 static void (*raw_movie_ui_next)(u32);
@@ -74,12 +76,12 @@ static const u32 labels[VIEWS][VIEW_ROWS]={
 };
 #endif
 static struct {
-    u32 rows[STOCK_ROWS+1][7],maps[STOCK_ROWS+1],events[ROOT_EVENTS][4];
+    u32 rows[STOCK_ROWS+2][7],maps[STOCK_ROWS+2],events[2][ROOT_EVENTS][4];
     u32 layout[4],callbacks[5];
 } movie_menu;
 static struct raw_view {
     u32 header[6],title[24],rows[VIEW_ROWS][7],maps[VIEW_ROWS],events[VIEW_ROWS][CHOICE_EVENTS][4];
-} raw_views[VIEWS];
+} raw_views[VIEWS+1];
 static u32 raw_view_index,root_cursor;
 
 static void menu_copy(void *out,const void *in,u32 size)
@@ -137,6 +139,11 @@ const unsigned short *z72_raw_menu_label(u32 language,u32 label)
         }
     };
     return names[language][label];
+}
+
+int z72_raw_video_enabled(void)
+{
+    return !(load(&raw_settings)&1u);
 }
 
 static int menu_write_settings(u32 value)
@@ -224,6 +231,7 @@ static void raw_view_init(const u32 *page)
 #ifdef Z72_RAW_MOV_SYNC_MENU
     if (view==8u) row=load(&raw_mov_sync_choice);
 #endif
+    if (view==SLOW_VIEW) row=z72_slow_shutter_enabled();
     u32 id=raw_item_id(view,row);
     if (CALL(0x1063bf77u,u32,void)()!=1)
         CALL(0x10638983u,void,const u32 *,u32)(page,id);
@@ -251,6 +259,14 @@ static u32 raw_show(u32 view)
     return 0;
 }
 
+static u32 slow_open(u32 a,u32 b,u32 c,u32 d)
+{ (void)a;(void)b;(void)c;(void)d; return raw_show(SLOW_VIEW); }
+
+static void slow_menu_value(void)
+{
+    movie_menu.rows[SLOW_ROW][5]=z72_slow_shutter_enabled() ? 0xd2u : 0xd1u;
+}
+
 static u32 raw_open(u32 a,u32 b,u32 c,u32 d)
 { (void)a;(void)b;(void)c;(void)d; root_cursor=0; return raw_show(0); }
 static u32 raw_back(u32 a,u32 b,u32 c,u32 d)
@@ -264,6 +280,17 @@ static int raw_enable_resources(void)
 
 static u32 raw_pick(u32 row)
 {
+    if (raw_view_index==SLOW_VIEW) {
+        if (!z72_slow_shutter_set(row,1)) return 1;
+        const u32 old=movie_menu.rows[SLOW_ROW][5];
+        slow_menu_value();
+        const u32 status=movie_menu.rows[SLOW_ROW][5], widgets=WORD(MOVIE_PAGE+0x24u);
+        if (old!=status && widgets) {
+            const u32 widget=CALL(0x1063466du,u32,u32,u32,u32)(widgets,SLOW_ROW,0u);
+            if (widget) CALL(0x106361cdu,void,u32,u32)(widget,status);
+        }
+        return 0;
+    }
     if (row>=row_counts[raw_view_index]) return 1;
     if (!raw_view_index) { root_cursor=row; return raw_show(row+1); }
     if (BYTE(MOVIE_PHASE) || BYTE(RECORDER_PHASE) || load(&mov_sink_state)==MOV_SINK_ACTIVE ||
@@ -356,7 +383,7 @@ RAW_PICK(7)
 #endif
 #undef RAW_PICK
 
-static int raw_menu_prepare(u32 text_base,void (*movie_ui)(u32))
+static int raw_menu_prepare(u32 text_base,u32 slow_title,void (*movie_ui)(u32))
 {
     const u32 *root=(const u32 *)MOVIE_HEADER,*choice=(const u32 *)CHOICE_HEADER;
     const u32 (*rows)[7]=(const u32 (*)[7])root[3];
@@ -370,21 +397,29 @@ static int raw_menu_prepare(u32 text_base,void (*movie_ui)(u32))
         CALL(0x1061daafu,u32,u32,u32)(2,RAW_PAGE_ID)!=RAW_PAGE || WORD(MOV_UI_SLOT)!=(u32)movie_ui) return 0;
     for (u32 i=0;i<11;++i) if (WORD(RAW_PAGE+4*i)) return 0;
     for (u32 row=0;row<STOCK_ROWS;++row) {
-        u32 to=row+(row>=INSERT_ROW);
+        u32 to=row+2u*(row>=INSERT_ROW);
         menu_copy(movie_menu.rows[to],rows[row],28);
         movie_menu.maps[to]=maps[row];
     }
-    u32 *item=movie_menu.rows[INSERT_ROW];
-    menu_copy(item,rows[INSERT_ROW-1],28);
-    item[0]=text_base+TEXT_RAW; item[1]=item[2]=0xffff; item[4]=0x1001; item[5]=0xd7; item[6]=RAW_ROW_ID;
-    menu_copy(movie_menu.events,(void *)maps[INSERT_ROW-1],sizeof(movie_menu.events));
-    for (u32 i=0;i<ROOT_EVENTS;++i) {
-        u32 *e=movie_menu.events[i];
-        if (e[0]==0x257 || e[0]==0x25c || e[0]==0x270 || e[0]==0x27d) {
-            e[1]=(u32)raw_open; e[3]=0x430;
+    for (u32 i=0;i<2u;++i) {
+        const u32 row=INSERT_ROW+i;
+        u32 *item=movie_menu.rows[row];
+        menu_copy(item,rows[INSERT_ROW-1],28);
+        item[0]=i ? slow_title : text_base+TEXT_RAW;
+        item[1]=item[2]=0xffff;
+        item[4]=0x1001;
+        item[5]=i ? 0xd1u : 0xd7u;
+        item[6]=i ? SLOW_ROW_ID : RAW_ROW_ID;
+        menu_copy(movie_menu.events[i],(void *)maps[INSERT_ROW-1],sizeof(movie_menu.events[i]));
+        for (u32 event=0;event<ROOT_EVENTS;++event) {
+            u32 *e=movie_menu.events[i][event];
+            if (e[0]==0x257 || e[0]==0x25c || e[0]==0x270 || e[0]==0x27d) {
+                e[1]=i ? (u32)slow_open : (u32)raw_open;
+                e[3]=0x430;
+            }
         }
+        movie_menu.maps[row]=(u32)movie_menu.events[i];
     }
-    movie_menu.maps[INSERT_ROW]=(u32)movie_menu.events;
     menu_copy(movie_menu.layout,(void *)root[1],sizeof(movie_menu.layout));
 #ifdef Z72_RAW_MENU_EIGHT_ROWS
     /* The stock movie coordinates have eight rows below the single title. */
@@ -408,12 +443,14 @@ static int raw_menu_prepare(u32 text_base,void (*movie_ui)(u32))
         ,raw_pick7
 #endif
     };
-    for (u32 view=0;view<VIEWS;++view) {
+    for (u32 view=0;view<=VIEWS;++view) {
         struct raw_view *v=&raw_views[view];
-        u32 count=row_counts[view];
+        const int slow=view==SLOW_VIEW;
+        u32 count=slow ? 2u : row_counts[view];
         menu_copy(v->header,view ? choice : (const u32 *)Z72_SETUP_MENU,24);
         menu_copy(v->title,(void *)choice[2],sizeof(v->title));
-        v->title[0]=text_base+(view ? labels[0][view-1] : TEXT_RAW); v->title[1]=1;
+        v->title[0]=slow ? slow_title : text_base+(view ? labels[0][view-1] : TEXT_RAW);
+        v->title[1]=1;
         v->header[1]=view ? (count==2 ? 0x1187c500u : 0x1187c510u) : (u32)movie_menu.layout;
 #ifdef Z72_RAW_SIZE_SPLIT
         if (view && count==5) v->header[1]=0x1187c540u;
@@ -427,7 +464,8 @@ static int raw_menu_prepare(u32 text_base,void (*movie_ui)(u32))
 #endif
         for (u32 row=0;row<count;++row) {
             u32 *entry=v->rows[row];
-            entry[0]=text_base+labels[view][row]; entry[1]=entry[2]=0xffff;
+            entry[0]=text_base+(slow ? (row ? TEXT_ON : TEXT_OFF) : labels[view][row]);
+            entry[1]=entry[2]=0xffff;
             entry[4]=view ? 0x1000 : 0x1001; entry[5]=view ? 0xffff : 0xd7;
             entry[6]=raw_item_id(view,row);
             v->maps[row]=(u32)v->events[row];
@@ -435,9 +473,9 @@ static int raw_menu_prepare(u32 text_base,void (*movie_ui)(u32))
             for (u32 i=0;i<CHOICE_EVENTS;++i) {
                 u32 *e=v->events[row][i];
                 if (e[0]==0x257 || e[0]==0x25c || e[0]==0x27d || e[0]==0x252) {
-                    e[1]=(u32)picks[row]; e[2]=0; e[3]=0x430;
+                    e[1]=(u32)picks[row]; e[2]=0; e[3]=slow ? 0x431u : 0x430u;
                 } else if (e[0]==0x256 || e[0]==0x271 || e[0]==0x2cf || e[0]==0x27f) {
-                    e[1]=view ? (u32)raw_back : 0; e[2]=0; e[3]=view ? 0x430 : 0x431;
+                    e[1]=view && !slow ? (u32)raw_back : 0; e[2]=0; e[3]=view && !slow ? 0x430u : 0x431u;
                 }
             }
         }
@@ -445,9 +483,9 @@ static int raw_menu_prepare(u32 text_base,void (*movie_ui)(u32))
     return 1;
 }
 
-void z72_raw_video_install(u32 text_base,u32 config,void (*movie_ui)(u32))
+void z72_raw_video_install(u32 text_base,u32 slow_title,u32 config,u32 slow_on,void (*movie_ui)(u32))
 {
-    if (!raw_menu_prepare(text_base,movie_ui)) return;
+    if (!raw_menu_prepare(text_base,slow_title,movie_ui)) return;
     raw_movie_ui_next=movie_ui;
     WORD(RAW_PAGE+4)=WORD(MOVIE_PAGE+4);
     WORD(RAW_PAGE+0x10)=(u32)movie_menu.callbacks;
@@ -458,7 +496,7 @@ void z72_raw_video_install(u32 text_base,u32 config,void (*movie_ui)(u32))
     WORD(MOVIE_HEADER+12)=(u32)movie_menu.rows;
     WORD(MOVIE_HEADER+16)=(u32)movie_menu.maps;
     __asm__ volatile("dmb sy" ::: "memory");
-    WORD(MOVIE_HEADER+20)=0x8001eu;
+    WORD(MOVIE_HEADER+20)=0x8001fu;
 
     publish(&raw_split_choice,(config>>8)&255u);
     publish(&raw_timeout_choice,(config>>16)&255u);
@@ -467,5 +505,7 @@ void z72_raw_video_install(u32 text_base,u32 config,void (*movie_ui)(u32))
     u32 settings=config&255u;
     if (!(settings&1u) && !raw_enable_resources()) settings|=1u;
     publish(&raw_settings,settings);
+    if (slow_on) z72_slow_shutter_set(1u,0);
+    slow_menu_value();
     raw_menu_values();
 }

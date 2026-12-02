@@ -44,6 +44,13 @@ static z72_u32 movie_rot_relocate(unsigned char *code, z72_u32 size,
     return stub;
 }
 
+#ifdef Z72_MOVIE_SLOW_SHUTTER
+static z72_u32 movie_rot_finish(z72_u32 context,z72_u32 flags)
+{
+    return z72_slow_shutter_mux(context,flags,(z72_u32 (*)(z72_u32,z72_u32))((z72_u32)movie_rot_header|1u));
+}
+#endif
+
 static z72_u32 movie_rot_prepare(void)
 {
     if (MROT_WORD(MROT_CONTROL_SLOT)!=MROT_CONTROL || MROT_WORD(MROT_TASK_SLOT)!=MROT_TASK_NATIVE ||
@@ -58,7 +65,11 @@ static z72_u32 movie_rot_prepare(void)
     write_call((z72_u32)movie_rot_task+0x22cu,stub+16u,(z72_u32)movie_rot_close|1u);
     stub=movie_rot_relocate(movie_rot_close,MROT_CLOSE_SIZE,movie_rot_close_calls,
                            MROT_COUNT(movie_rot_close_calls));
+#ifdef Z72_MOVIE_SLOW_SHUTTER
+    write_call((z72_u32)movie_rot_close+0x0beu,stub,(z72_u32)movie_rot_finish);
+#else
     write_call((z72_u32)movie_rot_close+0x0beu,stub,(z72_u32)movie_rot_header|1u);
+#endif
     stub=movie_rot_relocate(movie_rot_header,MROT_HEADER_SIZE,movie_rot_header_calls,
                            MROT_COUNT(movie_rot_header_calls));
     write_call((z72_u32)movie_rot_header+0x01cu,stub,(z72_u32)movie_rot_track);

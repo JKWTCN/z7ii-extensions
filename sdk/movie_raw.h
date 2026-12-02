@@ -15,5 +15,6 @@ static inline int z72_raw_config_valid(z72_u32 value)
 
 const unsigned short *z72_raw_menu_label(z72_u32 language,z72_u32 label);
 int z72_raw_save_settings(z72_u32 value);
-void z72_raw_video_install(z72_u32 text_base,z72_u32 settings,void (*movie_ui)(z72_u32));
+int z72_raw_video_enabled(void);
+void z72_raw_video_install(z72_u32 text_base,z72_u32 slow_title,z72_u32 settings,z72_u32 slow_on,void (*movie_ui)(z72_u32));
 #endif
