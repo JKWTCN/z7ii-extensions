@@ -9,7 +9,9 @@
 | FX 4K UHD | 3826 × 2158 | 23.976、25、29.97p |
 | FX 1080p | 2070 × 1166 | 23.976、25、29.97、50、59.94p |
 
-RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，普通视频目标跟随原厂设置。分段默认「不分段」，也可选 4、8、16、32 GiB。超时默认复制上一帧，可切换为黑帧或停止录制。4K 和 1080p 的无损压缩均默认「全部」。选择「关闭」可保存未压缩的打包 RAW12。启用麦克风时，ZRV 可保存 48 kHz 双声道 PCM。CFexpress 的实际持续速度和场景决定实拍帧的比例。
+RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，普通视频目标跟随原厂设置。分段默认「不分段」，也可选 4、8、16、32 GiB。超时默认复制上一帧，可切换为黑帧或停止录制。4K 和 1080p 的无损压缩均默认「全部」。选择「关闭」可保存未压缩的打包 RAW12。CFexpress 的实际持续速度和场景决定实拍帧的比例。
+
+开启麦克风后，单录和双录的 ZRV 都可保存 48 kHz 双声道 PCM，机身的「视频文件类型」可选 MOV 或 MP4。ZRV 含有 PCM 样本时，转换器会在 DNG 序列目录生成同名 WAV。
 
 所有 RAW 菜单选项与其他扩展共用 SD 卡根目录的 `Z72APP.CFG`。已有扩展设置可保留。RAW 设置首次使用时从默认值开始。检测到不支持的录制规格时会在 RAW 目标卡根目录写入 `Z72FPnnn.LOG`。
 
@@ -21,7 +23,9 @@ Open **RAW video recording** below **Video file type** in the video shooting men
 
 FX UHD records 3826 × 2158 RAW12 at 23.976, 25, or 29.97p. FX 1080p records 2070 × 1166 RAW12 at 23.976, 25, 29.97, 50, or 59.94p. Lossless compression defaults to All frames for both UHD and 1080p. Select Off to record uncompressed packed RAW12. RAW is off by default and shares `Z72APP.CFG` with the other extensions. An unsupported recording format is logged as `Z72FPnnn.LOG` in the root of the selected RAW card.
 
-Open the first segment in the [Windows converter](../releases/ZRV-CinemaDNG.exe) to combine all segments. Paired recordings can use the camera's frame map to align CinemaDNG to the MOV. The converter fills the leading gap with black and applies the selected replacement to timed-out RAW frames. ZRV can contain 48 kHz stereo PCM and the starting camera orientation.
+With the microphone enabled, ZRV can record 48 kHz stereo PCM in both recording modes, with the camera's **Movie file type** set to either MOV or MP4. If the ZRV contains PCM samples, the converter saves a matching WAV alongside the DNG sequence.
+
+Open the first segment in the [Windows converter](../releases/ZRV-CinemaDNG.exe) to combine all segments. Paired recordings can use the camera's frame map to align CinemaDNG to the MOV. The converter fills the leading gap with black and applies the selected replacement to timed-out RAW frames. ZRV can store the starting camera orientation.
 
 ## 实拍对比 / Frame comparisons
 
@@ -70,6 +74,11 @@ Each landscape pair uses the same frame number from the MOV-synced CinemaDNG seq
 ![4K 29.97p 双录的同步完成截图，输出与 MOV 同为 2736 帧 / Completed MOV sync with 2,736 frames](images/z7ii-zrv-mov-sync-uhd.png)
 
 ## 版本更新 / Version history
+
+### v0.26.1
+
+- 修复机身「视频文件类型」设为 MP4 时，单录 ZRV 缺少 PCM、转出 CinemaDNG 时不生成 WAV 的问题。
+- Fixed missing PCM in ZRV-only recordings when the camera's Movie file type is set to MP4. CinemaDNG export can now generate the companion WAV.
 
 ### v0.1.0-preview.52
 

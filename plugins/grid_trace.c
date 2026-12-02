@@ -30,6 +30,7 @@ volatile u32 selected_style;
 #ifdef Z72_CUSTOM_DISP
 static u32 disp_grid_last_style=Z72_DISP_GRID_FOLLOW;
 static u32 disp_grid_last_origin,disp_grid_last_size;
+static u32 display_work_pending(void);
 
 static u32 disp_grid_mode(void)
 {
@@ -49,10 +50,13 @@ __attribute__((noinline)) static void disp_grid_update(void)
     u32 visible=!!DISP_CALL(0x10636669u,u32,u32,u32)(1,4);
     if (enabled!=visible || (enabled && (style!=disp_grid_last_style ||
         origin!=disp_grid_last_origin || size!=disp_grid_last_size))) {
+        /* Registration can wait for the renderer. Give the display switch
+         * priority from the eye-sensor decision through its completion callback. */
+        if (DISP_CALL(0x10631947u,u32,void)()!=1 || DISP_CALL(0x106316d5u,u32,void)()!=1 ||
+            DISP_WORD(0xb1d17df0u) || display_work_pending()) return;
         /* Respect the stock grid's availability gates. Register and toggle
          * type 4 only on LCD; do not write the persistent d12 property. */
-        if (DISP_CALL(0x106355a1u,u32,void)() || !DISP_CALL(0x105afeebu,u32,void)() ||
-            DISP_CALL(0x106200e7u,u32,void)() ||
+        if (!DISP_CALL(0x105afeebu,u32,void)() || DISP_CALL(0x106200e7u,u32,void)() ||
             DISP_CALL(0x1061dd6du,u32,u32)(0x2b) ||
             DISP_CALL(0x1061dd6du,u32,u32)(0x89)) return;
         if (enabled && !DISP_CALL(0x105afe6du,u32,u32)(0)) return;

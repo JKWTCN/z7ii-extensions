@@ -9,7 +9,7 @@ enum {
     PIXEL_CAL_FRAMES=PIXEL_MAX_SHOTS+1, PIXEL_CAL_ROUNDS=4,
     PIXEL_CAL_SHIFT_ONE=64, PIXEL_CAL_TOLERANCE=PIXEL_CAL_SHIFT_ONE/8,
     PIXEL_CAL_FIT_WINDOW=3*PIXEL_CAL_SHIFT_ONE/8, PIXEL_CAL_DRIFT_LIMIT=3*PIXEL_CAL_SHIFT_ONE/16,
-    PIXEL_CAL_STEP_MAX=4,
+    PIXEL_CAL_STEP_MAX=4, PIXEL_CAL_D7_X_PER_PIXEL=21,
     PIXEL_CAL_D7_MIN=-8, PIXEL_CAL_D7_X_MAX=40, PIXEL_CAL_D7_Y_MAX=36,
     PIXEL_CAL_MAGIC=0x314c4350u
 };
@@ -33,10 +33,11 @@ struct pixel_cal_round {
     z72_u32 ids[PIXEL_CAL_FRAMES],times[PIXEL_CAL_FRAMES];
     struct pixel_cal_target targets[PIXEL_MAX_SHOTS],adjustments[PIXEL_MAX_SHOTS];
     struct merge_offset raw[PIXEL_CAL_FRAMES],positions[PIXEL_MAX_SHOTS];
+    struct merge_offset fallback_end;
     struct pixel_cal_fit_counts counts[PIXEL_CAL_FRAMES];
     unsigned probe_status[PIXEL_CAL_FRAMES],prepare_status,restore_pending;
     unsigned long long commanded,probed,raw_valid;
-    unsigned shots,drift_valid,measurement_started,adjustment_valid;
+    unsigned shots,drift_valid,measurement_started,adjustment_valid,strong_fallback;
     unsigned failed_shot,capture_stage,capture_status,vr_restore,light_filter;
 };
 struct pixel_cal_profile {
@@ -169,8 +170,9 @@ static int pixel_cal_mean(int sum,unsigned count)
     return sum<0 ? -mean : mean;
 }
 
-static int pixel_cal_select_regions(const struct merge_probe_fit *fit,unsigned rows,struct merge_offset nominal,
-                                    struct merge_offset *result,struct pixel_cal_fit_counts *counts)
+static int pixel_cal_select_regions(const struct merge_probe_fit *fit,unsigned rows,int dense,
+                                    struct merge_offset nominal,struct merge_offset *result,
+                                    struct pixel_cal_fit_counts *counts)
 {
     struct merge_offset offsets[PIXEL_CAL_REGIONS];
     unsigned regions=rows*MERGE_PROBE_TILES;
@@ -178,11 +180,12 @@ static int pixel_cal_select_regions(const struct merge_probe_fit *fit,unsigned r
     unsigned count=0;
     for (unsigned i=0;i<regions;++i) {
         const struct merge_probe_fit *f=&fit[i];
-        /* A region has 1/rows as many samples as a column. Normalize its
-         * moments for the existing solver's sample count and texture floor. */
+        /* Normalize the region size and sampling density to the solver's
+         * sample count and texture floor. */
         struct merge_probe_fit normalized={
-            f->xx*rows,f->xy*rows,f->yy*rows,f->xd*rows,f->yd*rows,
-            f->x*(int)rows,f->y*(int)rows,f->d*(int)rows
+            (f->xx*rows)>>dense,(f->xy*rows)>>dense,(f->yy*rows)>>dense,
+            (f->xd*rows)>>dense,(f->yd*rows)>>dense,
+            (f->x*(int)rows)>>dense,(f->y*(int)rows)>>dense,(f->d*(int)rows)>>dense
         };
         struct merge_offset offset;
         if (!merge_fit_tile_scaled(&normalized,&offset,PIXEL_CAL_SHIFT_ONE)) continue;
@@ -230,9 +233,13 @@ static int pixel_cal_select_regions(const struct merge_probe_fit *fit,unsigned r
     return 1;
 }
 
-static int pixel_cal_select_fit(const struct merge_probe_fit *fit,unsigned rows,struct merge_offset nominal,
-                                struct merge_offset *result,struct pixel_cal_fit_counts *counts)
+static int pixel_cal_select_fit(const struct merge_probe_fit *fit,unsigned rows,int dense,
+                                struct merge_offset nominal,struct merge_offset *result,
+                                struct pixel_cal_fit_counts *counts)
 {
+    /* In 32-shot light fitting, use the denser local measurements directly.
+     * Full-height columns can pick up different motion from textured areas. */
+    if (dense) return pixel_cal_select_regions(fit,rows,dense,nominal,result,counts);
     struct merge_probe_fit columns[MERGE_PROBE_TILES];
     for (unsigned x=0;x<MERGE_PROBE_TILES;++x) {
         struct merge_probe_fit *column=&columns[x];
@@ -249,8 +256,8 @@ static int pixel_cal_select_fit(const struct merge_probe_fit *fit,unsigned rows,
             column->d+=f->d;
         }
     }
-    return pixel_cal_select_regions(columns,1,nominal,result,counts) ||
-        pixel_cal_select_regions(fit,rows,nominal,result,counts);
+    return pixel_cal_select_regions(columns,1,0,nominal,result,counts) ||
+        pixel_cal_select_regions(fit,rows,0,nominal,result,counts);
 }
 
 static z72_u32 pixel_cal_refreshed;
@@ -288,7 +295,7 @@ static void pixel_cal_read_progress(unsigned percent)
 static int pixel_cal_drift(int end,z72_u32 elapsed,z72_u32 duration)
 {
     /* The validated end shift bounds the quotient even for long exposures. */
-    unsigned residual=merge_abs(end)*elapsed+duration/2;
+    unsigned long long residual=(unsigned long long)merge_abs(end)*elapsed+duration/2;
     int value=0;
     while (residual>=duration) {
         residual-=duration;
@@ -297,13 +304,35 @@ static int pixel_cal_drift(int end,z72_u32 elapsed,z72_u32 duration)
     return end<0 ? -value : value;
 }
 
+static int pixel_cal_drift_usable(const struct pixel_cal_round *round)
+{
+    unsigned shots=round->shots;
+    z72_u32 duration=round->times[shots]-round->times[0];
+    if (!(round->raw_valid&(1ull<<shots)) || !duration) return 0;
+    struct merge_offset end=round->raw[shots],zero={0,0};
+    if (merge_near(end,zero,PIXEL_CAL_DRIFT_LIMIT)) return 1;
+
+    /* A 32-shot round spans two grids. Use the second origin to corroborate
+     * larger linear drift only when it used the same D7 target as the first. */
+    unsigned middle=shots/2;
+    if (shots!=32 || !merge_near(end,zero,PIXEL_CAL_FIT_WINDOW) ||
+        !(round->raw_valid&(1u<<middle)) ||
+        round->targets[middle].x!=round->targets[0].x || round->targets[middle].y!=round->targets[0].y) return 0;
+    z72_u32 elapsed=round->times[middle]-round->times[0];
+    if (!elapsed || elapsed>=duration) return 0;
+    struct merge_offset expected={pixel_cal_drift(end.x,elapsed,duration),
+                                  pixel_cal_drift(end.y,elapsed,duration)};
+    return merge_near(round->raw[middle],expected,PIXEL_CAL_TOLERANCE/2);
+}
+
 static int pixel_cal_read_fits(struct pixel_cal_round *round,unsigned char *input,unsigned short *raw,
                               struct pixel_cal_probe *reference,struct merge_probe_fit *fit,unsigned rows)
 {
     round->probed=1;
     round->light_filter=rows==PIXEL_CAL_FINE_ROWS;
+    int dense=round->shots==32 && round->light_filter;
     round->probe_status[0]=pixel_cal_probe_source(&merge_sources[0],input,raw,reference,0,
-                                                 (struct merge_offset){0,0},rows);
+                                                 (struct merge_offset){0,0},rows,dense);
     if (round->probe_status[0]) return -1;
     round->raw_valid=1;
     int usable=0;
@@ -313,16 +342,53 @@ static int pixel_cal_read_fits(struct pixel_cal_round *round,unsigned char *inpu
         struct merge_offset seed=pixel_cal_nominal(grid,shots);
         CALL(0x10361035u,void,void *,z72_u32)(fit,rows*MERGE_PROBE_TILES*sizeof(*fit));
         round->probed|=1ull<<slot;
-        round->probe_status[slot]=pixel_cal_probe_source(&merge_sources[i],input,raw,reference,fit,seed,rows);
-        if (!round->probe_status[slot] && pixel_cal_select_fit(fit,rows,seed,&round->raw[slot],&round->counts[slot])) {
+        round->probe_status[slot]=pixel_cal_probe_source(&merge_sources[i],input,raw,reference,fit,seed,rows,dense);
+        if (!round->probe_status[slot] &&
+            pixel_cal_select_fit(fit,rows,dense,seed,&round->raw[slot],&round->counts[slot])) {
             round->raw_valid|=1ull<<slot;
             if (i<shots) ++usable;
         }
     }
+    return pixel_cal_drift_usable(round) ? usable : -1;
+}
+
+static void pixel_cal_apply_drift(struct pixel_cal_round *round)
+{
+    unsigned shots=round->shots;
     struct merge_offset end=round->raw[shots];
-    if (!(round->raw_valid&(1ull<<shots)) ||
-        !merge_near(end,(struct merge_offset){0,0},PIXEL_CAL_DRIFT_LIMIT)) return -1;
-    return usable;
+    z72_u32 duration=round->times[shots]-round->times[0];
+    round->drift_valid=1;
+    for (unsigned i=1;i<shots;++i) {
+        unsigned grid=pixel_cal_grid(i,shots);
+        if (!(round->raw_valid&(1u<<grid))) continue;
+        z72_u32 elapsed=round->times[i]-round->times[0];
+        round->positions[grid]=(struct merge_offset){
+            round->raw[grid].x-pixel_cal_drift(end.x,elapsed,duration),
+            round->raw[grid].y-pixel_cal_drift(end.y,elapsed,duration)
+        };
+    }
+}
+
+static void pixel_cal_fill_missing(struct pixel_cal_round *round,const struct pixel_cal_round *strong)
+{
+    /* Each replacement position has already been corrected with its own end anchor. */
+    for (unsigned grid=1;grid<round->shots;++grid) {
+        unsigned bit=1u<<grid;
+        if ((round->raw_valid&bit) || !(strong->raw_valid&bit)) continue;
+        round->raw[grid]=strong->raw[grid];
+        round->positions[grid]=strong->positions[grid];
+        round->counts[grid]=strong->counts[grid];
+        round->probe_status[grid]=strong->probe_status[grid];
+        round->probed|=bit;
+        round->raw_valid|=bit;
+        round->strong_fallback|=bit;
+    }
+    round->fallback_end=strong->raw[round->shots];
+}
+
+static int pixel_cal_fit_light(const struct pixel_cal_round *round,unsigned slot)
+{
+    return round->light_filter && !(round->strong_fallback&(1ull<<slot));
 }
 
 static int pixel_cal_measure(struct pixel_cal_round *round)
@@ -348,39 +414,50 @@ static int pixel_cal_measure(struct pixel_cal_round *round)
     };
     _Static_assert(FIT_OFFSET%_Alignof(struct merge_probe_fit)==0,"Calibration fit buffer alignment");
     _Static_assert((FIT_OFFSET+FIT_BYTES)%_Alignof(struct pixel_cal_round)==0,"Calibration round buffer alignment");
+    unsigned ref_bytes=REF_BYTES<<(shots==32);
     void *owner;
-    struct pixel_cal_probe *reference=nx_alloc(FIT_OFFSET+FIT_BYTES+sizeof(*round),&owner);
+    struct pixel_cal_probe *reference=nx_alloc(FIT_OFFSET-REF_BYTES+ref_bytes+FIT_BYTES+sizeof(*round),&owner);
     if (!reference) {
         round->prepare_status=MERGE_MEMORY_ERROR;
         return 0;
     }
-    unsigned short *raw=(unsigned short *)((unsigned char *)reference+REF_BYTES);
+    unsigned short *raw=(unsigned short *)((unsigned char *)reference+ref_bytes);
     unsigned char *input=(unsigned char *)raw+RAW_BYTES;
     struct merge_probe_fit *fit=(struct merge_probe_fit *)(input+PIXEL_CAL_INPUT_BYTES);
     struct pixel_cal_round *alternative=(struct pixel_cal_round *)((unsigned char *)fit+FIT_BYTES);
     *alternative=*round;
-    int usable=pixel_cal_read_fits(round,input,raw,reference,fit,PIXEL_CAL_REGION_ROWS);
+    unsigned rows=shots==32 ? PIXEL_CAL_FINE_ROWS : PIXEL_CAL_REGION_ROWS;
+    int usable=pixel_cal_read_fits(round,input,raw,reference,fit,rows);
+    if (usable>=0) pixel_cal_apply_drift(round);
     if (usable<(int)shots-1 && round->raw_valid && !pixel_cal_stop_requested()) {
-        int fine=pixel_cal_read_fits(alternative,input,raw,reference,fit,PIXEL_CAL_FINE_ROWS);
-        /* Keep both drift anchors and every position on the same filter. */
-        if (fine>usable && !pixel_cal_stop_requested()) *round=*alternative;
+        unsigned other_rows=shots==32 ? PIXEL_CAL_REGION_ROWS : PIXEL_CAL_FINE_ROWS;
+        int other=pixel_cal_read_fits(alternative,input,raw,reference,fit,other_rows);
+        if (other>=0 && !pixel_cal_stop_requested()) {
+            pixel_cal_apply_drift(alternative);
+            if (shots==32 && usable>=0) pixel_cal_fill_missing(round,alternative);
+            else if (other>usable) *round=*alternative;
+        }
     }
     CALL(0x1034fe7fu,void,void *)(owner);
-    struct merge_offset end=round->raw[shots];
-    z72_u32 duration=round->times[shots]-round->times[0];
-    if (!(round->raw_valid&(1ull<<shots)) || !duration ||
-        !merge_near(end,(struct merge_offset){0,0},PIXEL_CAL_DRIFT_LIMIT)) return 0;
-    round->drift_valid=1;
-    for (unsigned i=1;i<shots;++i) {
-        unsigned grid=pixel_cal_grid(i,shots);
-        if (!(round->raw_valid&(1u<<grid))) continue;
-        z72_u32 elapsed=round->times[i]-round->times[0];
-        round->positions[grid]=(struct merge_offset){
-            round->raw[grid].x-pixel_cal_drift(end.x,elapsed,duration),
-            round->raw[grid].y-pixel_cal_drift(end.y,elapsed,duration)
-        };
-    }
-    return round->raw_valid==(1ull<<(shots+1))-1u;
+    return round->drift_valid && round->raw_valid==(1ull<<(shots+1))-1u;
+}
+
+static int pixel_cal_trim_x(const struct pixel_cal_round *round,unsigned grid,int nominal,int error)
+{
+    enum { X_STEP=(PIXEL_CAL_SHIFT_ONE+PIXEL_CAL_D7_X_PER_PIXEL/2)/PIXEL_CAL_D7_X_PER_PIXEL };
+    if (round->shots!=32 || !pixel_cal_fit_light(round,grid) || round==pixel_cal_rounds ||
+        merge_abs(error)<PIXEL_CAL_TOLERANCE-X_STEP) return 0;
+
+    const struct pixel_cal_round *prior=round-1;
+    struct pixel_cal_target target=round->targets[grid];
+    if (!prior->drift_valid || !pixel_cal_fit_light(prior,grid) || !(prior->raw_valid&(1u<<grid)) ||
+        prior->targets[grid].x!=target.x || prior->targets[grid].y!=target.y) return 0;
+    int earlier=prior->positions[grid].x-nominal;
+    if (merge_abs(earlier)<(X_STEP+1)/2 || (earlier<0)!=(error<0)) return 0;
+
+    /* Keep one D7 step of margin when two comparable rounds agree on direction. */
+    if (error<0) return target.x>PIXEL_CAL_D7_MIN ? -1 : 0;
+    return target.x<PIXEL_CAL_D7_X_MAX ? 1 : 0;
 }
 
 static int pixel_cal_axis_adjust(const struct pixel_cal_round *round,unsigned grid,
@@ -389,14 +466,16 @@ static int pixel_cal_axis_adjust(const struct pixel_cal_round *round,unsigned gr
     struct pixel_cal_target target=round->targets[grid];
     int command=vertical ? target.y : target.x;
     int error=vertical ? nominal.y-round->positions[grid].y : round->positions[grid].x-nominal.x;
-    if (merge_abs(error)<=PIXEL_CAL_TOLERANCE) return 0;
+    if (merge_abs(error)<=PIXEL_CAL_TOLERANCE)
+        return vertical ? 0 : pixel_cal_trim_x(round,grid,nominal.x,error);
     /* Look for the nearest verified crossing even if the last round reused this command. */
     int bracket=0;
     int repeated[2];
     unsigned repeats=0;
+    int light=pixel_cal_fit_light(round,grid);
     for (const struct pixel_cal_round *prior=round;prior!=pixel_cal_rounds;) {
         --prior;
-        if (!prior->drift_valid || !(prior->raw_valid&(1u<<grid)) || prior->light_filter!=round->light_filter) continue;
+        if (!prior->drift_valid || !(prior->raw_valid&(1u<<grid)) || pixel_cal_fit_light(prior,grid)!=light) continue;
         struct pixel_cal_target candidate=prior->targets[grid];
         if (vertical ? candidate.x!=target.x : candidate.y!=target.y) continue;
         int delta=(vertical ? candidate.y : candidate.x)-command;
@@ -416,9 +495,12 @@ static int pixel_cal_axis_adjust(const struct pixel_cal_round *round,unsigned gr
         if (merge_abs(median)<=PIXEL_CAL_TOLERANCE || (median<0)!=(error<0)) return 0;
         error=median;
     }
-    unsigned units_per_pixel=vertical ? 18 : 21;
+    unsigned units_per_pixel=vertical ? 18 : PIXEL_CAL_D7_X_PER_PIXEL;
     int upper=vertical ? PIXEL_CAL_D7_Y_MAX : PIXEL_CAL_D7_X_MAX;
     int units=(int)((merge_abs(error)*units_per_pixel+PIXEL_CAL_SHIFT_ONE/2)/PIXEL_CAL_SHIFT_ONE);
+    /* A full correction just outside tolerance can overshoot the opposite
+     * edge in a 32-shot round. Leave margin without changing verification. */
+    if (round->shots==32 && merge_abs(error)<=PIXEL_CAL_TOLERANCE*3/2) units=(units+1)/2;
     int step=error<0 ? -units : units;
     if (bracket) step=bracket/2;
     if (step>PIXEL_CAL_STEP_MAX) step=PIXEL_CAL_STEP_MAX;
@@ -518,7 +600,8 @@ static int pixel_cal_export(unsigned result,unsigned delay,unsigned restore_pend
         "raw_x_px,raw_y_px,measured_x_px,measured_y_px,error_x_px,error_y_px,"
         "sample_result,run_result,start_delay_s,fit_tiles,window_tiles,agree_tiles,"
         "probe_status,prepare_status,stop_reason,round_restore_mask,final_restore_mask,fit_regions,"
-        "adjust_d7_x,adjust_d7_y,spread_x_px,spread_y_px,capture_stage,capture_status,vr_restore,fit_filter,mode_shots\r\n");
+        "adjust_d7_x,adjust_d7_y,spread_x_px,spread_y_px,capture_stage,capture_status,vr_restore,fit_filter,mode_shots,"
+        "fallback_drift_x_px,fallback_drift_y_px\r\n");
     for (unsigned r=0;r<PIXEL_CAL_ROUNDS && pixel_cal_rounds[r].shots && !csv.failed;++r) {
         const struct pixel_cal_round *round=&pixel_cal_rounds[r];
         unsigned shots=round->shots;
@@ -598,9 +681,11 @@ static int pixel_cal_export(unsigned result,unsigned delay,unsigned restore_pend
             trace_csv_char(&csv,',');
             trace_csv_text(&csv,vr_restore[round->vr_restore]);
             trace_csv_char(&csv,',');
-            if (probed) trace_csv_text(&csv,round->light_filter ? "light" : "strong");
+            if (probed) trace_csv_text(&csv,pixel_cal_fit_light(round,slot) ? "light" : "strong");
             trace_csv_char(&csv,',');
             trace_csv_uint(&csv,shots);
+            if (round->strong_fallback&(1ull<<slot)) pixel_cal_csv_offset(&csv,round->fallback_end);
+            else trace_csv_text(&csv,",,");
             trace_csv_text(&csv,"\r\n");
         }
     }

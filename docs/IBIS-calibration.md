@@ -25,6 +25,22 @@
 
 如需比较标定前后，可在尚无启用标定表的 16 或 32 张档先拍一组作为基线，再做自动标定，然后用相同构图和曝光复拍。手动半格 X/Y 参数仍可在 **位移标定** 中调整。
 
+#### 32 张实机复测
+
+在 32 张档，模块优先用较密的轻滤波配准。个别帧缺少可信测量时，可用强滤波补齐，该帧的漂移由同一滤波下的中心帧校正。首尾中心漂移超出常规范围时，只有第 17 张使用同一中心指令且实测位移支持首尾插值，才继续校正。
+
+**失败案例（不推荐）**
+
+这次 32 张标定拍完四轮，最后一轮仍有 3 张无法确定唯一的配准结果，标定表未保存。大面积平滑反光面和单向木纹缺少均匀分布的横竖细节，标定时应避开这样的构图。
+
+![32 张标定失败案例，画面以反光面和纵向木纹为主](images/ibis-calibration/32-shot-low-texture.jpg)
+
+**成功案例（推荐）**
+
+使用下图的印刷品复测，三轮共拍 99 张。第 3 轮全部 31 个位移点达标，X、Y 最大绝对误差均为 0.0625 RAW 像素，标定表成功保存。推荐用这样带多种字号和横竖边框的印刷品，让清晰的双向细节覆盖画面大部分区域。
+
+![32 张标定成功案例，印刷品上有多种字号和横竖边框](images/ibis-calibration/32-shot-printed-target.jpg)
+
 #### 用 AI 核对结果
 
 把这次标定在卡上的完整 `PC000001/TRACE.CSV`（编号随次数变化）交给能读取文件并执行计算的 AI，可复制下面这段。
@@ -65,6 +81,22 @@ Use SD module `v0.1.0-preview.53` or later to calibrate each shot count you use.
 Each round adds a closing center frame to estimate drift. The camera runs up to four rounds and can save from round two onward. Saving requires reliable measurements from every displacement frame in a single round, with an absolute error of **0.125 RAW pixels or less on each axis**. If the log shows `no_fit`, check focus, lighting, and texture. If the center frame shows `drift_unusable`, check for movement of the camera, tripod, or target.
 
 For a before-and-after comparison, capture a baseline series in 16- or 32-shot mode while the count has no active profile. Calibrate the same count, then repeat the series with the same composition and exposure. The manual X and Y half-step settings are available under **Shift calibration**.
+
+#### 32-shot camera retest
+
+The 32-shot mode starts with denser, lightly filtered alignment. It can fill an individual missing measurement with the stronger filter, using center-frame drift measured with that same filter. The midpoint frame may corroborate larger drift when it uses the same center command and its measured position agrees with the interpolation between the first and last frames.
+
+**Failed calibration (avoid this setup)**
+
+This 32-shot calibration ran for four rounds. In the final round, three frames still had equally supported alignment results, so the camera did not save a profile. Avoid compositions dominated by smooth reflections and wood grain running in one direction. The camera needs horizontal and vertical detail distributed across the frame.
+
+![Failed 32-shot calibration with a reflective surface and mostly vertical wood grain](images/ibis-calibration/32-shot-low-texture.jpg)
+
+**Successful calibration (recommended target)**
+
+The retest with the printed target below captured 99 frames in three rounds. All 31 displacement frames in the third round passed with a maximum absolute error of 0.0625 RAW pixels on each axis, and the camera saved the profile. A target like this has text at several sizes and horizontal and vertical borders, providing sharp detail in both directions across most of the frame.
+
+![Successful 32-shot calibration using printed text and borders as the target](images/ibis-calibration/32-shot-printed-target.jpg)
 
 #### Check the result with AI
 

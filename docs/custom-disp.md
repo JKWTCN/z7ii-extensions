@@ -73,6 +73,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 
 ## 版本更新 / Version history
 
+### v0.26.1
+
+- 眼感切换期间暂缓自定义网格刷新，回到后屏且渲染器空闲后应用当前预设。实机对比反馈取景及眼感切换略快。
+- Custom grid refresh waits until the rear LCD is active and the renderer is idle. The on-camera comparison reported a modest improvement in live view and eye-sensor switching.
+
 ### v0.26.0
 
 - 照片后屏的各套自定义 DISP 预设可独立选择网格样式，右栏显示当前选择。

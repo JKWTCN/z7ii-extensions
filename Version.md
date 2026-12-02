@@ -2,6 +2,15 @@
 
 <!-- 将新版本放在顶部，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.26.1
+
+- 照片后屏的自定义 DISP 网格在眼感切换完成、渲染器空闲后刷新，减少网格更新对取景和后屏／取景器切换的影响。
+- 修复像素变化拍摄的负数位移指令编码，改善 32 张自动标定的 RAW 配准和逐帧补测。
+- 修复机身「视频文件类型」设为 MP4 时，单录 RAW 视频未保存音频、导出 CinemaDNG 时缺少 WAV 的问题。
+- Custom DISP refreshes the photo rear-LCD grid once the eye-sensor display switch is complete and the renderer is idle, reducing interference with live view and LCD/EVF switching.
+- Corrected signed pixel-shift commands and improved RAW registration and per-frame fallback for 32-shot calibration.
+- Fixed missing WAV exports from ZRV-only recordings when the camera's Movie file type is set to MP4.
+
 ## v0.26.0
 
 - 新增陷阱对焦，使用原厂合焦结果自动释放快门。支持半按快门、AF-ON、任一按钮或持续检测，以及每次拍摄 1／2／3／4／5／10／20 张。

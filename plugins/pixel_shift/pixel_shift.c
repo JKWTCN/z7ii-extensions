@@ -370,11 +370,11 @@ static int pixel_capture_grid(struct d2_settings *saved,unsigned count,z72_u32 *
             x=points[grid].x;
             y=points[grid].y;
         } else pixel_target(grid,steps,&x,&y);
-        /* The controller reads signed big-endian 16-bit D7 targets. */
-        payload[0]=(unsigned short)x>>8;
+        /* The flags byte precedes signed little-endian X and Y. */
         payload[1]=(unsigned char)x;
-        payload[2]=(unsigned short)y>>8;
+        payload[2]=(unsigned short)x>>8;
         payload[3]=(unsigned char)y;
+        payload[4]=(unsigned short)y>>8;
         stage=PIXEL_CAL_SEND_D7;
         result=send_position(&command,saved);
         /* Both guards fail before the command reaches the dispatcher. */

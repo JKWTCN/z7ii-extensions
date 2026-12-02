@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* C 1.70: 1038E8B6 publishes four timestamped descriptors under this mutex.
  * 1038DBE0 hands completed buffers to 10484C3A, trimming 192 bytes per ms. */
-enum { PCM_RING=0xb21e26f0u, PCM_MUTEX=0xb1864708u,
+enum { PCM_RING=0xb21e26f0u, PCM_MUTEX=0xb1864708u, MOVIE_AUDIO_FORMAT=0xb1f59931u,
 #ifdef Z72_RAW_SIZE_SPLIT
        PCM_LIMIT=1920u*75u };
 #else
@@ -42,8 +42,10 @@ static void pcm_poll_blocks(u32 limit,int include_head)
 static void pcm_poll(u32 limit)
 #endif
 {
-    if (!pcm_clip.active || pcm_clip.error || pcm_clip.lead+pcm_clip.frames>=limit ||
-        BYTE(0xb1f59931u)!=1u || (int)WORD(PCM_MUTEX)<=0 ||
+    if (!pcm_clip.active || pcm_clip.error || pcm_clip.lead+pcm_clip.frames>=limit) return;
+    /* The native audio task fills this ring before the MOV PCM or MP4 AAC path. */
+    const u32 format=BYTE(MOVIE_AUDIO_FORMAT);
+    if ((format!=1u && format!=2u) || (int)WORD(PCM_MUTEX)<=0 ||
         !CALL(0x10360f2fu,int,u32,u32)(PCM_MUTEX,0u)) return;
 
     const u32 head=WORD(PCM_RING+0x60),valid=WORD(PCM_RING+0x64);

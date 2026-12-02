@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 enum {
     PIXEL_CAL_KERNEL_ONE=4096, PIXEL_CAL_NEIGHBORHOOD=5,
-    PIXEL_CAL_RAW_ROWS=18, PIXEL_CAL_ROW_SPACING=MERGE_HEIGHT/MERGE_PROBE_BANDS&~1u,
+    PIXEL_CAL_RAW_ROWS=18,
+    PIXEL_CAL_ROW_SPACING=MERGE_HEIGHT/MERGE_PROBE_BANDS&~1u,
+    PIXEL_CAL_DENSE_SPACING=MERGE_HEIGHT/(2*MERGE_PROBE_BANDS)&~1u,
     PIXEL_CAL_INPUT_BYTES=(PIXEL_CAL_RAW_ROWS*MERGE_ROW_BYTES+63u)&~63u
 };
 struct pixel_cal_probe { unsigned short values[PIXEL_CAL_NEIGHBORHOOD*PIXEL_CAL_NEIGHBORHOOD]; };
@@ -120,10 +122,11 @@ static void pixel_cal_probe_band(const unsigned short *raw,struct pixel_cal_prob
 
 static unsigned pixel_cal_probe_source(struct merge_source *source,unsigned char *input,unsigned short *raw,
                                        struct pixel_cal_probe *reference,struct merge_probe_fit *fit,
-                                       struct merge_offset seed,unsigned rows)
+                                       struct merge_offset seed,unsigned rows,int dense)
 {
     if (pixel_cal_stop_requested()) return MERGE_CANCELLED;
-    _Static_assert(PIXEL_CAL_ROW_SPACING*(MERGE_PROBE_BANDS-1)+PIXEL_CAL_RAW_ROWS<=MERGE_HEIGHT,
+    _Static_assert(PIXEL_CAL_ROW_SPACING*(MERGE_PROBE_BANDS-1)+PIXEL_CAL_RAW_ROWS<=MERGE_HEIGHT &&
+                   PIXEL_CAL_DENSE_SPACING*(2*MERGE_PROBE_BANDS-1)+PIXEL_CAL_RAW_ROWS<=MERGE_HEIGHT,
                    "Calibration rows fit in the active RAW area");
     _Static_assert(MERGE_PROBE_BANDS%PIXEL_CAL_FINE_ROWS==0 && PIXEL_CAL_FINE_ROWS%PIXEL_CAL_REGION_ROWS==0,
                    "Regions have equal sample counts");
@@ -132,22 +135,25 @@ static unsigned pixel_cal_probe_source(struct merge_source *source,unsigned char
         pixel_cal_kernel(seed.x),pixel_cal_kernel(seed.y)
     };
     int light=rows==PIXEL_CAL_FINE_ROWS;
+    unsigned spacing=dense ? PIXEL_CAL_DENSE_SPACING : PIXEL_CAL_ROW_SPACING;
+    unsigned bands=MERGE_PROBE_BANDS<<dense;
     unsigned status=MERGE_FILE_ERROR;
     if (merge_open_source(source,MERGE_TOP,input)) {
-        for (unsigned band=0;band<MERGE_PROBE_BANDS;++band) {
+        for (unsigned band=0;band<bands;++band) {
             if (pixel_cal_stop_requested()) {
                 status=MERGE_CANCELLED;
                 break;
             }
-            unsigned row=MERGE_TOP+band*PIXEL_CAL_ROW_SPACING;
+            unsigned row=MERGE_TOP+band*spacing;
             if (band && !nx_seek(source->file,source->strip+row*MERGE_ROW_BYTES)) {
                 status=MERGE_FILE_ERROR;
                 break;
             }
             status=merge_read_band(source,input,raw,row,PIXEL_CAL_RAW_ROWS);
             if (status) break;
-            unsigned region_row=light ? band/(MERGE_PROBE_BANDS/PIXEL_CAL_FINE_ROWS) :
-                                        band/(MERGE_PROBE_BANDS/PIXEL_CAL_REGION_ROWS);
+            unsigned base_band=band>>dense;
+            unsigned region_row=light ? base_band/(MERGE_PROBE_BANDS/PIXEL_CAL_FINE_ROWS) :
+                                        base_band/(MERGE_PROBE_BANDS/PIXEL_CAL_REGION_ROWS);
             pixel_cal_probe_band(raw,reference,fit ? fit+region_row*MERGE_PROBE_TILES : 0,kernel,light);
             reference+=2*MERGE_PROBE_TILES*MERGE_PROBE_POINTS;
             if ((band&7u)==7) pixel_sleep(1);
