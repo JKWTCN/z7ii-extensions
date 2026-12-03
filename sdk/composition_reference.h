@@ -108,7 +108,7 @@ static void composition_input(u32 packet,u32 photo_context)
     u32 offset=af_shortcut_held_offsets[button-1],mask=af_shortcut_masks[button-1];
     u32 pressed=WORD(packet+offset+0x0c)&mask;
     if (!pressed && (!(settings&Z72_REFERENCE_HOLD) || (WORD(packet+offset)&mask))) return;
-    if (!pressed || z72_config_current.af_shortcuts[button-1] ||
+    if (!pressed || af_shortcut_target(button-1) ||
         CALL(0x1063c7d5u,u32,u32)(af_shortcut_properties[button-1])) {
         __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
     } else if (settings&Z72_REFERENCE_HOLD) {

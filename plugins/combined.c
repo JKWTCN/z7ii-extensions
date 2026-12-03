@@ -9,6 +9,7 @@
 #define Z72_FIRMWARE_INFO 1
 #define Z72_WIDE_AF 1
 #define Z72_SUBJECT_TRACKING 1
+#define Z72_BIRD_AF 1
 #define Z72_CUSTOM_DISP 1
 #define Z72_FOCAL_LENGTH 1
 #define Z72_BATTERY_PERCENT 1
@@ -101,6 +102,7 @@ z72_u32 z72_main(const struct z72_api *api)
         !movie_limit_ready() || !pre_capture_ready() || !filtered_playback_ready() || !wide_ready())
         return 1;
     if (!settings_card_init()) return 1;
+    bird_settings_load();
     z72_u32 result=portrait_init(api);
     if (result) return result;
     if (rotation_menu.title[0]) filtered_playback_install();

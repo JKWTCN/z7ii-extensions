@@ -147,6 +147,9 @@ enum {
     Z72_TEXT_AF_IMPROVEMENTS,
     Z72_TEXT_AF_REACQUIRE,
 #endif
+#ifdef Z72_BIRD_AF
+    Z72_TEXT_WIDE_BIRD,Z72_TEXT_AUTO_BIRD,Z72_TEXT_BIRD_SUBJECT,
+#endif
 #ifdef Z72_PIXEL_SHIFT
     Z72_TEXT_PIXEL_TITLE,Z72_TEXT_PIXEL_MODE,Z72_TEXT_PIXEL_COUNT,Z72_TEXT_PIXEL_DELAY,Z72_TEXT_PIXEL_GAP,
     Z72_TEXT_PIXEL_REPEAT,Z72_TEXT_PIXEL_ONE,Z72_TEXT_PIXEL_OFF,
@@ -330,6 +333,9 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_SUBJECT_TRACKING
          u"Subject tracking",u"Focus improvements",u"Reacquire after occlusion",
 #endif
+#ifdef Z72_BIRD_AF
+         u"Wide-area AF (birds)",u"Auto-area AF (birds)",u"Birds",
+#endif
 #ifdef Z72_PIXEL_SHIFT
          u"Pixel shift shooting",u"Pixel shift mode",u"Number of shots",u"Start delay",u"Shot interval",
          u"On (continuous)",u"On (single set)",u"Off",u"4 shots",u"8 shots",u"16 shots",u"32 shots",
@@ -364,7 +370,7 @@ static inline int z72_menu_locale_install(void)
          u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",
 #endif
 #ifdef Z72_ISO_DOUBLE_CLICK
-         u"Double-press ISO shortcut",
+         [Z72_TEXT_ISO_DOUBLE_CLICK-Z72_MENU_STOCK_TEXTS]=u"Double-press ISO shortcut",
 #endif
         },
         {u"黄金分割",u"自动旋转信息显示",u"照片拍摄加亮显示",u"加亮阈值",u"显示图案",
@@ -394,6 +400,9 @@ static inline int z72_menu_locale_install(void)
 #endif
 #ifdef Z72_SUBJECT_TRACKING
          u"主体跟踪",u"对焦改进",u"遮挡后找回主体",
+#endif
+#ifdef Z72_BIRD_AF
+         u"宽区域 AF（鸟）",u"自动区域 AF（鸟）",u"鸟类",
 #endif
 #ifdef Z72_PIXEL_SHIFT
          u"像素变化拍摄",u"像素变化拍摄模式",u"拍摄张数",u"开始拍摄延迟",u"拍摄间隔",
@@ -429,7 +438,7 @@ static inline int z72_menu_locale_install(void)
          u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",
 #endif
 #ifdef Z72_ISO_DOUBLE_CLICK
-         u"双击 ISO 快捷切换",
+         [Z72_TEXT_ISO_DOUBLE_CLICK-Z72_MENU_STOCK_TEXTS]=u"双击 ISO 快捷切换",
 #endif
         },
         {u"黃金分割",u"自動旋轉資訊顯示",u"照片拍攝加亮顯示",u"加亮閾值",u"顯示圖案",
@@ -458,6 +467,9 @@ static inline int z72_menu_locale_install(void)
 #endif
 #ifdef Z72_SUBJECT_TRACKING
          u"主體追蹤",u"對焦改進",u"遮擋後找回主體",
+#endif
+#ifdef Z72_BIRD_AF
+         u"寬區域 AF（鳥）",u"自動區域 AF（鳥）",u"鳥類",
 #endif
 #ifdef Z72_PIXEL_SHIFT
          u"像素變化拍攝",u"像素變化拍攝模式",u"拍攝張數",u"開始拍攝延遲",u"拍攝間隔",
@@ -493,7 +505,7 @@ static inline int z72_menu_locale_install(void)
          u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",
 #endif
 #ifdef Z72_ISO_DOUBLE_CLICK
-         u"雙擊 ISO 快捷切換",
+         [Z72_TEXT_ISO_DOUBLE_CLICK-Z72_MENU_STOCK_TEXTS]=u"雙擊 ISO 快捷切換",
 #endif
         }
     };

@@ -1,13 +1,25 @@
 # 版本更新 / Version history
 
-<!-- 将新版本放在顶部，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+<!-- 发布流程会把下方标记之间的宿主固件要求放到每份 Release 说明开头。更新要求时编辑段落正文，保留两条标记。 -->
+
+<!-- release-compatibility:start -->
+## 宿主固件要求 / Host firmware requirements
+
+`v0.28.0` 及之后的模块需要配合 `1.70-r4` 宿主固件使用。如果「设定菜单 → 自定义固件版本」显示其他宿主版本，建议更新至 `1.70-r4`。[快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+
+Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu → Custom firmware version** shows a different host revision, we recommend updating to `1.70-r4`. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+<!-- release-compatibility:end -->
+
+<!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
 ## v0.28.0
 
 - `1.70-r4` 宿主支持从 SD 或 CFexpress Type B 加载模块，双卡均已就绪且有模块时优先 SD。宿主支持最大 4 MiB 模块文件和 12 MiB 镜像与 BSS。
 - `Z72APP.CFG` 和配套文件跟随实际加载模块的卡，继续兼容已有正式配置。「自定义固件版本」显示宿主版本和 `BIN: SD` 或 `BIN: CFB`。加载及设置卡切换已通过实机验证。
+- 照片 AF-C 新增「宽区域 AF（鸟）」和「自动区域 AF（鸟）」，支持取景时显示识别框、AF-ON 对焦及 f2 AF 区域快捷键。自定义宽区域 C1／C2 可选择鸟类识别并独立调整对焦区域大小。鸟类专属设置保存在 `EXTENSIONS/BIRD.CFG`。[鸟类 AF](docs/bird-af.md)
 - Host `1.70-r4` loads modules from SD or CFexpress Type B, with SD taking priority when both cards are ready and have a module. The host supports module files up to 4 MiB and image plus BSS up to 12 MiB.
 - `Z72APP.CFG` and companion files follow the loaded module’s card, using the existing configuration format. **Custom firmware version** shows the host revision and `BIN: SD` or `BIN: CFB`. Module loading and settings card selection passed on-camera testing.
+- Photo AF-C adds **Wide-area AF (birds)** and **Auto-area AF (birds)**, with live-view detection boxes, AF-ON focusing, and f2 AF-area shortcuts. The resizable C1/C2 presets also support bird detection. Bird-specific settings are stored in `EXTENSIONS/BIRD.CFG`. [Bird AF](docs/bird-af.md#english)
 
 ## v0.27.0
 

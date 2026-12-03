@@ -12,10 +12,67 @@ static void wide_af_remember(z72_u32 preset);
 #include "subject_tracking.h"
 #endif
 
+#ifdef Z72_BIRD_AF
+#include "bird_af.h"
+static z72_u32 wide_bird_selection;
+
+static z72_u32 wide_bird_area(z72_u32 selection)
+{
+    return selection==Z72_CFG_BIRD_WIDE ? BIRD_AF_WIDE : BIRD_AF_AUTO;
+}
+
+static z72_u32 wide_bird_available(void)
+{
+    return !WORD(0xb25519b8u) && CALL(0x1063c7d5u,z72_u32,z72_u32)(0x56b)==2;
+}
+
+static z72_u32 wide_bird_stock_subject(z72_u32 subject)
+{
+    return subject==Z72_CFG_BIRD_SUBJECT ? BIRD_AF_NATIVE_SUBJECT : subject;
+}
+
+static z72_u32 wide_bird_backing(z72_u32 selection)
+{
+    z72_u32 area=wide_bird_area(selection);
+    return CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_AREA)==area &&
+        CALL(0x1063c7d5u,z72_u32,z72_u32)(area==BIRD_AF_WIDE ? WIDE_SUBJECT : 0x58b)==BIRD_AF_NATIVE_SUBJECT;
+}
+
+static void wide_bird_leave(void)
+{
+    if (!wide_bird_selection) return;
+    wide_bird_selection=0;
+    bird_af_set_area(0);
+    bird_icons_set(0);
+}
+
+static z72_u32 wide_bird_active(void)
+{
+    if (!wide_bird_selection) return 0;
+    if (!WORD(0xb25519b8u) && !wide_bird_backing(wide_bird_selection)) wide_bird_leave();
+    return wide_bird_available() ? wide_bird_selection : 0;
+}
+
+static void wide_bird_enter(z72_u32 selection)
+{
+    wide_bird_selection=selection;
+    z72_u32 area=wide_bird_area(selection);
+    bird_icons_set(area);
+    bird_af_set_area(area);
+}
+#else
+#define wide_bird_stock_subject(subject) (subject)
+#endif
+
 static z72_u32 wide_af_clear(void)
 {
     __atomic_store_n(&wide_live_size,0,__ATOMIC_RELEASE);
-    if (wide_active_preset) wide_icons_set(0);
+    if (wide_active_preset) {
+#ifdef Z72_BIRD_AF
+        bird_af_set_area(0);
+#endif
+        wide_icons_set(0);
+    }
     if (wide_active_preset || wide_restore_pending) wide_restore_pending=wide_geometry_clear();
     __atomic_store_n(&wide_active_preset,0,__ATOMIC_RELAXED);
     return wide_restore_pending;
@@ -26,7 +83,7 @@ static z72_u32 wide_af_active(void)
     if (!wide_active_preset || wide_selecting) return 0;
     z72_u32 preset=wide_active_preset-1;
     if (WORD(0xb25519b8u) || CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_AREA)!=WIDE_L ||
-        CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_SUBJECT)!=wide_subject[preset])
+        CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_SUBJECT)!=wide_bird_stock_subject(wide_subject[preset]))
         wide_af_clear();
     return wide_active_preset;
 }
@@ -34,17 +91,27 @@ static z72_u32 wide_af_active(void)
 static z72_u32 wide_af_select(z72_u32 preset)
 {
     if (WORD(0xb25519b8u) || (wide_restore_pending && wide_af_clear())) return 1;
+#ifdef Z72_BIRD_AF
+    z72_u32 bird=wide_subject[preset]==Z72_CFG_BIRD_SUBJECT;
+    if (bird && (!wide_bird_available() || !bird_af_prepare())) return 1;
+#endif
     z72_u32 size=wide_size[preset];
     if (wide_geometry_set(size&255u,size>>8)) return 1;
     /* Native property setters can refresh the GUI before both values are set. */
     wide_selecting=1;
+#ifdef Z72_BIRD_AF
+    bird_af_set_area(0);
+#endif
     __atomic_store_n(&wide_active_preset,preset+1,__ATOMIC_RELAXED);
     wide_icons_set(preset+1);
     CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(WIDE_AREA,WIDE_L);
     if (CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_AREA)==WIDE_L) {
-        CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(WIDE_SUBJECT,wide_subject[preset]);
-        if (CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_SUBJECT)==wide_subject[preset]) {
+        CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(WIDE_SUBJECT,wide_bird_stock_subject(wide_subject[preset]));
+        if (CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_SUBJECT)==wide_bird_stock_subject(wide_subject[preset])) {
             __atomic_store_n(&wide_live_size,size,__ATOMIC_RELEASE);
+#ifdef Z72_BIRD_AF
+            if (bird) bird_af_set_area(BIRD_AF_WIDE);
+#endif
             wide_selecting=0;
             return 0;
         }
@@ -57,13 +124,43 @@ static z72_u32 wide_af_select(z72_u32 preset)
 static void wide_af_remember(z72_u32 preset)
 {
     wide_boot_preset=0;
+#ifdef Z72_BIRD_AF
+    if (!bird_settings_select(0)) return;
+#endif
     struct z72_config config=z72_config_current;
     config.wide_af_selected=preset;
     z72_config_save(config);
 }
 
+#ifdef Z72_BIRD_AF
+static z72_u32 wide_bird_choose(z72_u32 selection)
+{
+    if (!wide_bird_available() || !bird_af_prepare() || wide_af_clear()) return 1;
+    wide_bird_leave();
+    tracking_leave();
+    z72_u32 area=wide_bird_area(selection),subject=area==BIRD_AF_WIDE ? WIDE_SUBJECT : 0x58b;
+    CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(WIDE_AREA,area);
+    if (CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_AREA)!=area) return 1;
+    CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(subject,BIRD_AF_NATIVE_SUBJECT);
+    if (!wide_bird_backing(selection) || !bird_settings_select(selection)) return 1;
+    wide_bird_enter(selection);
+    wide_boot_preset=0;
+    return 0;
+}
+
+static z72_u32 wide_bird_label(z72_u32 selection)
+{
+    return selection==Z72_CFG_BIRD_WIDE ? Z72_TEXT_WIDE_BIRD : Z72_TEXT_AUTO_BIRD;
+}
+#endif
+
 static z72_u32 wide_af_choose(z72_u32 selection)
 {
+#ifdef Z72_BIRD_AF
+    if (selection==Z72_CFG_BIRD_WIDE || selection==Z72_CFG_BIRD_AUTO)
+        return wide_bird_choose(selection);
+    if (selection<=TRACK_SELECTION) wide_bird_leave();
+#endif
 #ifdef Z72_SUBJECT_TRACKING
     if (selection==TRACK_SELECTION) {
         if (!wide_size[0] || !tracking_available() || wide_af_clear() || tracking_select_area()) return 1;
@@ -87,6 +184,18 @@ static void wide_af_resume(void)
 {
     if (!wide_boot_preset || WORD(0xb25519b8u) ||
         WORD(0xb202f728u)!=0xb1821b1cu || !CALL(0x1052336bu,z72_u32,void)()) return;
+#ifdef Z72_BIRD_AF
+    if (wide_boot_preset==Z72_CFG_BIRD_WIDE || wide_boot_preset==Z72_CFG_BIRD_AUTO) {
+        if (!wide_bird_available()) return;
+        if (wide_bird_backing(wide_boot_preset)) {
+            if (bird_af_prepare()) wide_bird_enter(wide_boot_preset);
+            wide_boot_preset=0;
+            return;
+        }
+        wide_boot_preset=z72_config_current.wide_af_selected;
+        if (!wide_boot_preset) return;
+    }
+#endif
 #ifdef Z72_SUBJECT_TRACKING
     if (wide_boot_preset==TRACK_SELECTION) {
         if (!tracking_live()) return;
@@ -104,15 +213,22 @@ static void wide_af_resume(void)
     /* The camera has already restored its native AF settings. Bind the
      * custom preset only if they still represent that preset. */
     if (CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_AREA)!=WIDE_L ||
-        CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_SUBJECT)!=wide_subject[preset]) {
+        CALL(0x1063c7d5u,z72_u32,z72_u32)(WIDE_SUBJECT)!=wide_bird_stock_subject(wide_subject[preset])) {
         wide_boot_preset=0;
         return;
     }
     z72_u32 size=wide_size[preset];
+#ifdef Z72_BIRD_AF
+    z72_u32 bird=wide_subject[preset]==Z72_CFG_BIRD_SUBJECT;
+    if (bird && (!wide_bird_available() || !bird_af_prepare())) return;
+#endif
     if (!wide_icons_load() || wide_geometry_set(size&255u,size>>8)) return;
     wide_icons_set(wide_boot_preset);
     __atomic_store_n(&wide_active_preset,wide_boot_preset,__ATOMIC_RELAXED);
     __atomic_store_n(&wide_live_size,size,__ATOMIC_RELEASE);
+#ifdef Z72_BIRD_AF
+    if (bird) bird_af_set_area(BIRD_AF_WIDE);
+#endif
     wide_boot_preset=0;
 }
 
@@ -124,6 +240,9 @@ static void wide_af_prepare_live(void)
 {
     if (wide_restore_pending) wide_af_clear();
     if (wide_boot_preset) wide_af_resume();
+#ifdef Z72_BIRD_AF
+    if (wide_bird_active()) bird_icons_set(wide_bird_area(wide_bird_selection));
+#endif
     if (wide_dial_waiting) wide_dial_install();
     wide_dial_update();
 #ifdef Z72_SUBJECT_TRACKING
@@ -147,9 +266,19 @@ enum { WIDE_ROW_ID=0x2e20, WIDE_ROOT=0, WIDE_PRESET, WIDE_SIZE, WIDE_SUBJECT_VIE
 #ifdef Z72_SUBJECT_TRACKING
        WIDE_AF_IMPROVEMENTS, WIDE_AF_REACQUIRE,
 #endif
-       WIDE_VIEW_COUNT, WIDE_STOCK_EVENTS=ROTATION_EVENTS, WIDE_MAX_ROWS=3, WIDE_FOCUS_ROW_ID=0x2e34,
+       WIDE_VIEW_COUNT, WIDE_STOCK_EVENTS=ROTATION_EVENTS, WIDE_MAX_ROWS=
+#ifdef Z72_BIRD_AF
+       4,
+#else
+       3,
+#endif
+       WIDE_FOCUS_ROW_ID=0x2e34,
        WIDE_PREVIEW_EDGES=4, WIDE_PREVIEW_HINT_ID=0x2e30, WIDE_PREVIEW_WIDGET_ID=0x2e31 };
-static const z72_u32 wide_subject_values[]={1,2,0};
+static const z72_u32 wide_subject_values[]={1,2,0,
+#ifdef Z72_BIRD_AF
+    Z72_CFG_BIRD_SUBJECT,
+#endif
+};
 static struct {
     z72_u32 header[6],title[40],rows[WIDE_MAX_ROWS][7],maps[WIDE_MAX_ROWS];
     z72_u32 events[WIDE_MAX_ROWS][WIDE_STOCK_EVENTS+1][4];
@@ -329,8 +458,20 @@ static z72_u32 wide_pick(z72_u32 row)
         return 1;
     }
     struct z72_config config=z72_config_current;
-    config.wide_af[wide_editing]=wide_size[wide_editing]|(wide_subject[wide_editing]<<16);
-    z72_config_save(config);
+    z72_u32 subject=wide_subject[wide_editing];
+#ifdef Z72_BIRD_AF
+    if (wide_view==WIDE_SUBJECT_VIEW && !bird_settings_set_subject(wide_editing,subject)) {
+        wide_subject[wide_editing]=old_subject;
+        if (active==wide_editing+1) wide_af_select(wide_editing);
+        return 1;
+    }
+    if (subject==Z72_CFG_BIRD_SUBJECT) subject=config.wide_af[wide_editing]>>16;
+#endif
+    z72_u32 value=wide_size[wide_editing]|(subject<<16);
+    if (config.wide_af[wide_editing]!=value) {
+        config.wide_af[wide_editing]=value;
+        z72_config_save(config);
+    }
     return wide_show(WIDE_PRESET);
 }
 
@@ -340,6 +481,9 @@ static z72_u32 wide_pick(z72_u32 row)
 WIDE_PICK(0)
 WIDE_PICK(1)
 WIDE_PICK(2)
+#ifdef Z72_BIRD_AF
+WIDE_PICK(3)
+#endif
 #undef WIDE_PICK
 
 static z72_u32 wide_size_adjust(z72_u32 shift,int direction)
@@ -376,7 +520,7 @@ static void wide_menu_prepare(void)
     const z72_u32 *stock=(const z72_u32 *)0xb18545fcu;
     const z72_u32 *events=(const z72_u32 *)WORD(stock[4]);
 
-    const z72_u32 counts[]={2,2,1,3,
+    const z72_u32 counts[]={2,2,1,WIDE_MAX_ROWS,
 #ifdef Z72_SUBJECT_TRACKING
         1,2,
 #endif
@@ -392,7 +536,11 @@ static void wide_menu_prepare(void)
 #endif
     };
     const z72_u32 preset_labels[]={Z72_TEXT_WIDE_SIZE,Z72_TEXT_WIDE_SUBJECT};
-    const z72_menu_callback picks[]={wide_pick0,wide_pick1,wide_pick2};
+    const z72_menu_callback picks[]={wide_pick0,wide_pick1,wide_pick2,
+#ifdef Z72_BIRD_AF
+        wide_pick3,
+#endif
+    };
     for (z72_u32 i=1;i<4;++i) wide_layout[i]=WORD(setup[1]+4*i);
     wide_layout[0]=2;
     for (z72_u32 view=0;view<WIDE_VIEW_COUNT;++view) {
@@ -407,6 +555,9 @@ static void wide_menu_prepare(void)
         for (z72_u32 i=0;i<6;++i) header[i]=source[i];
         header[1]=choice ? (view==WIDE_SUBJECT_VIEW ? 0x1187c510u : stock[1]) :
             (z72_u32)(view==WIDE_SIZE ? wide_size_layout : wide_layout);
+#ifdef Z72_BIRD_AF
+        if (view==WIDE_SUBJECT_VIEW) header[1]=setup[1];
+#endif
         for (z72_u32 i=0;i<24;++i) wide_views[view].title[i]=WORD(stock[2]+4*i);
         wide_views[view].title[0]=titles[view];
         wide_views[view].title[1]=1;
@@ -428,10 +579,16 @@ static void wide_menu_prepare(void)
         header[3]=(z72_u32)wide_views[view].rows;
         header[4]=(z72_u32)wide_views[view].maps;
         header[5]=(counts[view]<<16)|counts[view];
+#ifdef Z72_BIRD_AF
+        if (view==WIDE_SUBJECT_VIEW) header[5]=(setup[5]&0xffff0000u)|counts[view];
+#endif
         for (z72_u32 row=0;row<counts[view];++row) {
             z72_u32 *item=wide_views[view].rows[row];
             for (z72_u32 i=0;i<7;++i) item[i]=WORD(source[3]+i*4);
             item[0]=view==WIDE_PRESET ? preset_labels[row] : labels[view]+row;
+#ifdef Z72_BIRD_AF
+            if (view==WIDE_SUBJECT_VIEW && row==3) item[0]=Z72_TEXT_BIRD_SUBJECT;
+#endif
             item[1]=item[2]=0xffffu;
             item[3]=0;
             item[4]=choice || view==WIDE_SIZE ? 0x1000u : 0x1001u;
@@ -486,10 +643,17 @@ static z72_u32 wide_ready(void)
 static void wide_install(void)
 {
     wide_boot_preset=z72_config_current.wide_af_selected;
+#ifdef Z72_BIRD_AF
+    z72_u32 bird_mode=bird_settings_mode();
+    if (bird_mode) wide_boot_preset=bird_mode;
+#endif
     for (z72_u32 i=0;i<2;++i) {
         z72_u32 value=z72_config_current.wide_af[i];
         wide_size[i]=value&0xffffu;
         wide_subject[i]=value>>16;
+#ifdef Z72_BIRD_AF
+        wide_subject[i]=bird_settings_subject(i,wide_subject[i]);
+#endif
     }
     wide_photo_menu_install();
     wide_i_install();

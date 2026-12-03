@@ -7,7 +7,10 @@
 enum {
     WIDE_ICON_ATLAS=0xb18107acu, WIDE_ICON_LIMIT=0xb181079cu,
     WIDE_ICON_STOCK_ATLAS=0x110595dcu, WIDE_ICON_STOCK_COUNT=0x15e4,
-#ifdef Z72_SUBJECT_TRACKING
+#ifdef Z72_BIRD_AF
+    WIDE_ICON_COUNT=9, TRACK_ICON=WIDE_ICON_STOCK_COUNT+4,
+    WIDE_BIRD_ICON=WIDE_ICON_STOCK_COUNT+5, AUTO_BIRD_ICON=WIDE_ICON_STOCK_COUNT+7,
+#elif defined(Z72_SUBJECT_TRACKING)
     WIDE_ICON_COUNT=5, TRACK_ICON=WIDE_ICON_STOCK_COUNT+4,
 #else
     WIDE_ICON_COUNT=4,
@@ -63,6 +66,12 @@ static z72_u32 wide_icons_load(void)
 #ifdef Z72_SUBJECT_TRACKING
         {0x100,sizeof(tracking_foreground),{0,0},tracking_foreground},
 #endif
+#ifdef Z72_BIRD_AF
+        {0x100,sizeof(bird_wide_foreground),{0,0},bird_wide_foreground},
+        {0x100,sizeof(bird_wide_outline),{0,0},bird_wide_outline},
+        {0x100,sizeof(bird_auto_foreground),{0,0},bird_auto_foreground},
+        {0x100,sizeof(bird_auto_outline),{0,0},bird_auto_outline},
+#endif
     };
     typedef void (*copy_fn)(void *,const void *,z72_u32);
     copy_fn copy=(copy_fn)0x10360facu;
@@ -78,6 +87,33 @@ static z72_u32 wide_icon_id(z72_u32 preset,z72_u32 outline)
 {
     return WIDE_ICON_STOCK_COUNT+2*(preset-1)+outline;
 }
+
+#ifdef Z72_BIRD_AF
+static z72_u32 bird_icons_loaded(void)
+{
+    return WORD(WIDE_ICON_ATLAS)==(z72_u32)wide_icon_atlas;
+}
+
+static z72_u32 wide_bird_icon(z72_u32 selection)
+{
+    return selection==Z72_CFG_BIRD_WIDE ? WIDE_BIRD_ICON : AUTO_BIRD_ICON;
+}
+
+static z72_u32 wide_bird_i_icon(z72_u32 selection)
+{
+    if (wide_icons_load()) return wide_bird_icon(selection);
+    return selection==Z72_CFG_BIRD_WIDE ? 0x159bu : 0x1553u;
+}
+
+static void bird_icons_set(z72_u32 area)
+{
+    if (area && !wide_icons_load()) return;
+    if (area==4) WORD(WIDE_ICON_I_ROWS+20u)=WIDE_BIRD_ICON;
+    else if (WORD(WIDE_ICON_I_ROWS+20u)==WIDE_BIRD_ICON) WORD(WIDE_ICON_I_ROWS+20u)=wide_icon_stock[1][0];
+    if (area==6) WORD(TRACK_ICON_I_ROWS+20u)=AUTO_BIRD_ICON;
+    else if (WORD(TRACK_ICON_I_ROWS+20u)==AUTO_BIRD_ICON) WORD(TRACK_ICON_I_ROWS+20u)=tracking_stock_icons[1];
+}
+#endif
 
 static void wide_icons_set(z72_u32 preset)
 {

@@ -2,6 +2,12 @@
 #ifndef Z72_AF_SHORTCUT_H
 #define Z72_AF_SHORTCUT_H
 #include "config.h"
+#ifdef Z72_BIRD_AF
+#include "bird_settings.h"
+#define Z72_AF_MENU_TARGETS (Z72_AF_SHORTCUT_NATIVE_TARGETS+Z72_CFG_BIRD_AUTO)
+#else
+#define Z72_AF_MENU_TARGETS Z72_AF_SHORTCUT_TARGETS
+#endif
 #ifdef Z72_ISO_DOUBLE_CLICK
 #include "iso_double_click.h"
 #endif
@@ -27,6 +33,15 @@ static const z72_u32 af_shortcut_masks[Z72_AF_SHORTCUT_BUTTONS]={0x4000,0x4000,0
 static void composition_input(z72_u32 packet,z72_u32 photo_context);
 #endif
 static volatile z72_u32 af_shortcut_pending;
+
+static inline z72_u32 af_shortcut_target(z72_u32 button)
+{
+#ifdef Z72_BIRD_AF
+    z72_u32 bird_target=bird_settings_shortcut(button);
+    if (bird_target) return bird_target;
+#endif
+    return z72_config_current.af_shortcuts[button];
+}
 
 static z72_u32 af_shortcut_context(void)
 {
@@ -57,7 +72,7 @@ static z72_u32 af_shortcut_input(z72_u32 packet,z72_u32 a,z72_u32 b,z72_u32 c)
     else if (packet) {
         z72_u32 pressed=0;
         for (z72_u32 i=0;i<Z72_AF_SHORTCUT_BUTTONS;++i)
-            if (z72_config_current.af_shortcuts[i] &&
+            if (af_shortcut_target(i) &&
                 (Z72_AF_WORD(packet+af_shortcut_held_offsets[i]+0x0c)&af_shortcut_masks[i])) pressed|=1u<<i;
         if (pressed) __atomic_fetch_or(&af_shortcut_pending,pressed,__ATOMIC_RELEASE);
     }
@@ -78,8 +93,8 @@ static void af_shortcut_update(void)
     z72_u32 pending=__atomic_exchange_n(&af_shortcut_pending,0,__ATOMIC_ACQ_REL);
     if (Z72_AF_CALL(0x10580591u,z72_u32,z72_u32,z72_u32)(0x44,0)) return;
     for (z72_u32 i=0;i<Z72_AF_SHORTCUT_BUTTONS;++i) {
-        z72_u32 target=z72_config_current.af_shortcuts[i];
-        if (!(pending&(1u<<i)) || !target || target>Z72_AF_SHORTCUT_TARGETS ||
+        z72_u32 target=af_shortcut_target(i);
+        if (!(pending&(1u<<i)) || !target || target>Z72_AF_MENU_TARGETS ||
             Z72_AF_CALL(0x1063c7d5u,z72_u32,z72_u32)(af_shortcut_properties[i])) continue;
         if ((target==1 && Z72_AF_CALL(0x10580591u,z72_u32,z72_u32,z72_u32)(0x45,0)) ||
             (target==3 && Z72_AF_CALL(0x10580591u,z72_u32,z72_u32,z72_u32)(0x46,0))) continue;

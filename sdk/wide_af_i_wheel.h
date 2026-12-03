@@ -88,6 +88,14 @@ static void wide_i_wheel_open(z72_u32 key)
         wide_i_wheel_titles[wide_i_wheel_count++]=Z72_TEXT_SUBJECT_TRACKING;
     }
 #endif
+#ifdef Z72_BIRD_AF
+    if (wide_bird_available()) {
+        for (z72_u32 selection=Z72_CFG_BIRD_WIDE;selection<=Z72_CFG_BIRD_AUTO;++selection) {
+            wide_i_wheel_icons[wide_i_wheel_count]=(unsigned short)wide_bird_i_icon(selection);
+            wide_i_wheel_titles[wide_i_wheel_count++]=wide_bird_label(selection);
+        }
+    }
+#endif
     z72_u32 preset=wide_i_active_selection();
     wide_i_wheel_index=preset ? count+preset-1 : index;
     WORD(WIDE_I_APP_STATE+0x80)=wide_i_wheel_index;

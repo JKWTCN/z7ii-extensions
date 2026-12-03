@@ -9,7 +9,7 @@
 enum { AF_MENU_BUTTONS=5, AF_MENU_ROWS=47, AF_MENU_EVENTS=16, AF_MENU_NONE_EVENTS=15,
        AF_MENU_TOTAL_ROWS=161, AF_MENU_AF_ROW=1, AF_MENU_REFERENCE_ROW=2,
        AF_MENU_ROW_ID=0x2f10, AF_MENU_REFERENCE_ID=0x2f15,
-       AF_MENU_CHOICE_ID=0x2f20, AF_MENU_REFERENCE_CHOICE_ID=AF_MENU_CHOICE_ID+Z72_AF_SHORTCUT_TARGETS };
+       AF_MENU_CHOICE_ID=0x2f20, AF_MENU_REFERENCE_CHOICE_ID=AF_MENU_CHOICE_ID+Z72_AF_MENU_TARGETS };
 static const u32 af_menu_pages[]={0xb2bbb800,0xb2bbb8b0,0xb2bbb960,0xb2bbba10,0xb2bbba68};
 static const u32 af_menu_headers[]={0xb1850b64,0xb1850bc4,0xb1850c24,0xb1850c84,0xb1850cb4};
 static const u32 af_menu_callback_tables[]={0x10968e54,0x10968ea4,0x10968ef4,0x10968f44,0x10968f6c};
@@ -23,8 +23,8 @@ static struct {
 } af_menus[AF_MENU_BUTTONS];
 static u32 af_menu_events[AF_MENU_TOTAL_ROWS][AF_MENU_EVENTS+1][4];
 static struct {
-    u32 header[6],title[24],rows[Z72_AF_SHORTCUT_TARGETS][7],maps[Z72_AF_SHORTCUT_TARGETS];
-    u32 events[Z72_AF_SHORTCUT_TARGETS][ROTATION_EVENTS+1][4],callbacks[5];
+    u32 header[6],title[24],rows[Z72_AF_MENU_TARGETS][7],maps[Z72_AF_MENU_TARGETS];
+    u32 events[Z72_AF_MENU_TARGETS][ROTATION_EVENTS+1][4],callbacks[5];
 } af_choice;
 static u32 af_reference_header[6],af_reference_title[24],af_reference_rows[2][7];
 static u32 af_choice_button,af_root_callbacks[5];
@@ -52,11 +52,14 @@ static void af_menu_reconcile(void)
     u32 changed=0;
     for (u32 i=0;i<AF_MENU_BUTTONS;++i) {
         u32 reference=(config.reference&Z72_REFERENCE_BUTTON_MASK)==i+1;
-        if ((config.af_shortcuts[i] || reference) &&
+        if ((af_shortcut_target(i) || reference) &&
             CALL(0x1063c7d5u,u32,u32)(af_shortcut_properties[i])) {
+#ifdef Z72_BIRD_AF
+            if (!bird_settings_set_shortcut(i,0)) continue;
+#endif
+            changed|=config.af_shortcuts[i]!=0 || reference;
             config.af_shortcuts[i]=0;
             if (reference) config.reference&=~Z72_REFERENCE_BUTTON_MASK;
-            changed=1;
         } else if (reference && config.af_shortcuts[i]) {
             config.reference&=~Z72_REFERENCE_BUTTON_MASK;
             changed=1;
@@ -68,7 +71,7 @@ static void af_menu_reconcile(void)
 static u32 af_menu_target_count(void)
 {
 #ifdef Z72_WIDE_AF
-    if (rotation_menu.title[0]) return Z72_AF_SHORTCUT_TARGETS;
+    if (rotation_menu.title[0]) return Z72_AF_MENU_TARGETS;
 #endif
     return Z72_AF_SHORTCUT_NATIVE_TARGETS;
 }
@@ -77,6 +80,10 @@ static u32 af_menu_target_icon(u32 target)
 {
     if (!target || target>af_menu_target_count()) return 0xd7;
 #ifdef Z72_SUBJECT_TRACKING
+#ifdef Z72_BIRD_AF
+    if (target>Z72_AF_SHORTCUT_TRACKING_TARGET)
+        return wide_bird_i_icon(target-Z72_AF_SHORTCUT_NATIVE_TARGETS);
+#endif
     if (target==Z72_AF_SHORTCUT_TRACKING_TARGET)
         return wide_icons_load() ? TRACK_ICON : af_menu_symbols[7];
 #endif
@@ -89,12 +96,15 @@ static u32 af_menu_target_icon(u32 target)
 
 static u32 af_reference_assigned(u32 button)
 {
+#ifdef Z72_BIRD_AF
+    if (bird_settings_shortcut(button)) return 0;
+#endif
     return af_reference_header[5] && (z72_config_current.reference&Z72_REFERENCE_BUTTON_MASK)==button+1;
 }
 
 static u32 af_menu_symbol(u32 button)
 {
-    u32 value=af_menu_target_icon(z72_config_current.af_shortcuts[button]);
+    u32 value=af_menu_target_icon(af_shortcut_target(button));
     if (value!=0xd7) return value;
     return af_reference_assigned(button) ? rotation_value(1) : 0xd7;
 }
@@ -111,6 +121,10 @@ static u32 af_menu_target_label(u32 target)
 {
     if (!target || target>af_menu_target_count()) return 0;
 #ifdef Z72_SUBJECT_TRACKING
+#ifdef Z72_BIRD_AF
+    if (target>Z72_AF_SHORTCUT_TRACKING_TARGET)
+        return wide_bird_label(target-Z72_AF_SHORTCUT_NATIVE_TARGETS);
+#endif
     if (target==Z72_AF_SHORTCUT_TRACKING_TARGET) return Z72_TEXT_SUBJECT_TRACKING;
 #endif
 #ifdef Z72_WIDE_AF
@@ -123,7 +137,7 @@ static u32 af_menu_target_label(u32 target)
 static void af_menu_refresh_values(u32 button)
 {
     u32 widgets=WORD(af_menu_pages[button]+0x24);
-    u32 value=af_menu_target_icon(z72_config_current.af_shortcuts[button]);
+    u32 value=af_menu_target_icon(af_shortcut_target(button));
     af_menus[button].rows[AF_MENU_AF_ROW][5]=value;
     af_menu_set_status(widgets,AF_MENU_AF_ROW,value);
     if (!af_reference_header[5]) return;
@@ -141,7 +155,7 @@ static u32 af_description_label(const u32 *page)
     for (u32 button=0;button<AF_MENU_BUTTONS;++button) {
         if (id!=WORD(0x116e2040u+af_menu_root_rows[button]*28+24)) continue;
         if (af_reference_assigned(button)) return Z72_TEXT_REFERENCE_TITLE;
-        return af_menu_target_label(z72_config_current.af_shortcuts[button]);
+        return af_menu_target_label(af_shortcut_target(button));
     }
     return 0;
 }
@@ -207,7 +221,7 @@ static void af_menu_init(const u32 *page)
     const u32 *stock=(const u32 *)af_menu_headers[button];
     u32 id=value<84 ? af_control_bindings[button][value] :
                      WORD(stock[3]+(af_menu_counts[button]-1)*28+24);
-    if (z72_config_current.af_shortcuts[button]) id=AF_MENU_ROW_ID+button;
+    if (af_shortcut_target(button)) id=AF_MENU_ROW_ID+button;
     if (af_reference_assigned(button)) id=AF_MENU_REFERENCE_ID+button;
     if ((int)CALL(0x10638957u,u32,const u32 *,u32)(page,id)<0)
         id=WORD(stock[3]+(af_menu_counts[button]-1)*28+24);
@@ -220,6 +234,9 @@ static u32 af_menu_clear(u32 a,u32 b,u32 c,u32 d)
     u32 button=af_menu_button(CALL(0x1063c2b3u,u32,void)());
     if (button==AF_MENU_BUTTONS) return 0;
     u32 result=CALL(af_menu_none[button],u32,u32,u32,u32,u32)(a,b,c,d);
+#ifdef Z72_BIRD_AF
+    if (!bird_settings_set_shortcut(button,0)) return result;
+#endif
     struct z72_config config=z72_config_current;
     config.af_shortcuts[button]=0;
     if ((config.reference&Z72_REFERENCE_BUTTON_MASK)==button+1)
@@ -231,7 +248,7 @@ static u32 af_menu_clear(u32 a,u32 b,u32 c,u32 d)
 
 static void af_choice_init(const u32 *page)
 {
-    u32 target=z72_config_current.af_shortcuts[af_choice_button];
+    u32 target=af_shortcut_target(af_choice_button);
     u32 id=page[10]==(u32)af_reference_header ?
         AF_MENU_REFERENCE_CHOICE_ID+!!(z72_config_current.reference&Z72_REFERENCE_HOLD) :
         AF_MENU_CHOICE_ID+(target && target<=af_menu_target_count() ? target-1 : 1);
@@ -305,6 +322,15 @@ static u32 af_choice_pick(u32 a,u32 b,u32 c,u32 d)
     if (CALL(0x1063c7d5u,u32,u32)(af_shortcut_properties[button])) return 0;
     struct z72_config config=z72_config_current;
     u32 previous=config.reference&Z72_REFERENCE_BUTTON_MASK;
+#ifdef Z72_BIRD_AF
+    u32 bird_target=!reference && row+1>Z72_AF_SHORTCUT_TRACKING_TARGET ? row+1 : 0;
+    if (!bird_settings_set_shortcut(button,bird_target)) return 0;
+    if (bird_target) {
+        if (previous==button+1) __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+        af_menu_refresh_values(button);
+        return 0;
+    }
+#endif
     if (reference) {
         config.af_shortcuts[button]=0;
         config.reference=(config.reference&~(Z72_REFERENCE_BUTTON_MASK|Z72_REFERENCE_HOLD)) |

@@ -84,6 +84,15 @@ static void wide_dial_update(void)
         if (tracking_active()) preset=TRACK_SELECTION;
     }
 #endif
+#ifdef Z72_BIRD_AF
+    if (wide_bird_available()) {
+        enabled|=3u<<count;
+        count+=2;
+        choices+=2;
+        z72_u32 bird=wide_bird_active();
+        if (bird) preset=bird;
+    }
+#endif
     z72_u32 current=count;
     for (z72_u32 row=0;row<WIDE_DIAL_STOCK;++row) {
         if (rows[row][3]) {

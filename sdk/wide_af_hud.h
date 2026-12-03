@@ -33,6 +33,13 @@ static struct wide_hud_icon wide_hud_dial_icon(z72_u32 preset)
 {
     z72_u32 focus=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x56b);
     if (focus!=1 && focus!=2) return (struct wide_hud_icon){0,0};
+#ifdef Z72_BIRD_AF
+    z72_u32 bird=wide_bird_active();
+    if (bird && bird_icons_loaded()) {
+        z72_u32 asset=wide_bird_icon(bird);
+        return (struct wide_hud_icon){asset,asset+1u};
+    }
+#endif
     if (WORD(WIDE_ICON_ATLAS)==(z72_u32)wide_icon_atlas) {
         if (preset) return (struct wide_hud_icon){wide_icon_id(preset,0),wide_icon_id(preset,1)};
 #ifdef Z72_SUBJECT_TRACKING
@@ -57,6 +64,13 @@ static struct wide_hud_icon wide_hud_dial_icon(z72_u32 preset)
 static struct wide_hud_icon wide_hud_selection(z72_u32 preset,z72_u32 icon,z72_u32 outline,z72_u32 held)
 {
     if (held) return wide_hud_dial_icon(preset);
+#ifdef Z72_BIRD_AF
+    z72_u32 bird=wide_bird_active();
+    if (bird && bird_icons_loaded()) {
+        z72_u32 asset=wide_bird_icon(bird);
+        return (struct wide_hud_icon){asset,asset+1u};
+    }
+#endif
     if (preset && WORD(WIDE_ICON_ATLAS)==(z72_u32)wide_icon_atlas &&
         wide_hud_layer(WORD(icon+8),0) && wide_hud_layer(WORD(outline+8),1))
         return (struct wide_hud_icon){wide_icon_id(preset,0),wide_icon_id(preset,1)};

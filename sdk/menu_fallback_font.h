@@ -12,6 +12,8 @@ static inline void z72_menu_fallback_prepare(struct z72_golden_font *font,
     font->fallback_latin[0][0]=font->group[0][0]=latin[0][0];
     font->fallback_latin[10][0]=font->group[10][0]=latin[10][0];
     copy(font->fallback_cjk,font->fallback_latin,sizeof(font->fallback_cjk));
+    /* The stock English face also covers the ellipsis in calibration status. */
+    font->fallback_cjk[0][0]=font->fallback_cjk[10][0]=font->fallback_cjk[1][0];
     font->fallback_cjk[8][0]=font->fallback_cjk[9][0]=Z72_FALLBACK_FACE;
     font->groups[Z72_FALLBACK_LATIN_STYLE]=font->fallback_latin[0];
     font->groups[Z72_FALLBACK_CJK_STYLE]=font->fallback_cjk[0];
@@ -63,8 +65,8 @@ static inline unsigned char z72_menu_fallback_style(unsigned char style,z72_u32 
 #endif
     switch (language) {
     case 0: missing=u"jq"; break;
-    case 8: missing=u"Y厂混" Z72_TRAP_FOCUS_MISSING; break;
-    case 9: missing=u"Y廠混跟逾齊" Z72_TRAP_FOCUS_MISSING; break;
+    case 8: missing=u"Y厂混鸟界…敛析志击捷" Z72_TRAP_FOCUS_MISSING; break;
+    case 9: missing=u"Y廠混跟逾齊鳥…信斂誌展捷擊" Z72_TRAP_FOCUS_MISSING; break;
     case 10: missing=u"Yjqw"; break;
     default: return style;
     }

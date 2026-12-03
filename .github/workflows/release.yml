@@ -33,6 +33,12 @@ jobs:
           from pathlib import Path
 
           changelog = Path("Version.md").read_text(encoding="utf-8-sig")
+          _, start, remainder = changelog.partition("<!-- release-compatibility:start -->")
+          notice, end, _ = remainder.partition("<!-- release-compatibility:end -->")
+          notice = notice.strip()
+          if not start or not end or not notice:
+              raise SystemExit("Version.md needs a nonempty release-compatibility block.")
+
           heading = re.search(r"^## (v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)[ \t]*$", changelog, re.MULTILINE)
           if heading is None:
               raise SystemExit("Version.md needs a version heading such as '## v0.1.0-preview.53'.")
@@ -46,7 +52,7 @@ jobs:
               raise SystemExit(f"Version.md ({version}) differs from releases/latest/VERSION ({package_version}).")
 
           notes = Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
-          notes.write_text(f"{heading[0]}{body.rstrip()}\n", encoding="utf-8")
+          notes.write_text(f"{notice}\n\n{heading[0]}{body.rstrip()}\n", encoding="utf-8")
           print(version)
           PY
           )

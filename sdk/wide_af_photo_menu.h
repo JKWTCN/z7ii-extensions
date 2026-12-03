@@ -10,7 +10,10 @@
 
 enum {
     WIDE_STOCK_ROWS=10, WIDE_INSERT_ROW=7, WIDE_PHOTO_WIDE_ROWS=12,
-#ifdef Z72_SUBJECT_TRACKING
+#ifdef Z72_BIRD_AF
+    WIDE_PHOTO_ROWS=WIDE_PHOTO_WIDE_ROWS+3, TRACK_PHOTO_ROW_ID=0x2eb2,
+    BIRD_PHOTO_WIDE_ID=0x2eb3, BIRD_PHOTO_AUTO_ID=0x2eb4,
+#elif defined(Z72_SUBJECT_TRACKING)
     WIDE_PHOTO_ROWS=WIDE_PHOTO_WIDE_ROWS+1, TRACK_PHOTO_ROW_ID=0x2eb2,
 #else
     WIDE_PHOTO_ROWS=WIDE_PHOTO_WIDE_ROWS,
@@ -68,13 +71,41 @@ static z72_u32 tracking_photo_pick(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 }
 #endif
 
+#ifdef Z72_BIRD_AF
+static z72_u32 wide_photo_bird(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return wide_af_choose(Z72_CFG_BIRD_WIDE);
+}
+
+static z72_u32 auto_photo_bird(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return wide_af_choose(Z72_CFG_BIRD_AUTO);
+}
+#endif
+
 static void wide_photo_page_init(const z72_u32 *page)
 {
     WIDE_MENU_CALL(0x106a7a39u,void,const z72_u32 *)(page);
     z72_u32 stock_id,custom_id;
+#ifdef Z72_BIRD_AF
+    const z72_u32 wide_row=WIDE_PHOTO_WIDE_ROWS+1;
+    wide_photo_page.rows[wide_row][5]=wide_bird_i_icon(Z72_CFG_BIRD_WIDE);
+    wide_photo_page.rows[wide_row+1][5]=wide_bird_i_icon(Z72_CFG_BIRD_AUTO);
+    z72_u32 bird=wide_bird_active();
+    for (z72_u32 id=BIRD_PHOTO_WIDE_ID;id<=BIRD_PHOTO_AUTO_ID;++id)
+        WIDE_MENU_CALL(0x1063ad1bu,void,const z72_u32 *,z72_u32,z72_u32)(page,id,!wide_bird_available());
+#endif
 #ifdef Z72_SUBJECT_TRACKING
     WIDE_MENU_CALL(0x1063ad1bu,void,const z72_u32 *,z72_u32,z72_u32)(
         page,TRACK_PHOTO_ROW_ID,!tracking_available());
+#ifdef Z72_BIRD_AF
+    if (bird) {
+        stock_id=bird==Z72_CFG_BIRD_WIDE ? 0x1953u : 0x1955u;
+        custom_id=bird==Z72_CFG_BIRD_WIDE ? BIRD_PHOTO_WIDE_ID : BIRD_PHOTO_AUTO_ID;
+    } else
+#endif
     if (tracking_active()) {
         z72_u32 subject=WIDE_MENU_CALL(0x1063c7d5u,z72_u32,z72_u32)(0x058b);
         stock_id=subject==1 ? 0x1955 : subject==2 ? 0x1956 : 0x188d;
@@ -124,6 +155,9 @@ static void wide_photo_menu_install(void)
 #ifdef Z72_SUBJECT_TRACKING
         tracking_photo_pick,
 #endif
+#ifdef Z72_BIRD_AF
+        wide_photo_bird,auto_photo_bird,
+#endif
     };
     const z72_u32 (*rows)[7]=(const z72_u32 (*)[7])WIDE_PHOTO_HEADER[3];
     const z72_u32 *maps=(const z72_u32 *)WIDE_PHOTO_HEADER[4];
@@ -137,6 +171,9 @@ static void wide_photo_menu_install(void)
 #ifdef Z72_SUBJECT_TRACKING
         if (row==WIDE_PHOTO_WIDE_ROWS) source=7;
 #endif
+#ifdef Z72_BIRD_AF
+        if (row>WIDE_PHOTO_WIDE_ROWS) source=row==WIDE_PHOTO_WIDE_ROWS+1 ? 5 : 8;
+#endif
         z72_u32 *item=wide_photo_page.rows[row];
         for (z72_u32 col=0;col<7;++col) item[col]=rows[source][col];
         if (custom) {
@@ -147,6 +184,14 @@ static void wide_photo_menu_install(void)
         if (row==WIDE_PHOTO_WIDE_ROWS) {
             item[0]=Z72_TEXT_SUBJECT_TRACKING;
             item[6]=TRACK_PHOTO_ROW_ID;
+        }
+#endif
+#ifdef Z72_BIRD_AF
+        if (row>WIDE_PHOTO_WIDE_ROWS) {
+            z72_u32 selection=Z72_CFG_BIRD_WIDE+row-(WIDE_PHOTO_WIDE_ROWS+1);
+            item[0]=wide_bird_label(selection);
+            item[5]=wide_bird_i_icon(selection);
+            item[6]=BIRD_PHOTO_WIDE_ID+selection-Z72_CFG_BIRD_WIDE;
         }
 #endif
         const z72_u32 (*events)[4]=(const z72_u32 (*)[4])maps[source];

@@ -54,7 +54,7 @@ if __name__=='__main__':
         from fontTools.ttLib.scaleUpem import scale_upem
         from fontTools.varLib.instancer import instantiateVariableFont
 
-        glyphs=tuple((ch,f'menu_u{ord(ch):04x}') for ch in '厂廠逾齊')
+        glyphs=tuple((ch,f'menu_u{ord(ch):04x}') for ch in '厂廠逾齊击志捷擊敛斂誌鳥鸟')
         subsetter=Subsetter()
         subsetter.populate(text=''.join(ch for ch,_ in glyphs))
         subsetter.subset(font)
