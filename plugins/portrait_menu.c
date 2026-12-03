@@ -1613,6 +1613,9 @@ static u32 live_update(u32 a,u32 b,u32 c,u32 d)
 #ifdef Z72_AF_SHORTCUT
     af_shortcut_update();
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+    iso_double_click_update();
+#endif
 #ifdef Z72_CUSTOM_DISP
     disp_update();
 #endif
@@ -1715,7 +1718,7 @@ enum {
 #define ROTATION_PAGE 0xb2bb720cu
 #define SETUP_PAGE 0xb2bbc6c8u
 
-static struct {
+static struct setup_switch_menu {
     u32 header[6], title[24], rows[2][7], maps[2];
     u32 events[2][ROTATION_EVENTS][4], callbacks[5];
 } rotation_menu;
@@ -1723,7 +1726,7 @@ static struct {
 static u32 choice_localized;
 #endif
 #ifdef Z72_PHOTO_ZEBRA
-static u32 open_rotation_choice(void);
+static u32 open_setup_choice(const u32 *header,const u32 *callbacks);
 #endif
 
 static u32 rotation_value(u32 enabled)
@@ -1731,31 +1734,103 @@ static u32 rotation_value(u32 enabled)
     return enabled ? 0xd2u : 0xd1u; /* Plain stock ON and OFF indicators. */
 }
 
-static void rotation_page_init(const u32 *page)
+static void setup_switch_page_init(const u32 *page,u32 text,u32 id)
 {
-    {
-        u32 title=CALL(0x10634623u,u32,u32,u32,u32)(page[9],0,ROTATION_TITLE_WIDGET);
-        if (title && WORD(title)==ROTATION_TITLE_ID) {
-            CALL(0x106361c9u,void,u32,u32,u32)(title,0,0);
-            if (rotation_menu.title[0])
-                CALL(0x106361c9u,void,u32,u32,u32)(title,rotation_menu.title[0],1);
-            else {
-                u32 slot=Z72_MENU_SLOT;
-                CALL(0x106361c9u,void,u32,u32,u32)(title,slot,2);
-            }
-        }
+    u32 title=CALL(0x10634623u,u32,u32,u32,u32)(page[9],0,ROTATION_TITLE_WIDGET);
+    if (title && WORD(title)==ROTATION_TITLE_ID) {
+        CALL(0x106361c9u,void,u32,u32,u32)(title,0,0);
+        if (text) CALL(0x106361c9u,void,u32,u32,u32)(title,text,1);
+        else CALL(0x106361c9u,void,u32,u32,u32)(title,Z72_MENU_SLOT,2);
     }
-    u32 id=ROTATION_ENABLE_ID+!rotation_enabled();
     if (CALL(0x1063bf77u,u32,void)()!=1)
         CALL(0x10638983u,void,const u32 *,u32)(page,id);
     CALL(0x1063ac0du,void,const u32 *,u32,u32)(page,id,1);
+}
+
+#ifdef Z72_ISO_DOUBLE_CLICK
+#include "iso_shortcut_settings.h"
+enum { ISO_ENABLE_ID=0x2fe2u };
+static struct setup_switch_menu iso_choice_menu;
+static u32 iso_menu_row;
+
+static u32 iso_header_owned(u32 header)
+{
+    return header==(u32)iso_choice_menu.header;
+}
+
+static void iso_page_init(const u32 *page)
+{
+    u32 enabled=__atomic_load_n(&iso_shortcut_enabled,__ATOMIC_ACQUIRE);
+    setup_switch_page_init(page,Z72_TEXT_ISO_DOUBLE_CLICK,ISO_ENABLE_ID+!enabled);
+}
+
+static u32 open_iso_shortcut(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return open_setup_choice(iso_choice_menu.header,iso_choice_menu.callbacks);
+}
+
+static u32 apply_iso_shortcut(u32 enabled)
+{
+    if (enabled==__atomic_load_n(&iso_shortcut_enabled,__ATOMIC_ACQUIRE)) return 0;
+    if (!iso_settings_save(enabled)) return 1;
+    __atomic_store_n(&iso_request,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&iso_shortcut_enabled,enabled,__ATOMIC_RELEASE);
+
+    u32 value=rotation_value(enabled);
+    menu.rows[iso_menu_row][5]=value;
+    u32 widgets=WORD(SETUP_PAGE+0x24);
+    if (widgets && CALL(0x1063464fu,u32,u32,u32,u32)(widgets,iso_menu_row,0)) {
+        u32 status=CALL(0x1063466du,u32,u32,u32,u32)(widgets,iso_menu_row,0);
+        if (status) CALL(0x106361cdu,void,u32,u32)(status,value);
+    }
+    return 0;
+}
+
+static u32 enable_iso_shortcut(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return apply_iso_shortcut(1);
+}
+
+static u32 disable_iso_shortcut(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return apply_iso_shortcut(0);
+}
+
+static void iso_menu_prepare(void)
+{
+    const z72_menu_callback actions[]={enable_iso_shortcut,disable_iso_shortcut};
+    iso_choice_menu=rotation_menu;
+    iso_choice_menu.title[0]=Z72_TEXT_ISO_DOUBLE_CLICK;
+    iso_choice_menu.title[1]=1;
+    iso_choice_menu.header[2]=(u32)iso_choice_menu.title;
+    iso_choice_menu.header[3]=(u32)iso_choice_menu.rows;
+    iso_choice_menu.header[4]=(u32)iso_choice_menu.maps;
+    iso_choice_menu.callbacks[0]=(u32)iso_page_init;
+    for (u32 row=0;row<2;++row) {
+        iso_choice_menu.rows[row][6]=ISO_ENABLE_ID+row;
+        iso_choice_menu.maps[row]=(u32)iso_choice_menu.events[row];
+        for (u32 i=0;i<ROTATION_EVENTS;++i) {
+            u32 *event=iso_choice_menu.events[row][i];
+            if (event[0]==0x257 || event[0]==0x25c || event[0]==0x27d)
+                event[1]=(u32)actions[row];
+        }
+    }
+}
+#endif
+
+static void rotation_page_init(const u32 *page)
+{
+    setup_switch_page_init(page,rotation_menu.title[0],ROTATION_ENABLE_ID+!rotation_enabled());
 }
 
 static u32 open_rotation_menu(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
 #ifdef Z72_PHOTO_ZEBRA
-    return open_rotation_choice();
+    return open_setup_choice(rotation_menu.header,rotation_menu.callbacks);
 #else
     if (WORD(ROTATION_PAGE)==2 && WORD(ROTATION_PAGE+0x28)==(u32)rotation_menu.header)
         CALL(0x1063ab75u,void,u32,u32)(2,ROTATION_PAGE_ID);
@@ -1946,12 +2021,18 @@ static u32 portrait_install_menu(void)
 #ifdef Z72_TRAP_FOCUS
         {0},
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+        {0},
+#endif
     };
 #ifdef Z72_FIRMWARE_INFO
     _Static_assert(sizeof(rows)/sizeof(rows[0])+1<=Z72_MENU_EXTRA_ROWS,"Setup menu row capacity");
 #endif
     u32 count=sizeof(rows)/sizeof(rows[0]);
 #ifdef Z72_TRAP_FOCUS
+    --count;
+#endif
+#ifdef Z72_ISO_DOUBLE_CLICK
     --count;
 #endif
 #ifdef Z72_COMPOSITION_REFERENCE
@@ -2024,6 +2105,11 @@ static u32 portrait_install_menu(void)
     trap_menu_available=trap_focus_ready() && !trap_menu_prepare();
     if (trap_menu_available) rows[count++]=(struct z72_menu_row){0,trap_open,0xd7};
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+    iso_settings_load();
+    iso_menu_row=count;
+    rows[count++]=(struct z72_menu_row){0,open_iso_shortcut,rotation_value(iso_shortcut_enabled)};
+#endif
     if (z72_menu_prepare_rows(&menu,rows,count)) return 1;
     if (z72_menu_locale_install()) {
         menu.rows[0][0]=Z72_TEXT_AUTO_ROTATE;
@@ -2085,6 +2171,11 @@ static u32 portrait_install_menu(void)
             menu.rows[trap_row][4]=0x1001;
         }
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+        iso_menu_prepare();
+        menu.rows[iso_menu_row][0]=Z72_TEXT_ISO_DOUBLE_CLICK;
+        menu.rows[iso_menu_row][4]=0x1001;
+#endif
 #ifdef Z72_FIRMWARE_INFO
         u32 last=Z72_MENU_ROWS+count;
         firmware_info_prepare();
@@ -2095,6 +2186,9 @@ static u32 portrait_install_menu(void)
 #endif
     } else {
         u32 unlocalized_count=count;
+#ifdef Z72_ISO_DOUBLE_CLICK
+        --unlocalized_count;
+#endif
 #ifdef Z72_TRAP_FOCUS
         unlocalized_count-=trap_menu_available;
         trap_menu_available=0;

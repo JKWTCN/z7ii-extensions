@@ -30,6 +30,9 @@ static u32 zebra_header_owned(u32 header)
 #ifdef Z72_TRAP_FOCUS
     if (trap_header_owned(header)) return 1;
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+    if (iso_header_owned(header)) return 1;
+#endif
 #ifdef Z72_CUSTOM_DISP
     return disp_header_owned(header);
 #else
@@ -202,8 +205,7 @@ static void zebra_menu_prepare(void)
     zebra_menu_values();
 }
 
-/* The rotation choice continues to use its original independent view. */
-static u32 open_rotation_choice(void)
+static u32 open_setup_choice(const u32 *target_header,const u32 *callbacks)
 {
     u32 header=WORD(ROTATION_PAGE+0x28);
     u32 known=header==(u32)rotation_menu.header || zebra_header_owned(header);
@@ -226,8 +228,8 @@ static u32 open_rotation_choice(void)
     known=known || filter_header_owned(header);
 #endif
     if (WORD(ROTATION_PAGE)!=2 || WORD(ROTATION_PAGE+0x24) || !known) return 1;
-    WORD(ROTATION_PAGE+0x10)=(u32)rotation_menu.callbacks;
-    WORD(ROTATION_PAGE+0x28)=(u32)rotation_menu.header;
+    WORD(ROTATION_PAGE+0x10)=(u32)callbacks;
+    WORD(ROTATION_PAGE+0x28)=(u32)target_header;
     CALL(0x1063ab75u,void,u32,u32)(2,ROTATION_PAGE_ID);
     return 0;
 }

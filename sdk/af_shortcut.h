@@ -2,6 +2,9 @@
 #ifndef Z72_AF_SHORTCUT_H
 #define Z72_AF_SHORTCUT_H
 #include "config.h"
+#ifdef Z72_ISO_DOUBLE_CLICK
+#include "iso_double_click.h"
+#endif
 
 #define Z72_AF_WORD(a) (*(volatile z72_u32 *)(a))
 #define Z72_AF_BYTE(a) (*(volatile unsigned char *)(a))
@@ -39,6 +42,9 @@ static z72_u32 af_shortcut_context(void)
 
 static z72_u32 af_shortcut_input(z72_u32 packet,z72_u32 a,z72_u32 b,z72_u32 c)
 {
+#ifdef Z72_ISO_DOUBLE_CLICK
+    iso_double_click_input(packet);
+#endif
     /* The input callback precedes the GUI task. Capture only; never change
      * properties or write the CFG here. Native assignment None still reaches
      * this callback. +10/+38/+24 are press edges, not the held-state words. */

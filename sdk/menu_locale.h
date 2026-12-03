@@ -218,6 +218,9 @@ enum {
 #ifdef Z72_MOVIE_SLOW_SHUTTER
     Z72_TEXT_MOVIE_SLOW_SHUTTER,
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+    Z72_TEXT_ISO_DOUBLE_CLICK,
+#endif
 #ifdef Z72_MOVIE_RAW
     Z72_TEXT_RAW_VIDEO,
     Z72_TEXT_RAW_VIDEO_LAST=Z72_TEXT_RAW_VIDEO+Z72_RAW_LABEL_COUNT-1,
@@ -360,6 +363,9 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_CUSTOM_DISP
          u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+         u"Double-press ISO shortcut",
+#endif
         },
         {u"黄金分割",u"自动旋转信息显示",u"照片拍摄加亮显示",u"加亮阈值",u"显示图案",
          u"自定义DISP页面",u"自定义页面",u"标准",u"极简",u"构图",u"曝光",u"页面启用",u"拍摄信息",
@@ -422,6 +428,9 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_CUSTOM_DISP
          u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",
 #endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+         u"双击 ISO 快捷切换",
+#endif
         },
         {u"黃金分割",u"自動旋轉資訊顯示",u"照片拍攝加亮顯示",u"加亮閾值",u"顯示圖案",
          u"自訂DISP頁面",u"自訂頁面",u"標準",u"精簡",u"構圖",u"曝光",u"頁面啟用",u"拍攝資訊",
@@ -482,6 +491,9 @@ static inline int z72_menu_locale_install(void)
 #endif
 #ifdef Z72_CUSTOM_DISP
          u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",
+#endif
+#ifdef Z72_ISO_DOUBLE_CLICK
+         u"雙擊 ISO 快捷切換",
 #endif
         }
     };
