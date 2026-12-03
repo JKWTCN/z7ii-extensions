@@ -1,8 +1,8 @@
 # 倒置照片回放 / Upside-down photo playback
 
-播放菜单在「旋转至竖直方向」下方提供「旋转至倒置方向」。该选项默认开启，与竖拍旋转独立设置，并保存到 SD 卡根目录的 `Z72APP.CFG`。按播放键进入回放后，倒置拍摄的 JPG 和 NEF 会在单张查看和放大时转正。
+播放菜单在「旋转至竖直方向」下方提供「旋转至倒置方向」。该选项默认开启，与竖拍旋转独立设置，并保存到加载模块的卡根目录下的 `Z72APP.CFG`。按播放键进入回放后，倒置拍摄的 JPG 和 NEF 会在单张查看和放大时转正。
 
-**Rotate inverted** appears just below **Rotate tall** in the Playback Menu. It defaults to **On**, works independently of **Rotate tall**, and is saved in `Z72APP.CFG` on the SD card. It corrects upside-down JPG and NEF photos in single-image playback and playback zoom.
+**Rotate inverted** appears just below **Rotate tall** in the Playback Menu. It defaults to **On**, works independently of **Rotate tall**, and is saved in `Z72APP.CFG` on the card that loads the module. It corrects upside-down JPG and NEF photos in single-image playback and playback zoom.
 
 ## 版本更新 / Version history
 

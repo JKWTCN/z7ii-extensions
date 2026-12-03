@@ -15,9 +15,9 @@ Choose any combination of ratings. A file can match any of the selected ratings 
 
 评级支持多选，符合任意一个所选评级即可，同一影像还须同时满足其他已启用的条件。例如将影像类型设为「仅照片」，再勾选「★★★★」和「★★★★★」，即可浏览这两类评级的照片。按日期筛选时，在「选择日期」里调整年、月、日，再按 **OK** 确认。
 
-Filtering applies to both full-frame playback and the thumbnail grid. In full-frame playback, the counter shows the current position and total within the filtered results. Set **Filtered playback** to **Off** to restore normal playback. The switch defaults to **Off**, and the switch and criteria are saved together in `Z72APP.CFG` on the SD card. You can keep the existing configuration file when updating the module.
+Filtering applies to both full-frame playback and the thumbnail grid. In full-frame playback, the counter shows the current position and total within the filtered results. Set **Filtered playback** to **Off** to restore normal playback. The switch defaults to **Off**, and the switch and criteria are saved together in `Z72APP.CFG` on the card that loads the module. You can keep the existing configuration file when updating the module.
 
-筛选同时应用于全屏播放和缩略图列表。全屏右上角显示当前影像在筛选结果中的位置和结果总数。将「筛选的播放」设为「关闭」即可恢复普通播放，已选条件会保留。筛选开关默认关闭，开关和条件一起保存在 SD 卡的 `Z72APP.CFG` 中。升级模块时可保留原有配置文件。
+筛选同时应用于全屏播放和缩略图列表。全屏右上角显示当前影像在筛选结果中的位置和结果总数。将「筛选的播放」设为「关闭」即可恢复普通播放，已选条件会保留。筛选开关默认关闭，开关和条件一起保存在加载模块的卡上的 `Z72APP.CFG` 中。升级模块时可保留原有配置文件。
 
 ## Playback Menu / 播放菜单
 

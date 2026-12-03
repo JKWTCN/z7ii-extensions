@@ -45,7 +45,7 @@ struct pixel_cal_profile {
     struct pixel_cal_target points[PIXEL_MAX_SHOTS];
 };
 
-static const char *const pixel_cal_paths[][3]={
+static char pixel_cal_paths[][3][sizeof("B:\\Z72PC040.DAT")]={
     {"B:\\Z72PC040.DAT","B:\\Z72PC041.DAT","B:\\Z72PC04.TMP"},
     {"B:\\Z72PC080.DAT","B:\\Z72PC081.DAT","B:\\Z72PC08.TMP"},
     {"B:\\Z72PCAL0.DAT","B:\\Z72PCAL1.DAT","B:\\Z72PCAL.TMP"},
@@ -106,7 +106,7 @@ static int pixel_cal_read(const char *path,unsigned shots,struct pixel_cal_profi
 
 static int pixel_cal_load(unsigned shots,struct pixel_cal_profile *profile)
 {
-    const char *const *paths=pixel_cal_paths[pixel_cal_index(shots)];
+    char (*paths)[sizeof(pixel_cal_paths[0][0])]=pixel_cal_paths[pixel_cal_index(shots)];
     struct pixel_cal_profile other;
     int first=pixel_cal_read(paths[0],shots,profile);
     if (pixel_cal_read(paths[1],shots,&other) && (!first || (int)(other.sequence-profile->sequence)>0)) {
@@ -119,7 +119,7 @@ static int pixel_cal_load(unsigned shots,struct pixel_cal_profile *profile)
 static int pixel_cal_save(unsigned shots,const struct pixel_cal_target *points)
 {
     if (pixel_cal_powering_off()) return 0;
-    const char *const *paths=pixel_cal_paths[pixel_cal_index(shots)];
+    char (*paths)[sizeof(pixel_cal_paths[0][0])]=pixel_cal_paths[pixel_cal_index(shots)];
     const char *temp=paths[2];
     struct pixel_cal_profile previous,profile;
     int slot=pixel_cal_load(shots,&previous);

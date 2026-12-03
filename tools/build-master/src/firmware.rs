@@ -273,7 +273,8 @@ pub fn build(
         "package_sha256": digest, "package_bytes": package.len(),
         "build_method": "rust_binary_patch", "only_master_changed": true,
         "roundtrip_verified": true, "matches_verified_release": true,
-        "max_module_file_bytes": 1_048_576, "max_module_memory_bytes": 4_194_304
+        "host_version": "1.70-r4", "camera_verified": true,
+        "max_module_file_bytes": 4_194_304, "max_module_memory_bytes": 12_582_912
     });
     let mut binary_temp = NamedTempFile::new_in(parent)?;
     binary_temp.write_all(&package)?;

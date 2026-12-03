@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* SD export helpers shared by the pixel-shift diagnostics. */
+/* Card export helpers shared by the pixel-shift diagnostics. */
+#include "settings_card.h"
 #ifndef Z72_TRACE_DIRECTORY_ONLY
 enum {
     TRACE_EXPORT_OK, TRACE_EXPORT_DIRECTORY, TRACE_EXPORT_OPEN,
@@ -63,6 +64,7 @@ static int trace_csv_directory(void)
     /* Only create files inside a directory we just reserved. A partial or
      * previously exported group keeps its directory across camera restarts. */
     char dir[]="B:\\" TRACE_DIR;
+    dir[0]=z72_settings_drive;
     for (unsigned tries=0;tries<999999u;++tries) {
 #ifdef TRACE_CSV_CANCELLED
         if (TRACE_CSV_CANCELLED()) return 0;

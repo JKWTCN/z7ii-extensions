@@ -3,6 +3,7 @@
 #define Z72_WIFI_GALLERY_SERVICE_H
 
 #include "wifi_gallery.h"
+#include "settings_card.h"
 #include "composition_reference_format.h"
 #include "dcim_index.h"
 #include "playback_filter_config.h"
@@ -46,6 +47,7 @@ static z72_u32 gallery_save_reference(z72_u32 slot,z72_u32 serial,z72_u32 epoch)
     if (!reference_header_valid((const z72_u32 *)GALLERY_UPLOAD)) return 400;
 
     char path[]="B:\\Z72REF1.RFG",temp[]="B:\\Z72REF1.TMP",backup[]="B:\\Z72REF1.BAK";
+    path[0]=temp[0]=backup[0]=z72_settings_drive;
     path[9]=temp[9]=backup[9]=(char)('0'+slot);
     int handle=Z72_CARD_CALL(0x105beb2bu,int,const char *,z72_u32)(temp,0);
     if (handle<0) return 500;

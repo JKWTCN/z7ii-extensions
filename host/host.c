@@ -1,14 +1,31 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
+#include "diagnostics.h"
 
 #define HEADER 64u
-#define MAX_FILE 1048576u
-#define MAX_MEMORY 4194304u
+#define MAX_FILE (4u << 20)
+#define MAX_MEMORY (12u << 20)
+#ifndef Z72_READ_CHUNK
+#define Z72_READ_CHUNK 65536u
+#endif
+#ifndef Z72_DIRECT_IMAGE_READ
+#define Z72_DIRECT_IMAGE_READ 0
+#endif
 enum { NO_CARD=1, NO_FILE, BAD_SIZE, ALLOC_FAILED, READ_FAILED, CLOSE_FAILED,
        BAD_HEADER, BAD_CRC, BAD_RELOC, MODULE_FAILED, LOADED };
+enum { CFB_SLOT, SD_SLOT };
 
 static u32 mode(void) { return *(const volatile u8 *)0xb1818d28; }
-struct state { u32 task[8]; const u16 *grid; u8 *image; u32 memory_size; const u16 *pending_grid; };
+struct state {
+    u32 task[8];
+    /* Preserve the observation fields and diagnostics offset used by existing probes. */
+    u32 reserved_grid;
+    u8 *image;
+    u32 memory_size;
+    u32 reserved_pending_grid;
+    struct load_diagnostics diagnostics;
+};
+_Static_assert(__builtin_offsetof(struct state, diagnostics)==48, "Diagnostics offset");
 #define ANCHOR ((volatile u32 *)0xb18aedb8)
 static struct state *current(void)
 {
@@ -18,25 +35,8 @@ static struct state *current(void)
 }
 static u32 grid_table(const u16 *table)
 {
-    struct state *s=current();
-    u32 p=(u32)table;
-    if(!s || !s->image || p%2 || p<(u32)s->image ||
-       s->memory_size<96 || p-(u32)s->image>s->memory_size-96) return 0;
-    for(u32 i=0;i<3;++i)
-        if(!table[i*16+5] || table[i*16+5]>8 || !table[i*16+11] || table[i*16+11]>8) return 0;
-    __asm__ volatile("dmb sy" ::: "memory");
-    s->pending_grid=table;
-    return 1;
-}
-const u16 *extension_grid_table(const u16 *original)
-{
-    struct state *s=current();
-    return s && s->grid ? s->grid : original;
-}
-u32 extension_grid_enabled(u32 original)
-{
-    struct state *s=current();
-    return s && s->grid ? 1 : original;
+    (void)table;
+    return 0;
 }
 static const struct z72_api api = {Z72_ABI, sizeof(api), Z72_TARGET, mode, grid_table};
 
@@ -45,22 +45,60 @@ static void copy(u8 *dst, const u8 *src, u32 size)
     for (u32 i=0; i<size; ++i) dst[i] = src[i];
 }
 
-static u32 checksum(const u8 *data, u32 size)
+static u8 *aligned_buffer(void *allocation)
 {
-    u32 crc = ~0u;
-    for (u32 i=0; i<size; ++i) {
-        crc ^= i >= 32 && i < 36 ? 0 : data[i];
-        for (u32 bit=0; bit<8; ++bit)
-            crc = (crc >> 1) ^ ((0u - (crc & 1)) & 0xedb88320u);
-    }
-    return ~crc;
+    return (u8 *)(((u32)allocation+63)&~63u);
+}
+
+static void *timed_allocate(struct load_diagnostics *d, u32 size)
+{
+    u32 start=tick();
+    void *allocation=allocate(size);
+    d->allocate_ms+=tick()-start;
+    return allocation;
+}
+
+static int read_block(u32 *file, u8 *buffer, u32 count, u32 eof, struct load_diagnostics *d)
+{
+    u32 capacity=count+eof, actual=0;
+    u32 cache_size=(capacity+63)&~63u;
+    struct { u32 kind; u8 *buffer; u32 capacity; } request={1,buffer,capacity};
+    invalidate(buffer,cache_size);
+    u32 start=tick();
+    u32 result=FN(0x104d3d83,u32,u32 *,void *,u32,u32 *)(file,&request,capacity,&actual);
+    d->read_ms+=tick()-start;
+    invalidate(buffer,cache_size);
+    d->read_rc=result;
+    ++d->read_calls;
+    d->requested_bytes+=capacity;
+    d->actual_bytes+=actual;
+    if(capacity>d->max_request_bytes) d->max_request_bytes=capacity;
+    if(result==FS_OK && actual==count) return 1;
+    ++d->read_failures;
+    d->failed_read_rc=result;
+    d->failed_read_actual=actual;
+    return 0;
+}
+
+static u32 checksum(struct load_diagnostics *d, u32 crc, const void *data, u32 size)
+{
+    u32 start=tick();
+    /* C 1.70 reflected IEEE CRC-32 with zlib-compatible incremental state. */
+    crc=FN(0x105ad2d3,u32,u32,const void *,u32)(crc,data,size);
+    d->crc_ms+=tick()-start;
+    return crc;
 }
 
 static void executable(u8 *image, u32 size)
 {
     /* Clean modified data to PoU before publishing executable code. */
-    for (u32 p=(u32)image; p<(u32)image+size; p+=32)
+    u32 ctr;
+    __asm__ volatile("mrc p15, 0, %0, c0, c0, 1" : "=r"(ctr));
+    u32 line=((ctr>>16)&15u)==4 ? 64 : 32;
+    for (u32 offset=0; offset<size; offset+=line) {
+        u32 p=(u32)image+offset;
         __asm__ volatile("mcr p15, 0, %0, c7, c11, 1" :: "r"(p) : "memory");
+    }
     u32 zero=0;
     __asm__ volatile("dsb sy\n mcr p15, 0, %0, c7, c1, 0\n dsb sy\n isb sy"
                      :: "r"(zero) : "memory");
@@ -76,100 +114,191 @@ __attribute__((noinline)) void extension_result(u32 status, void *image, u32 res
     __asm__ volatile("" :: "r"(status), "r"(image), "r"(result) : "memory");
 }
 
-static u32 load(u8 **retained, u32 *module_result)
+struct module {
+    void *allocation;
+    u8 *image;
+    u32 image_size, memory_size, entry;
+};
+
+static int valid_header(const u32 *h, u32 size)
 {
+    u32 image=h[4], bss=h[5], entry=h[6], relocs=h[7];
+    if(h[0]!=0x4d32375a || h[1]!=Z72_ABI || h[2]!=Z72_TARGET || h[3]!=size ||
+       !image || image%64 || image>size-HEADER || bss>MAX_MEMORY-image ||
+       entry%2 || entry>=image || relocs>(size-HEADER-image)/4 ||
+       size!=HEADER+image+4*relocs) return 0;
+    for(u32 i=9;i<16;++i) if(h[i]) return 0;
+    return 1;
+}
+
+static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m, struct load_diagnostics *d)
+{
+    if(!read_block(file,scratch,HEADER,0,d)) return READ_FAILED;
+    u32 *h=(u32 *)scratch;
+    if(!valid_header(h,size)) return BAD_HEADER;
+    m->image_size=h[4];
+    m->memory_size=h[4]+h[5];
+    m->entry=h[6];
+    u32 reloc_bytes=4*h[7], expected_crc=h[8];
+    h[8]=0;
+    u32 crc=checksum(d,0,scratch,HEADER);
+
+    m->allocation=timed_allocate(d,m->memory_size+63);
+    if(!m->allocation) return ALLOC_FAILED;
+    m->image=aligned_buffer(m->allocation);
+    if(!m->image || (u32)m->image>~0u-m->memory_size) return ALLOC_FAILED;
+
+    for(u32 offset=0;offset<m->image_size;) {
+        u32 count=m->image_size-offset;
+        if(count>Z72_READ_CHUNK) count=Z72_READ_CHUNK;
+        u32 eof=!reloc_bytes && offset+count==m->image_size;
+        u8 *dst=m->image+offset;
+        /* Direct targets own whole cache lines. Route the EOF sentinel through scratch. */
+        u8 *data=Z72_DIRECT_IMAGE_READ && !eof ? dst : scratch;
+        if(!read_block(file,data,count,eof,d)) return READ_FAILED;
+        crc=checksum(d,crc,data,count);
+        if(data!=dst) {
+            u32 start=tick();
+            copy(dst,data,count);
+            d->image_ms+=tick()-start;
+        }
+        offset+=count;
+    }
+
+    u32 previous=0, bad_reloc=0;
+    for(u32 offset=0;offset<reloc_bytes;) {
+        u32 count=reloc_bytes-offset;
+        if(count>Z72_READ_CHUNK) count=Z72_READ_CHUNK;
+        if(!read_block(file,scratch,count,offset+count==reloc_bytes,d)) return READ_FAILED;
+        crc=checksum(d,crc,scratch,count);
+        /* Relocate only private memory, and hash all original bytes even on a bad entry. */
+        u32 start=tick();
+        for(u32 i=0;!bad_reloc && i<count/4;++i) {
+            u32 off=((const u32 *)scratch)[i];
+            if(off%4 || off>m->image_size-4 || ((offset || i) && off<=previous)) {
+                bad_reloc=1;
+                break;
+            }
+            u32 *word=(u32 *)(m->image+off);
+            if(*word>=m->memory_size) {
+                bad_reloc=1;
+                break;
+            }
+            *word+=(u32)m->image;
+            previous=off;
+        }
+        d->reloc_ms+=tick()-start;
+        offset+=count;
+    }
+    if(crc!=expected_crc) return BAD_CRC;
+    return bad_reloc ? BAD_RELOC : 0;
+}
+
+static u32 load(u32 index, u8 **retained, u32 *module_result, struct load_diagnostics *d)
+{
+    d->slot=index;
+    ++d->attempts;
+    d->file_bytes=d->read_rc=d->close_rc=0;
     u32 file[10];
     for(u32 i=0;i<10;++i) ((volatile u32 *)file)[i]=0;
-    FN(0x104d3c01, void, u32 *, const char *)(file, "B:\\Z72APP.BIN");
-    if (FN(0x104d3c05, u32, u32 *, u32, u32)(file, 0, 0) != FS_OK)
+    FN(0x104d3c01, void, u32 *, const char *)(file, index==SD_SLOT ? "B:\\Z72APP.BIN" : "A:\\Z72APP.BIN");
+    u32 start=tick();
+    d->open_rc=FN(0x104d3c05, u32, u32 *, u32, u32)(file, 0, 0);
+    d->open_ms+=tick()-start;
+    if (d->open_rc!=FS_OK) {
+        ++d->open_failures;
         return NO_FILE;
+    }
     u32 size=file[6], status=BAD_SIZE;
-    u8 *raw=0, *body=0;
+    d->file_bytes=size;
+    void *scratch=0;
+    struct module m={0};
     if (!file[7] && size>=HEADER+2 && size<=MAX_FILE) {
-        raw=allocate(size);
-        if (!raw) status=ALLOC_FAILED;
-        else {
-            _Alignas(64) u8 buffer[576];
-            status=0;
-            for (u32 offset=0; offset<size;) {
-                u32 count=size-offset, actual=0;
-                if (count>512) count=512;
-                u32 capacity=count+(offset+count==size);
-                struct { u32 kind; u8 *buffer; u32 capacity; } request={1,buffer,capacity};
-                invalidate(buffer, sizeof(buffer));
-                u32 result=FN(0x104d3d83,u32,u32 *,void *,u32,u32 *)(file,&request,capacity,&actual);
-                invalidate(buffer, sizeof(buffer));
-                if (result!=FS_OK || actual!=count) { status=READ_FAILED; break; }
-                copy(raw+offset,buffer,count);
-                offset+=count;
-            }
-        }
+        scratch=timed_allocate(d,Z72_READ_CHUNK+64+63);
+        status=scratch ? read_module(file,aligned_buffer(scratch),size,&m,d) : ALLOC_FAILED;
     }
-    if (FN(0x104d3c91,u32,u32 *)(file)!=FS_OK) status=CLOSE_FAILED;
-    if (status) { if(raw) release(raw); return status; }
-
-    u32 *h=(u32 *)raw, image=h[4], bss=h[5], entry=h[6], relocs=h[7];
-    if (h[0]!=0x4d32375a || h[1]!=Z72_ABI || h[2]!=Z72_TARGET || h[3]!=size ||
-        !image || image%64 || image>MAX_FILE-HEADER || bss>MAX_MEMORY-image ||
-        entry%2 || entry>=image || relocs>(MAX_FILE-HEADER-image)/4 ||
-        size!=HEADER+image+4*relocs) status=BAD_HEADER;
-    for(u32 i=9;i<16;++i) if(h[i]) status=BAD_HEADER;
-    if (!status && checksum(raw,size)!=h[8]) status=BAD_CRC;
-    if (status) { release(raw); return status; }
-
-    void *allocation=allocate(image+bss+63);
-    if (!allocation) { release(raw); return ALLOC_FAILED; }
-    body=(u8 *)(((u32)allocation+63)&~63u);
-    copy(body,raw+HEADER,image);
-    for(u32 i=0;i<bss;++i) body[image+i]=0;
-    u32 *rel=(u32 *)(raw+HEADER+image), previous=0;
-    for(u32 i=0;i<relocs;++i) {
-        u32 off=rel[i];
-        if(off%4 || off>image-4 || (i && off<=previous) || *(u32 *)(body+off)>=image+bss) {
-            status=BAD_RELOC; break;
-        }
-        *(u32 *)(body+off)+=(u32)body;
-        previous=off;
+    start=tick();
+    d->close_rc=FN(0x104d3c91,u32,u32 *)(file);
+    d->close_ms+=tick()-start;
+    if(d->close_rc!=FS_OK) {
+        ++d->close_failures;
+        status=CLOSE_FAILED;
     }
-    release(raw);
-    if(status) { release(allocation); return status; }
-    executable(body,image+bss);
-    struct state *s=current();
-    s->image=body;
-    s->memory_size=image+bss;
-    *module_result=extension_call(body,entry);
+    if(scratch) release(scratch);
+    if(status) {
+        if(m.allocation) release(m.allocation);
+        return status;
+    }
+    start=tick();
+    for(u32 i=m.image_size;i<m.memory_size;++i) m.image[i]=0;
+    d->bss_ms+=tick()-start;
+    start=tick();
+    executable(m.image,m.memory_size);
+    d->cache_ms+=tick()-start;
+    start=tick();
+    *module_result=extension_call(m.image,m.entry);
+    d->entry_ms+=tick()-start;
     if(*module_result) {
-        s->pending_grid=0;
-        s->image=0;
-        release(allocation);
+        /* An ABI 1 entry can fail after registering callbacks outside the host. */
+        d->retained_failed_image=(u32)m.image;
         return MODULE_FAILED;
     }
     __asm__ volatile("dmb sy" ::: "memory");
-    s->grid=s->pending_grid;
-    if(s->grid) FN(0x105b00fd,void,u32)(FN(0x105b0105,u32,void)());
+    struct state *s=current();
+    s->image=m.image;
+    s->memory_size=m.memory_size;
     /* The module and its BSS remain valid until power-off. No hot unload. */
-    *retained=body;
+    *retained=m.image;
     return LOADED;
+}
+
+static int slot_ready(u32 index)
+{
+    void *slot=FN(0x10509395,void *,u32)(index);
+    u32 ready=0,answered=0;
+    return slot && FN(0x10495c1d,u32,void *,u32,u32 *,u32 *)(slot,0,&ready,&answered)==FS_OK && ready;
 }
 
 static void worker(void *task)
 {
     (void)task;
+    struct load_diagnostics *d=&current()->diagnostics;
+    d->version=1;
+    d->size=sizeof(*d);
+    d->slot=SD_SLOT+1;
+    d->started_ms=tick();
     u32 status=NO_CARD, result=0;
+    u32 app_seen=0, retry_read=0;
     u8 *image=0;
     for(u32 attempt=0;attempt<100;++attempt) {
+        ++d->polls;
         const volatile u8 *app=(const volatile u8 *)0xb1811e40;
         if(app[0]==1 && app[16]==3 && app[24]==2) {
-            void *slot=FN(0x10509395,void *,u32)(1);
-            u32 ready=0,answered=0;
-            if(slot && FN(0x10495c1d,u32,void *,u32,u32 *,u32 *)(slot,0,&ready,&answered)==FS_OK && ready) {
-                status=load(&image,&result);
-                /* READ_FAILED is retryable only after the file closed successfully. */
-                if(status!=NO_FILE && status!=READ_FAILED) break;
+            if(!app_seen) {
+                app_seen=1;
+                d->app_wait_ms=tick()-d->started_ms;
             }
+            /* Give the existing SD module first choice among ready slots. */
+            for(int index=SD_SLOT;index>=CFB_SLOT;--index) {
+                if(!slot_ready(index)) continue;
+                if(!d->attempts) d->card_wait_ms=tick()-d->started_ms-d->app_wait_ms;
+                d->read_retries+=retry_read;
+                retry_read=0;
+                status=load(index,&image,&result,d);
+                if(status==READ_FAILED) retry_read=1;
+                if(status!=NO_FILE) break;
+            }
+            /* READ_FAILED is retryable only after the file closed successfully. */
+            if(status!=NO_CARD && status!=NO_FILE && status!=READ_FAILED) break;
         }
         delay(100);
     }
+    d->elapsed_ms=tick()-d->started_ms;
+    if(!app_seen) d->app_wait_ms=d->elapsed_ms;
+    if(!d->attempts) d->card_wait_ms=d->elapsed_ms-d->app_wait_ms;
+    d->module_result=result;
+    __asm__ volatile("dmb sy" ::: "memory");
+    d->status=status;
     extension_result(status,image,result);
     /* Native tk_ext_tsk makes this task dormant; its stack is kept until reboot. */
     for(;;) FN(0x101045f1,void,void)();

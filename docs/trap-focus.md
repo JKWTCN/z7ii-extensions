@@ -26,7 +26,7 @@ In photo mode, open **Setup Menu → Trap focus**. The module releases the shutt
 
 In MF, place the focus point on the subject. Hold the shutter button halfway or hold AF-ON and turn the focus ring. Continuous detection runs in live view without a held button. After a group of shots, trap focus waits for the camera to register loss of focus and then confirm focus again.
 
-These settings are saved in `Z72APP.CFG` at the root of the SD card. Trap focus pauses while pre-capture or pixel shift controls the shutter.
+These settings are saved in `Z72APP.CFG` at the root of the card that loads the module. Trap focus pauses while pre-capture or pixel shift controls the shutter.
 
 # 版本更新 / Version history
 

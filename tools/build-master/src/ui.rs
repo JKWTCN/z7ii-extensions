@@ -137,7 +137,7 @@ fn create_controls(window: HWND, app: &mut App) -> io::Result<()> {
         control(
             window,
             "STATIC",
-            "Nikon Z 7II C 1.70   ·   1 MiB / 4 MiB",
+            "Nikon Z 7II C 1.70-r4   ·   4 MiB / 12 MiB",
             0,
             0,
             [24, 20, 712, 26],

@@ -117,7 +117,7 @@
       <div class="export">
         <button id="upload" class="primary" type="button" disabled hidden>保存到 1 号槽位</button>
         <button id="download" type="button" disabled>下载 Z72REF1.RFG</button>
-        <p id="destination" class="destination">把下载的文件放到相机 SD 卡根目录。</p>
+        <p id="destination" class="destination">把下载的文件放到相机中加载 Z72APP.BIN 的卡根目录。</p>
         <p id="save-status" class="destination" role="status"></p>
       </div>
     </section>
@@ -347,7 +347,7 @@
         body: encodeReference(), signal: controller.signal
       });
       if (response.ok) saveStatus.textContent = `已保存到相机的 ${target} 号槽位。`;
-      else if (response.status === 500) saveStatus.textContent = 'SD 卡写入失败，请检查卡的空间和写保护后重试。';
+      else if (response.status === 500) saveStatus.textContent = '存储卡写入失败，请检查卡的空间和写保护后重试。';
       else saveStatus.textContent = '相机未确认保存，请重试。';
     } catch {
       saveStatus.textContent = '未收到保存确认，请检查相机热点连接后重试。';

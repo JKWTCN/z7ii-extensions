@@ -30,7 +30,10 @@
 #include "movie_slow_shutter.h"
 #include "movie_raw.h"
 #include "z72.h"
+#include "host_version.h"
+#include "settings_card.h"
 
+static int settings_card_init(void);
 static void cloud_before_live_update(void);
 static void pixel_cal_hud_update(z72_u32 output_before);
 static void cloud_restore_selection(void);
@@ -96,6 +99,7 @@ z72_u32 z72_main(const struct z72_api *api)
         !focal_ready() || !battery_ready() || !af_shortcut_ready() || !af_menu_ready() || !wifi_ready() ||
         !movie_limit_ready() || !pre_capture_ready() || !filtered_playback_ready() || !wide_ready())
         return 1;
+    if (!settings_card_init()) return 1;
     z72_u32 result=portrait_init(api);
     if (result) return result;
     if (rotation_menu.title[0]) filtered_playback_install();
@@ -133,3 +137,24 @@ z72_u32 z72_main(const struct z72_api *api)
 }
 
 #include "flexible_color/flexible_cloud_native.c"
+
+static int settings_card_init(void)
+{
+    const enum z72_host_revision host=z72_host_detect();
+    if (host==Z72_HOST_UNKNOWN) return 0;
+    const int slot=host==Z72_HOST_R4 ? z72_r4_load_slot() : Z72_LOAD_SLOT_SD;
+    if (slot==Z72_LOAD_SLOT_UNKNOWN) return 0;
+
+    /* Fix the volume before loading settings or publishing feature callbacks. */
+    const char drive=slot==Z72_LOAD_SLOT_CFB ? 'A' : 'B';
+    z72_settings_drive=drive;
+    z72_config_path[0]=drive;
+    cloud_directory[0]=cloud_selection_path[0]=cloud_resume_path[0]=cloud_calibration_path[0]=drive;
+    for (unsigned i=0;i<FTP_CONFIGS;++i)
+        ftp_profiles[i][0]=ftp_backups[i][0]=ftp_temporary[i][0]=drive;
+    for (unsigned i=0;i<Z72_SOUND_CLIP_COUNT;++i)
+        sound_paths[i][0]=drive;
+    for (unsigned i=0;i<sizeof(pixel_cal_paths)/sizeof(pixel_cal_paths[0]);++i)
+        for (unsigned j=0;j<3;++j) pixel_cal_paths[i][j][0]=drive;
+    return 1;
+}

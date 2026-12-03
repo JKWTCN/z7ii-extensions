@@ -19,7 +19,7 @@ enum {
     EARLY_SLOTS=16
 };
 
-static const char sound_paths[Z72_SOUND_CLIP_COUNT][16]={
+static char sound_paths[Z72_SOUND_CLIP_COUNT][16]={
     "B:\\SHUTTER1.WAV","B:\\SHUTTER2.WAV","B:\\SHUTTER3.WAV","B:\\SHUTTER4.WAV","B:\\SHUTTER5.WAV"
 };
 static _Alignas(64) unsigned char wav[MAX_WAV+64];

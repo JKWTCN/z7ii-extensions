@@ -3,6 +3,7 @@
 #define Z72_COMPOSITION_REFERENCE_H
 
 #include "card_read.h"
+#include "settings_card.h"
 #include "composition_reference_format.h"
 
 enum { REFERENCE_LCD_TARGET=2, REFERENCE_SCRATCH_TARGET=1, REFERENCE_CLIP_RECTS=32 };
@@ -57,6 +58,7 @@ static void composition_select_anchors(void)
 static int composition_read(u32 slot,struct composition_file *asset)
 {
     char path[]="B:\\Z72REF1.RFG";
+    path[0]=z72_settings_drive;
     path[9]=(char)('1'+slot);
     u32 file[10];
     int opened=card_open(file,path);

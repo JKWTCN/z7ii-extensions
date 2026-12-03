@@ -1,12 +1,17 @@
 # 自定义固件版本 / Custom firmware version
 
-在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看 SD 模块版本和已安装的宿主固件版本。模块版本显示在第一行。宿主版本以 `Host: 1.70-r3` 的形式显示，无法识别时显示 `Host: unknown`。
+在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4` 时，下一行显示 `Host: 1.70-r4 | BIN: SD` 或 `Host: 1.70-r4 | BIN: CFB`，表示本次实际加载模块的卡。`Z72APP.CFG` 和模块配套文件也读写这张卡。
 
-Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the SD module version and installed host firmware revision. The module version appears on the first line. The host line shows a revision such as `Host: 1.70-r3` or `Host: unknown` when the camera's host build cannot be identified.
+Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4`, the line below the module version shows `Host: 1.70-r4 | BIN: SD` or `Host: 1.70-r4 | BIN: CFB`. Both `Z72APP.CFG` and the module’s companion files use the card shown on that line.
 
 ![相机显示 SD 模块版本和宿主固件版本 / Camera menu showing the SD module version and host firmware revision](images/host-firmware-version.jpg)
 
 ## 版本更新 / Version history
+
+### v0.28.0
+
+- 识别发布的 `1.70-r4` 宿主并显示模块加载卡。
+- Identifies the released `1.70-r4` host and shows which card supplied the module.
 
 ### v0.1.0-preview.35
 

@@ -17,7 +17,7 @@ fn builds_the_verified_release_without_external_tools() {
         serde_json::from_slice(&fs::read(report.manifest).unwrap()).unwrap();
     assert_eq!(manifest["package_sha256"], report.sha256);
     assert_eq!(manifest["roundtrip_verified"], true);
-    assert_eq!(manifest["max_module_file_bytes"], 1_048_576);
-    assert_eq!(manifest["max_module_memory_bytes"], 4_194_304);
+    assert_eq!(manifest["max_module_file_bytes"], 4_194_304);
+    assert_eq!(manifest["max_module_memory_bytes"], 12_582_912);
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2);
 }

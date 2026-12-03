@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-Nikon Z 7II C 1.70 安装 SD 加载宿主后，可通过设定菜单的「FTP 上传」将 CFexpress／XQD 或 SD 卡上的 JPEG、NEF、MOV 和 MP4 传到 FTP 服务器。更换组合模块时，SD 卡根目录已有的 `Z72APP.CFG` 和 FTP 配置可以保留。
+Nikon Z 7II C 1.70 安装加载宿主后，可通过设定菜单的「FTP 上传」将 CFexpress／XQD 或 SD 卡上的 JPEG、NEF、MOV 和 MP4 传到 FTP 服务器。更换组合模块时，加载卡根目录已有的 `Z72APP.CFG` 和 FTP 配置可以保留。
 
 FTP 上传、触屏双击选图和 4 MiB TCP 发送缓冲均已在 Z 7II C 1.70 上实机验证。
 
@@ -51,7 +51,7 @@ New-NetFirewallRule -DisplayName 'Nikon Z 7II FileZilla FTP' -Direction Inbound 
 
 ![FTP 选图界面显示六张缩略图以及选择、缩放和确认操作](images/z7ii-ftp-thumbnail-selection.jpg)
 
-配置文件保存在 SD 卡根目录，分别为 `Z72FTP.CFG`、`Z72FTP2.CFG`、`Z72FTP3.CFG`。密码以明文保存在卡上，分享 SD 卡内容前请留意这些配置文件。
+配置文件保存在加载模块的卡根目录，分别为 `Z72FTP.CFG`、`Z72FTP2.CFG`、`Z72FTP3.CFG`。密码以明文保存在卡上，分享该卡内容前请留意这些配置文件。
 
 | 选项 | 行为 |
 | --- | --- |
@@ -83,14 +83,14 @@ FileZilla Server 收到 `STOR` 并回复 `226` 表示上传完成。若先看到
 
 ## English
 
-The SD extension adds **Setup menu → FTP upload** on the Nikon Z 7II C 1.70 with the SD loader installed. It uploads JPEG, NEF, MOV, and MP4 files from the `DCIM` folders on CFexpress/XQD and SD cards. Each file must be smaller than 4 GiB.
+The extension adds **Setup menu → FTP upload** on the Nikon Z 7II C 1.70 with the loader host installed. It uploads JPEG, NEF, MOV, and MP4 files from the `DCIM` folders on CFexpress/XQD and SD cards. Each file must be smaller than 4 GiB.
 
 FTP upload, touchscreen double-tap selection, and the 4 MiB TCP send buffer were verified on a Z 7II running C 1.70.
 
 1. Join the camera hotspot from the PC, or connect both devices to the same LAN using the camera's **Connect to PC → Network settings**. Run `ipconfig` on the PC and use the IPv4 address of the adapter on that LAN. You can connect before or after starting a manual upload. The camera waits for Wi‑Fi and lets you retry pending photos if the connection takes too long.
 2. In FileZilla Server, allow plain FTP in **Server → Configure → Server listeners** on TCP port `21` or the port you choose. Under **Protocol settings → FTP and FTP over TLS (FTPS) → Passive mode**, set a custom range such as `49160–49169`. Enable a password-protected user and map the virtual path `/` to a local upload folder with **Read + Write** access. Use IPv4 on a trusted LAN because plain FTP sends credentials and files without encryption. [FileZilla listeners](https://filezillapro.com/docs/server/advanced-options/setting-up-ftp-listeners-and-connection-security/) · [Passive mode](https://filezillapro.com/docs/server/advanced-options/filezilla-server-passive-mode/) · [Mount points](https://filezillapro.com/docs/server/advanced-options/how-to-edit-mount-points-virtual-native-paths/)
 3. In Windows **Settings → Network & internet → Wi‑Fi** (or **Ethernet**), set the connected network profile to **Private**. Run the [PowerShell example](#将-windows-网络设为专用并放行端口) as administrator. Set the adapter, local PC address, remote camera address, program path, control port and passive TCP range to match your setup. [Firewall rule reference](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule?view=windowsserver2025-ps)
-4. On the camera, choose one of the three profiles under **FTP upload → Network settings**, then **Edit active profile**. Enter the server as `IPv4:port`, the user name, password and optional virtual destination folder, then save. Profiles are stored on the SD card, including their passwords.
+4. On the camera, choose one of the three profiles under **FTP upload → Network settings**, then **Edit active profile**. Enter the server as `IPv4:port`, the user name, password and optional virtual destination folder, then save. Profiles are stored on the card that loads the module, including their passwords.
 5. In **Select photos**, you can select images from both card slots in the same grid. **Double-tap a thumbnail to quickly select or deselect it**. Use W (Q) to mark a file with the buttons and X (+) to zoom in. Marks are retained when you leave and reopen the picker. Press OK to add the selection to the upload queue. The playback i menu also offers **Mark/unmark for FTP**.
 6. Choose **Start upload**. **Transfer status** shows progress and lets you cancel or send queued files. **Options** lets you send an entire folder from either card, clear pending selections, choose whether to replace files with the same name, and send newly saved photos automatically. **JPEG only** omits the NEF from a RAW+JPEG pair and still allows standalone NEFs.
 

@@ -1,40 +1,40 @@
 # Z7II Extensions
 
-简体中文 | [English](README.en.md)
+简体中文 | [English](README.en.md) | [快速开始](docs/quick-start.md)
 
-Nikon Z 7II C 1.70 的 SD 卡原生 C 扩展框架，开机自动加载卡上的模块。
+Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块。只需刷入一次宿主固件,之后只需要通过更换卡上模块实现功能更新.
 
 ## 当前功能
 
-| 功能                                                   | 说明                                                                                   | 状态        |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------- | ----------- |
-| [取景网格](docs/framing-grid.md)                        | 关闭、2×2、3×3、4×4、黄金分割，支持保存设置                                         | 已实机验证  |
-| [直方图与水平仪同显](docs/histogram-horizon.md)         | 照片模式下，后屏和电子取景器均可同时显示实时直方图与水平仪                             | 已实机验证  |
-| [后屏竖拍界面](docs/portrait-ui.md)                     | 照片／视频拍摄信息、音频电平、i 菜单和直方图随相机方向转正                             | 已实机验证  |
-| [倒置照片回放](docs/inverted-playback.md)               | JPG／NEF 自动转正，播放菜单提供独立开关，默认开启                                      | 已实机验证  |
-| [照片拍摄加亮显示](docs/photo-highlights.md)            | LCD 与取景器的独立照片斑马纹，支持两种图案和八档阈值                                   | 已实机验证  |
-| [自定义 DISP 页面](docs/custom-disp.md)                 | 照片 LCD 页面开关、四套预设、八项拍摄信息、原厂滚动列表及参数信息页                    | 已实机验证  |
-| [焦距显示](docs/focal-length.md)                        | 手动变焦镜头的实时焦距（需电子通信），支持独立 DISP 开关                               | 已实机验证  |
-| [电量百分比显示](docs/battery-percent.md)               | 照片及视频 LCD 电池框内透明底百分比，全局开关默认关闭                                  | 已实机验证  |
-| [解除录像时长限制](docs/movie-recording-limit.md)       | 普通视频突破 29:59，已验证 1080/60p 连续录制 38:52                                     | 已实机验证  |
-| [视频慢门](docs/movie-slow-shutter.md)                  | 视频 M 档在 FX 1080p 和 4K 下扩展快门速度，最长 1 秒                                   | 已实机验证  |
-| [RAW 视频录制](docs/movie-raw.md)                       | 机内录制 RAW12 ZRV，支持普通视频双录、分段和 CinemaDNG 导出                            | 已实机验证  |
-| [视频自动方向](docs/video-rotation.md)                  | 开档时锁定方向，写入 MOV／MP4 视频轨元数据                                             | 已实机验证  |
-| [风味灵活颜色](docs/flexible-color.md)                  | 照片 i 菜单支持 SD 卡 NP3 的 B 插槽、实时预览和开机恢复                                | 已实机验证  |
-| [预拍摄](docs/jpeg-pre-capture.md)                      | 支持 JPEG、RAW＋JPEG 和四档时长，可由半按或 AF-ON 启动，全按沿用同一次 H+ 连拍         | 已实机验证  |
-| [陷阱对焦](docs/trap-focus.md)                          | 原厂合焦后自动拍摄，支持按键启动、持续检测和每次拍摄张数                               | 已实机验证  |
-| [静音拍摄快门声音](docs/shutter-sound.md)               | 从 SD 卡读取自定义 WAV，支持试听、五档音量和连拍播放设置                               | 已实机验证  |
-| [筛选的播放](docs/filtered-playback.md)                 | 按保护状态、影像类型、评级和日期筛选全屏及缩略图播放                                   | 已实机验证  |
-| [AF 区域快捷切换](docs/af-area-shortcut.md)             | 原厂自定义控制中为五个按键分配照片 AF 区域，按一次切换并保持                           | 已实机验证  |
-| [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 独立调整两个照片 AF 区域的宽度、高度和主体识别，支持 i 菜单、波轮与按键快捷切换        | 已实机验证  |
-| [主体跟踪](docs/subject-tracking.md)                    | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                        | 已实机验证  |
-| [对焦改进](docs/focus-improvements.md)                  | 主体短暂遮挡后辅助找回，设定菜单提供开关，默认关闭                                     | 已实机验证  |
-| [像素变化拍摄](docs/pixel-shift.md)                     | 机身防抖移位拍摄 4／8／16／32 张 NEF，支持机内和尼康工坊合成                           | 已实机验证  |
-| [WiFi 设置](docs/wifi-settings.md)                      | 统一子菜单，包含地区选择与80 MHz热点开关，支持5 GHz STA与Wi-Fi 5 AP                    | 已实机验证  |
-| [FTP 上传](docs/ftp-upload.md)                          | 在同一六宫格勾选两张卡的照片和视频，批量上传，支持 4 MiB 发送缓冲                      | 已实机验证  |
-| [浏览器相册](docs/browser-gallery.md)                   | 浏览 CFexpress／XQD 和 SD 照片，按卡槽、星级、保护状态和日期筛选，下载 JPG／NEF 原文件 | 已实机验证  |
-| [构图辅助](docs/composition-reference.md)               | 六格预览选图，支持从浏览器编辑上传，按键在照片取景中叠加参考图并可调整不透明度         | 已实机验证  |
-| [菜单本地化](docs/menu-localization.md)                 | 扩展设置支持简体中文、繁体中文和英文标签                                               | 已实机验证  |
+| 功能                                                   | 说明                                                                                   | 状态       |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------- | ---------- |
+| [取景网格](docs/framing-grid.md)                        | 关闭、2×2、3×3、4×4、黄金分割，支持保存设置                                         | 已实机验证 |
+| [直方图与水平仪同显](docs/histogram-horizon.md)         | 照片模式下，后屏和电子取景器均可同时显示实时直方图与水平仪                             | 已实机验证 |
+| [后屏竖拍界面](docs/portrait-ui.md)                     | 照片／视频拍摄信息、音频电平、i 菜单和直方图随相机方向转正                             | 已实机验证 |
+| [倒置照片回放](docs/inverted-playback.md)               | JPG／NEF 自动转正，播放菜单提供独立开关，默认开启                                      | 已实机验证 |
+| [照片拍摄加亮显示](docs/photo-highlights.md)            | LCD 与取景器的独立照片斑马纹，支持两种图案和八档阈值                                   | 已实机验证 |
+| [自定义 DISP 页面](docs/custom-disp.md)                 | 照片 LCD 页面开关、四套预设、八项拍摄信息、原厂滚动列表及参数信息页                    | 已实机验证 |
+| [焦距显示](docs/focal-length.md)                        | 手动变焦镜头的实时焦距（需电子通信），支持独立 DISP 开关                               | 已实机验证 |
+| [电量百分比显示](docs/battery-percent.md)               | 照片及视频 LCD 电池框内透明底百分比，全局开关默认关闭                                  | 已实机验证 |
+| [解除录像时长限制](docs/movie-recording-limit.md)       | 普通视频突破 29:59，已验证 1080/60p 连续录制 38:52                                     | 已实机验证 |
+| [视频慢门](docs/movie-slow-shutter.md)                  | 视频 M 档在 FX 1080p 和 4K 下扩展快门速度，最长 1 秒                                   | 已实机验证 |
+| [RAW 视频录制](docs/movie-raw.md)                       | 机内录制 RAW12 ZRV，支持普通视频双录、分段和 CinemaDNG 导出                            | 已实机验证 |
+| [视频自动方向](docs/video-rotation.md)                  | 开档时锁定方向，写入 MOV／MP4 视频轨元数据                                             | 已实机验证 |
+| [风味灵活颜色](docs/flexible-color.md)                  | 照片 i 菜单支持 SD 卡 NP3 的 B 插槽、实时预览和开机恢复                                | 已实机验证 |
+| [预拍摄](docs/jpeg-pre-capture.md)                      | 支持 JPEG、RAW＋JPEG 和四档时长，可由半按或 AF-ON 启动，全按沿用同一次 H+ 连拍         | 已实机验证 |
+| [陷阱对焦](docs/trap-focus.md)                          | 原厂合焦后自动拍摄，支持按键启动、持续检测和每次拍摄张数                               | 已实机验证 |
+| [静音拍摄快门声音](docs/shutter-sound.md)               | 从 SD 卡读取自定义 WAV，支持试听、五档音量和连拍播放设置                               | 已实机验证 |
+| [筛选的播放](docs/filtered-playback.md)                 | 按保护状态、影像类型、评级和日期筛选全屏及缩略图播放                                   | 已实机验证 |
+| [AF 区域快捷切换](docs/af-area-shortcut.md)             | 原厂自定义控制中为五个按键分配照片 AF 区域，按一次切换并保持                           | 已实机验证 |
+| [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 独立调整两个照片 AF 区域的宽度、高度和主体识别，支持 i 菜单、波轮与按键快捷切换        | 已实机验证 |
+| [主体跟踪](docs/subject-tracking.md)                    | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                        | 已实机验证 |
+| [对焦改进](docs/focus-improvements.md)                  | 主体短暂遮挡后辅助找回，设定菜单提供开关，默认关闭                                     | 已实机验证 |
+| [像素变化拍摄](docs/pixel-shift.md)                     | 机身防抖移位拍摄 4／8／16／32 张 NEF，支持机内和尼康工坊合成                           | 已实机验证 |
+| [WiFi 设置](docs/wifi-settings.md)                      | 统一子菜单，包含地区选择与80 MHz热点开关，支持5 GHz STA与Wi-Fi 5 AP                    | 已实机验证 |
+| [FTP 上传](docs/ftp-upload.md)                          | 在同一六宫格勾选两张卡的照片和视频，批量上传，支持 4 MiB 发送缓冲                      | 已实机验证 |
+| [浏览器相册](docs/browser-gallery.md)                   | 浏览 CFexpress／XQD 和 SD 照片，按卡槽、星级、保护状态和日期筛选，下载 JPG／NEF 原文件 | 已实机验证 |
+| [构图辅助](docs/composition-reference.md)               | 六格预览选图，支持从浏览器编辑上传，按键在照片取景中叠加参考图并可调整不透明度         | 已实机验证 |
+| [菜单本地化](docs/menu-localization.md)                 | 扩展设置支持简体中文、繁体中文和英文标签                                               | 已实机验证 |
 
 ## 已知问题
 
@@ -55,33 +55,29 @@ Wi-Fi 设置的[使用限制与风险声明](docs/wifi-settings.md#important-lim
 
 ## 查看模块和宿主固件版本
 
-在 `v0.1.0-preview.26`版本之后可以在设定菜单的最后一个选项:"自定义固件版本"里中看到模块版本.
-
-在 `v0.1.0-preview.35`版本之后可以在设定菜单的最后一个选项:"自定义固件版本"里中看到宿主固件版本.
-
-如果你下载了 `v0.1.0-preview.35`之后显示的宿主固件版本是 `1.70-r2` 或者之前,建议使用最新的宿主构建器升级到 `1.70-r3`,`1.70-r3` 修复了一个在首次启动的时候,如果 i 灯读取完后一段时间开机有概率出现取景异常的问题.
+「设定菜单 → 自定义固件版本」显示模块和宿主版本。使用 `1.70-r4` 时，`BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。 [版本页说明](docs/firmware-version.md)
 
 ![宿主固件版本](docs/images/host-firmware-version.jpg)
 
 ## 使用
 
-使用扩展前须安装本仓库提供的 SD 加载宿主。之后只需要更改 SD 卡中的 Z72APP.BIN 文件即可,无需再次刷入固件。
-
-新版宿主修复了装回电池后首次开机可能缺失扩展菜单、取景网格显示异常的问题，已通过实机验证。开机后扩展仍在后台加载。安装首启修复需用新版生成器重新生成并安装宿主固件。[下载 Windows 宿主固件生成器](releases/build-master.exe)
+使用扩展前须安装本仓库提供的加载宿主。`1.70-r4` 支持从 SD 或 CFexpress Type B 卡加载，旧版宿主从 SD 加载。安装宿主后，更新模块只需替换卡上的 `Z72APP.BIN`。 [下载 Windows 宿主固件生成器](releases/build-master.exe)
 
 如果要自己构建固件升级包的生成方法见[构建](#构建)。
 
 1. 等待存储卡访问结束，关机并取出存储卡。
-2. 将 [Z72APP.BIN](releases/latest/Z72APP.BIN) 放到 SD 卡根目录，已有 `Z72APP.CFG` 可保留。
+2. 将 `Z72APP.BIN` 放到要加载的卡根目录。已有 `Z72APP.CFG` 可继续使用，快门音、构图参考和 NP3 等配套文件与模块放在同一张卡。 [下载 Z72APP.BIN](releases/latest/Z72APP.BIN)
 3. 装回卡和电池，等待到 i 按键旁边的读取灯灭了再开机。
 
 [最新发布包](releases/latest/) · [版本号](releases/latest/VERSION) · [SHA-256 校验](releases/latest/SHA256SUMS)
+
+双卡都已就绪且都有 BIN 时，`1.70-r4` 优先加载 SD 上的模块。配置和配套文件始终跟随本次加载模块的卡。
 
 替换或移除模块请完整断电。只加载可信模块。
 
 ## 构建
 
-构建组合 SD 模块需要 Python 3.12，以及 PATH 中的 LLVM `clang`、`ld.lld`。Clang 须支持 `#embed`。请选择尚未存在的输出文件。
+构建组合模块需要 Python 3.12，以及 PATH 中的 LLVM `clang`、`ld.lld`。Clang 须支持 `#embed`。请选择尚未存在的输出文件。
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
@@ -91,7 +87,7 @@ python -B tools/module.py plugins/combined.c plugins/movie_raw/movie_raw.c plugi
 
 `host/` 为宿主源码，`sdk/` 为模块接口，`plugins/` 为插件实现。
 
-宿主和模块构建器支持最大 **1 MiB 的 `Z72APP.BIN` 文件**，镜像与 BSS 合计最大 **4 MiB**。文件上限包含文件头和重定位表。
+`1.70-r4` 宿主支持最大 **4 MiB 的 `Z72APP.BIN` 文件**，镜像与 BSS 合计最大 **12 MiB**。仓库的组合模块构建器采用 **1 MiB / 4 MiB** 上限，以兼容 `1.70-r2` 和 `1.70-r3`。文件上限包含文件头和重定位表。
 
 独立 Windows 图形界面程序可直接下载 [build-master.exe](releases/build-master.exe)（[SHA-256 校验](releases/SHA256SUMS)）。程序按 Windows 显示语言自动选择中文或英文，提供原厂固件和输出位置选择，内置二进制补丁与升级包校验逻辑，生成完整升级包和 JSON 校验报告。Rust 源码位于 `tools/build-master`。
 
@@ -112,7 +108,7 @@ New-Item -ItemType Directory -Force artifacts | Out-Null
 python -B tools/build-master.py --stock-package "path/to/original/Z7_2_0170.bin" --output artifacts/Z7_2_0170.bin
 ```
 
-此命令使用内置补丁复现当前发布的 1 MiB / 4 MiB 宿主，只依赖 Python 标准库。
+此命令使用内置补丁复现当前发布的 `1.70-r4` 宿主，只依赖 Python 标准库。
 
 编译宿主源码可使用 `tools/build.py`，生成相同的完整固件升级包。需要精确匹配的原版 C 1.70 升级包，以及 LLVM `clang`、`ld.lld`、`llvm-objcopy`、`llvm-nm`：
 

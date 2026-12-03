@@ -1,4 +1,4 @@
-"""Reproduce the verified complete Z7II C 1.70 SD-host update package."""
+"""Reproduce the verified complete Z7II C 1.70 r4 host update package."""
 import argparse
 import binascii
 import hashlib
@@ -13,16 +13,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 0x10020000
 APPEND = 0x12497B78
-HOOKS = ((0x1044E010, 10, 'extension_init_hook'),
-         (0x105AFC44, 8, 'extension_grid_source'),
-         (0x105B010E, 10, 'extension_grid_enable'))
+HOOKS = ((0x1044E010, 10, 'extension_init_hook'),)
 STOCK_SHA = '478caf02dba41fa9144c0c4b6e1a051dc556d40e51a79a308bdd1169efb9dbbe'
 STOCK_PACKAGE_SHA = 'fc0e94f57500a1f0e287c6b9a036c81a5ffceccb8432a377d645b3fa35a19b6a'
-VERIFIED_MASTER_SHA = '09ada22c0bd15c1deb8b182980aa1d81dd1b91115717c95b051e7bc173acb26f'
-VERIFIED_PACKAGE_SHA = '91a205c8d58ae1cd663976c00a679de8f315db8317597fcfdde66bc18e28726a'
+VERIFIED_MASTER_SHA = '5bae88f0f74034f308af9b2fdee4122f4a3f53caca886fb90c8032beab88b2f3'
+VERIFIED_PACKAGE_SHA = '79ea7c15d78cda1e44e726123ec2ca74cec6d639eb4b50be5b4a1aac59b1c0c3'
 # Public header digest from the verified update, not private signing material.
 # Valid only for the exact package bound by VERIFIED_PACKAGE_SHA.
-VERIFIED_HEADER = bytes.fromhex('5d81f6db10e74baf36f743b6ca2f1ad130be2c98')
+VERIFIED_HEADER = bytes.fromhex('6d9ede1483db45691d730494f27d3242fadfc011')
 
 # Static container encoding tables for C 1.70; not private signing material.
 ENCODING_TABLES = bytes.fromhex(
@@ -210,7 +208,8 @@ def main(host_builder=build_host):
     report.update(stock_package_sha256=sha(stock_package), package_sha256=sha(packed),
                   package_bytes=len(packed), only_master_changed=True,
                   roundtrip_verified=True, matches_verified_release=True,
-                  camera_verified=True)
+                  camera_verified=True, host_version='1.70-r4',
+                  max_module_file_bytes=4_194_304, max_module_memory_bytes=12_582_912)
     with args.output.open('xb') as output:
         output.write(packed)
     with manifest.open('x', encoding='utf-8') as output:

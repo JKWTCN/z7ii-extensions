@@ -23,13 +23,13 @@ _Static_assert(Z72_FTP_FILE_LABEL_UNITS>=FTP_PATH_BYTES-8u+2u,"FTP photo label w
 enum { FTP_IMAGE_SLOT=0xb1888a9cu, FTP_IMAGE_CALLBACK=0x106d2f6du, FTP_IMAGE_CLOSED=0x041f0002u };
 struct ftp_cursor { struct dcim_folder folder; z72_u32 id; };
 struct ftp_photo { z72_u32 id; char path[FTP_PATH_BYTES]; };
-static const char *const ftp_profiles[FTP_CONFIGS]={
+static char ftp_profiles[FTP_CONFIGS][sizeof("B:\\Z72FTP2.CFG")]={
     "B:\\Z72FTP.CFG","B:\\Z72FTP2.CFG","B:\\Z72FTP3.CFG"
 };
-static const char *const ftp_backups[FTP_CONFIGS]={
+static char ftp_backups[FTP_CONFIGS][sizeof("B:\\Z72FTP2.CFG")]={
     "B:\\Z72FTP.BAK","B:\\Z72FTP2.BAK","B:\\Z72FTP3.BAK"
 };
-static const char *const ftp_temporary[FTP_CONFIGS]={
+static char ftp_temporary[FTP_CONFIGS][sizeof("B:\\Z72FTP2.CFG")]={
     "B:\\Z72FTP.TMP","B:\\Z72FTP2.TMP","B:\\Z72FTP3.TMP"
 };
 static struct ftp_config ftp_draft;

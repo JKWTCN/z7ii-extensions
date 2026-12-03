@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-在照片 i 菜单的「设定优化校准」中，可直接选用 SD 卡上的兼容 NP3。B 插槽从 B‑1 开始编号，与机内 C 插槽独立，最多显示 99 份预设。模块从 SD 卡根目录的 `CUSTOMPC` 读取预设，目录缺失时会自动创建。支持使用英文文件名和预设名称的 0310 灵活色彩配方，以及无自定义曲线的 0310 创意优化校准 Red 文件。Red 沿用相机的原厂处理路径。
+在照片 i 菜单的「设定优化校准」中，可直接选用模块加载卡上的兼容 NP3。B 插槽从 B‑1 开始编号，与机内 C 插槽独立，最多显示 99 份预设。模块从加载卡根目录的 `CUSTOMPC` 读取预设，目录缺失时会自动创建。支持使用英文文件名和预设名称的 0310 灵活色彩配方，以及无自定义曲线的 0310 创意优化校准 Red 文件。Red 沿用相机的原厂处理路径。
 
 用方向键、触摸或波轮浏览时可直接预览。确认后，照片 i 菜单显示当前 B 编号，选择保存在 `CUSTOMPC/Z72BSEL.CFG`。开机优先通过 `CUSTOMPC/Z72BSEL.IDX` 读取并核对上次的 NP3，在取景条件就绪时提前恢复。索引无法使用时重新扫描目录。
 
@@ -20,9 +20,9 @@ SD 卡根目录 `CUSTOMPC` 版已于 2026-11-27 通过 Z 7II 实机验证。以�
 
 ARM 模拟验证了启动直读、提前恢复和补发表的重试条件。六份配方的解析和色表生成指令数减少约 85%–87%，RGB 和色度表与优化前逐字节一致。
 
-## SD 卡校准文件
+## 校准文件
 
-将 `Z72NPCAL.BIN` 放到 SD 卡根目录，与 `Z72APP.BIN` 放在一起。原始 NP3 放在 `CUSTOMPC`，复制后完整关机再开机。相机按 NP3 的字节长度和内容指纹匹配校准，重命名文件或调整 B 槽顺序也能匹配。修改 NP3 内容后，使用新内容重新拟合对应记录。
+将 `Z72NPCAL.BIN` 放到加载卡根目录，与 `Z72APP.BIN` 放在一起。原始 NP3 放在 `CUSTOMPC`，复制后完整关机再开机。相机按 NP3 的字节长度和内容指纹匹配校准，重命名文件或调整 B 槽顺序也能匹配。修改 NP3 内容后，使用新内容重新拟合对应记录。
 
 [模块](../releases/latest/Z72APP.BIN) · [校准文件](../releases/latest/Z72NPCAL.BIN) · [SHA-256 校验](../releases/latest/SHA256SUMS)
 
@@ -45,7 +45,7 @@ ARM 模拟验证了启动直读、提前恢复和补发表的重试条件。六�
 
 ## English
 
-Photo **i → Set Picture Control** displays compatible SD presets as B slots, numbered independently of the camera’s C slots. The module supports up to 99 presets. Use ASCII filenames and preset names under `CUSTOMPC` at the root of the SD card. The module creates the folder if it is missing. It accepts Flexible Color NP3 version 0310 and version 0310 Creative Picture Control Red files with no custom curve. Red uses the camera’s native processing.
+Photo **i → Set Picture Control** displays compatible presets from the module’s card as B slots, numbered independently of the camera’s C slots. The module supports up to 99 presets. Use ASCII filenames and preset names under `CUSTOMPC` at the root of the card that loads the module. The module creates the folder if it is missing. It accepts Flexible Color NP3 version 0310 and version 0310 Creative Picture Control Red files with no custom curve. Red uses the camera’s native processing.
 
 Browse with the multi selector, touch screen, or command dial to preview presets. On startup the module uses `CUSTOMPC/Z72BSEL.IDX` to read and verify the last NP3 selected in `CUSTOMPC/Z72BSEL.CFG`. It restores the preset once live view is ready and scans the directory if it cannot use the index.
 
@@ -59,9 +59,9 @@ Mean ΔE76 is calculated over flat areas in the 720×480 comparisons. In this sc
 
 ARM emulation verified direct startup reads, early restoration, and retry conditions. Parsing and table generation executed 85%–87% fewer instructions across six presets and produced byte-identical RGB and chroma tables.
 
-### SD calibration file
+### Calibration file
 
-Put `Z72NPCAL.BIN` beside `Z72APP.BIN` at the root of the SD card and keep the original presets in `CUSTOMPC`. Fully power the camera off and on. The module matches each preset by file length and content fingerprint. Renaming or reordering the files preserves the match. If you edit a preset, fit a new record for its updated content.
+Put `Z72NPCAL.BIN` beside `Z72APP.BIN` at the root of the card that loads the module and keep the original presets in `CUSTOMPC`. Fully power the camera off and on. The module matches each preset by file length and content fingerprint. Renaming or reordering the files preserves the match. If you edit a preset, fit a new record for its updated content.
 
 [Module](../releases/latest/Z72APP.BIN) · [Calibration file](../releases/latest/Z72NPCAL.BIN) · [SHA-256 checksums](../releases/latest/SHA256SUMS)
 

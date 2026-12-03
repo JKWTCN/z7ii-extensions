@@ -17,7 +17,7 @@
 | 开始拍摄延迟     | 关闭、1 秒、2 秒、3 秒、5 秒、10 秒       | 10 秒 |
 | 拍摄间隔         | 0 秒、1 秒、2 秒、3 秒、5 秒、10 秒、关闭 | 0 秒 |
 
-「开启（连续）」下，每次全按快门启动一组。「开启（单组）」仅启动一组，结束后自动关闭。拍摄间隔设为「0 秒」或「关闭」时，等上一张写卡完成并且传感器移到下一位置后立即拍摄。连续模式开关、张数、延迟和间隔保存在 SD 卡的 `Z72APP.CFG` 中，开机时恢复。单组模式每次开机后可重新启用。
+「开启（连续）」下，每次全按快门启动一组。「开启（单组）」仅启动一组，结束后自动关闭。拍摄间隔设为「0 秒」或「关闭」时，等上一张写卡完成并且传感器移到下一位置后立即拍摄。连续模式开关、张数、延迟和间隔保存在加载模块的卡上的 `Z72APP.CFG` 中，开机时恢复。单组模式每次开机后可重新启用。
 
 ### 机内合成
 
@@ -36,7 +36,7 @@
 
 2026-12-01 的 16 张实机测试中，输出 JPEG 约 **4 分钟**，输出 DNG 约 **8 分钟**。
 
-「半格位移校准」可单独设定 X 和 Y，默认值分别为 11 和 9，设置保存在 SD 卡的 `Z72APP.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
+「半格位移校准」可单独设定 X 和 Y，默认值分别为 11 和 9，设置保存在加载模块的卡上的 `Z72APP.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
 
 从 `v0.1.0-preview.53` 起，**位移标定**可为 4、8、16、32 张分别自动标定。每次拍摄优先读取当前档位的有效标定表。[机内自动标定和 CSV 核对](IBIS-calibration.md#机内自动标定)
 
@@ -66,7 +66,7 @@ Pixel shift shooting on the Nikon Z 7II C 1.70 moves the sensor between exposure
 | Start delay      | Off, 1 s, 2 s, 3 s, 5 s, 10 s         | 10 s    |
 | Shot interval    | 0 s, 1 s, 2 s, 3 s, 5 s, 10 s, Off    | 0 s     |
 
-In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `Z72APP.CFG` on the SD card. Single-set mode can be armed again after power-up.
+In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `Z72APP.CFG` on the card that loads the module. Single-set mode can be armed again after power-up.
 
 ### In-camera merge
 
@@ -85,7 +85,7 @@ On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.0
 
 In the December 1, 2026 camera test, merging 16 shots took about **4 minutes** for JPEG and **8 minutes** for DNG.
 
-**Half-step calibration** lets you set X and Y separately. The defaults are 11 and 9. The SD card's `Z72APP.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
+**Half-step calibration** lets you set X and Y separately. The defaults are 11 and 9. The module card's `Z72APP.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
 
 From `v0.1.0-preview.53`, **Shift calibration** can automatically calibrate each of the four shot counts. Each series uses the active profile for its shot count when available. [In-camera calibration and CSV review](IBIS-calibration.md#in-camera-automatic-calibration)
 

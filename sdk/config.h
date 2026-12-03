@@ -7,9 +7,10 @@
 #include "composition_reference_format.h"
 #include "movie_raw.h"
 
-/* C 1.70 synchronous file-object API, on the SD volume only. */
+/* C 1.70 synchronous file-object API. */
 #define Z72_CFG_FN(a, result, ...) ((result (*)(__VA_ARGS__))(a))
 #define Z72_CFG_OK 0x043a0080u
+static char z72_config_path[]="B:\\Z72APP.CFG";
 #define Z72_CFG_MAGIC 0x3147525au /* ZRG1 */
 #define Z72_CFG_NO_GRID 0xffffffffu
 #define Z72_DISP_PAGES 4u
@@ -157,7 +158,7 @@ static inline struct z72_config z72_config_load(void)
     z72_u32 file[10],actual=0;
     _Alignas(64) z72_u32 data[80];
     for(z72_u32 i=0;i<10;++i) ((volatile z72_u32 *)file)[i]=0;
-    Z72_CFG_FN(0x104d3c01,void,z72_u32 *,const char *)(file,"B:\\Z72APP.CFG");
+    Z72_CFG_FN(0x104d3c01,void,z72_u32 *,const char *)(file,z72_config_path);
     if(Z72_CFG_FN(0x104d3c05,z72_u32,z72_u32 *,z72_u32,z72_u32)(file,0,0)!=Z72_CFG_OK)
         return config;
     z72_u32 size=file[6],result=1;
@@ -411,7 +412,7 @@ static inline z72_u32 z72_config_save(struct z72_config config)
     data[68]=config.movie_slow_shutter;
     data[69]=~data[68];
     struct { z72_u32 kind; void *buffer; z72_u32 capacity; } request={1,data,size};
-    int opened=Z72_CFG_FN(0x105beb2b,int,const char *,z72_u32)("B:\\Z72APP.CFG",0);
+    int opened=Z72_CFG_FN(0x105beb2b,int,const char *,z72_u32)(z72_config_path,0);
     if(opened<0) return (z72_u32)opened;
     Z72_CFG_FN(0x1034f9ed,void,void *,z72_u32)(data,sizeof(data));
     z72_u32 result=Z72_CFG_FN(0x105bea79,z72_u32,int,void *,z72_u32,z72_u32 *)(opened,&request,size,&actual);

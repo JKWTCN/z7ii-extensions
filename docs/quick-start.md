@@ -1,0 +1,126 @@
+# 快速开始 / Quick Start
+
+[简体中文](#简体中文) | [English](#english)
+
+## 简体中文
+
+### 使用前说明
+
+**刷机有风险，请谨慎操作。修改版固件和原生模块可能导致死机、数据丢失、硬件损坏，甚至相机无法启动（变砖），可能需要专业维修。** 已有实机验证不代表所有相机和使用场景均安全。
+
+操作前请备份数据，核对机型、固件版本及文件校验值，确保电量充足，切勿中断固件更新。如果无法理解或接受上述风险，请勿刷入或使用。使用风险由使用者自行承担；本项目不提供任何担保，详见 [MIT 许可证](../LICENSE)。
+
+本项目只需刷入一次宿主固件,之后只需要通过更换卡上模块实现功能更新.
+
+最新宿主固件为  1.70-r4, 如果「设定菜单 → 自定义固件版本」显示的不是此版本,建议更新到此版本.
+
+### 刷入宿主固件
+
+#### 下载最新固件生成器
+
+在 [最新构建](https://github.com/JKWTCN/z7ii-extensions/releases) 中找到最新的版本.下载最新的 [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/blob/main/releases/build-master.exe)
+
+![在 GitHub Release 中下载 build-master.exe](images/quick-start/download-build-master.png)
+
+#### 下载尼康原厂固件
+
+目前尼康原厂固件最新版本为 C 1.70 ,选择 Windows 版本进行下载.
+
+#### 构建宿主固件
+
+打开 [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/blob/main/releases/build-master.exe),然后选中原厂 C 1.70 固件位置和输出宿主固件位置,点击生成宿主固件.
+
+生成成功后在选择的输出位置找到宿主固件.
+
+![宿主固件生成成功界面](images/quick-start/build-host-firmware.png)
+
+#### 刷入宿主固件
+
+把宿主固件复制到卡根目录,刷入流程和尼康原厂流程一致.
+
+> 刷入前请检查电池电量足够,并且中途不要关机.
+> 建议拔插副厂镜头和转接环.
+> 如果已经存在 Z72APP.BIN 的话,建议升级的时候暂时移除 Z72APP.BIN.
+> 不要在晚上刷机.
+
+### 复制模块
+
+复制 [release](https://github.com/JKWTCN/z7ii-extensions/tree/main/releases/latest) 文件夹中内容或者 [github release ](https://github.com/JKWTCN/z7ii-extensions/releases)中最新版本的 zip 解压到卡的根目录.
+
+> 本项目的模块读取顺序是 SD 卡槽 > CFB 卡槽,如果你只有 SD 或者 CFB 卡有模块的话,会只读取 SD 或者 CFN. 如果你 SD 和 CFB 都有模块的话,会只读取 SD 卡的.
+
+![在 GitHub Release 中下载模块 ZIP](images/quick-start/download-module-zip.png)
+
+复制好后,你的卡的根目录应该是这样子的.
+
+![复制模块后的存储卡根目录](images/quick-start/card-root-after-copy.png)
+
+| 名字                      | 用途                                            |
+| ------------------------- | ----------------------------------------------- |
+| Z72APP.BIN                | 核心模块,移除后恢复原厂功能                     |
+| Z72NPCAL.BIN              | 风味灵活颜色校准文件,如果不使用该功能,可不复制. |
+| SHUTTER1.WAV-SHUTTER5.WAV | 5 个自定义快门声样例                            |
+
+开机后在 「设定菜单 → 自定义固件版本」就可以看到宿主版本和模块版本.
+
+## English
+
+### Before you begin
+
+**Flash at your own risk. Modified firmware and native modules can cause crashes, data loss, hardware damage, or an unbootable camera (bricking). Professional repair may be required.** Testing on a camera cannot guarantee safe operation on every camera or in every situation.
+
+Back up your data, check the camera model, firmware version, and file checksums, and make sure the battery has enough charge. Keep the camera powered on throughout the firmware update. Proceed only if you understand and accept the risks. The project is provided without warranty. See the [MIT License](../LICENSE).
+
+Flash the host firmware once. After that, update the extensions by replacing the module on the memory card.
+
+The current host firmware is 1.70-r4. If **Setup Menu → Custom firmware version** shows a different host version, we recommend updating to 1.70-r4.
+
+### Install the host firmware
+
+#### Download the host firmware builder
+
+Open [GitHub Releases](https://github.com/JKWTCN/z7ii-extensions/releases), select the latest release, and download the latest [build-master.exe](../releases/build-master.exe).
+
+![Download build-master.exe from the GitHub release assets](images/quick-start/download-build-master.png)
+
+#### Download the original Nikon firmware
+
+Download Nikon's original C 1.70 firmware for the Z 7II. Choose the Windows version.
+
+#### Build the host firmware
+
+Open [build-master.exe](../releases/build-master.exe). In **Original firmware**, select the original C 1.70 firmware file. In **Host firmware output**, choose where to save the generated file. Click **Build host firmware**.
+
+When the build succeeds, the generated firmware is available at the output location you selected.
+
+![The host firmware builder shows a successful build](images/quick-start/build-host-firmware.png)
+
+#### Flash the host firmware
+
+Copy the generated host firmware to the root of the memory card and follow Nikon's standard firmware update procedure.
+
+> Check that the battery has enough charge before starting and keep the camera powered on throughout the update.
+>
+> Remove and reattach any third-party lens or mount adapter before updating.
+>
+> If the card already contains `Z72APP.BIN`, temporarily remove it before updating.
+>
+> Avoid flashing the firmware at night.
+
+### Copy the module
+
+Copy the contents of the [latest release folder](../releases/latest/) to the root of the memory card, or extract the module ZIP from the latest [GitHub release](https://github.com/JKWTCN/z7ii-extensions/releases) there.
+
+![Select the module ZIP from the GitHub release assets](images/quick-start/download-module-zip.png)
+
+After copying the files, the root of the memory card should look like this.
+
+![Memory card root after copying the module files](images/quick-start/card-root-after-copy.png)
+
+| Filename | Purpose |
+| --- | --- |
+| `Z72APP.BIN` | Main module. Removing it restores the camera's original functionality. |
+| `Z72NPCAL.BIN` | Flexible Color calibration file. Optional if you do not use Flexible Color. |
+| `SHUTTER1.WAV–SHUTTER5.WAV` | Five sample custom shutter sounds. |
+
+Turn on the camera and open **Setup Menu → Custom firmware version** to check the host firmware and module versions.

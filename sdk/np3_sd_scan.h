@@ -5,7 +5,7 @@
 #define CLOUD_CANDIDATES 99u
 #define CLOUD_FILENAME 110u
 #define CLOUD_PRESET_DIRECTORY "B:\\CUSTOMPC\\"
-static const char cloud_directory[] = CLOUD_PRESET_DIRECTORY;
+static char cloud_directory[] = CLOUD_PRESET_DIRECTORY;
 static char (*cloud_filenames)[CLOUD_FILENAME];
 static z72_u32 cloud_file_count;
 /* C 1.70 directory callback record. The original scanner reads the ASCII

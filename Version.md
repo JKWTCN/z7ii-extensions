@@ -2,6 +2,13 @@
 
 <!-- 将新版本放在顶部，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.28.0
+
+- `1.70-r4` 宿主支持从 SD 或 CFexpress Type B 加载模块，双卡均已就绪且有模块时优先 SD。宿主支持最大 4 MiB 模块文件和 12 MiB 镜像与 BSS。
+- `Z72APP.CFG` 和配套文件跟随实际加载模块的卡，继续兼容已有正式配置。「自定义固件版本」显示宿主版本和 `BIN: SD` 或 `BIN: CFB`。加载及设置卡切换已通过实机验证。
+- Host `1.70-r4` loads modules from SD or CFexpress Type B, with SD taking priority when both cards are ready and have a module. The host supports module files up to 4 MiB and image plus BSS up to 12 MiB.
+- `Z72APP.CFG` and companion files follow the loaded module’s card, using the existing configuration format. **Custom firmware version** shows the host revision and `BIN: SD` or `BIN: CFB`. Module loading and settings card selection passed on-camera testing.
+
 ## v0.27.0
 
 - 视频拍摄菜单新增「扩展快门速度范围(M 模式)」。支持 FX 1080p 24p／25p 和 FX 4K 24p／25p／30p，最长 1 秒。
