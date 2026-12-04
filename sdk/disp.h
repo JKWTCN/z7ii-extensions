@@ -12,6 +12,9 @@
 #define DISP_INFORMATION_KEY 0x104ea4cfu
 #define DISP_INFORMATION_UPDATE 0x104ea8e9u
 #define DISP_WIDGETS 64u
+#define DISP_COUNT_WIDGET 16u
+#define DISP_COUNT_CONTROLS 0xb2bb1f88u
+#define DISP_COUNT_PAINTER 0x10650bd1u
 
 static z72_u32 disp_preset_index,disp_active,disp_saved_property,disp_saved_page,disp_owned_page;
 static z72_u32 disp_masks[DISP_WIDGETS],disp_operation_masks[DISP_WIDGETS],disp_mask_key=0xffffffffu;
@@ -61,6 +64,31 @@ static z72_u32 disp_custom_live(void)
 {
     return __atomic_load_n(&disp_active,__ATOMIC_ACQUIRE) && disp_photo_lcd() &&
            (z72_config_current.disp_enabled&Z72_DISP_CUSTOM);
+}
+
+static void disp_count_bracket_paint(z72_u32 object,z72_u32 check_pending)
+{
+    if (disp_custom_live() &&
+        !(z72_disp_information(disp_components(),disp_preset_index)&Z72_DISP_STATUS))
+        DISP_CALL(0x106361b7u,void,z72_u32,z72_u32)(object,0);
+    DISP_CALL(DISP_COUNT_PAINTER,void,z72_u32,z72_u32)(object,check_pending);
+}
+
+static void disp_bind_count_brackets(void)
+{
+    /* The native count callback still enables subcontrols 1-4 when the
+     * count is masked out. Hide them in the native dirty-list pass so the
+     * original painter clears their previous pixels. */
+    z72_u32 descriptor=DISP_WORD(0x1094aa24u+4*DISP_COUNT_WIDGET);
+    if (DISP_WORD(descriptor+0x2c)!=DISP_COUNT_CONTROLS) return;
+    for (z72_u32 i=1;i<=4;++i) {
+        z72_u32 object=DISP_WORD(DISP_COUNT_CONTROLS+48*i+0x24);
+        if (object<0xb1800000u || object>=0xc0000000u || (object&3u) ||
+            DISP_WORD(object+0x4c)!=DISP_COUNT_PAINTER) continue;
+        DISP_WORD(object+0x4c)=(z72_u32)disp_count_bracket_paint;
+        /* A rebuilt object may already have painted before it was bound. */
+        DISP_CALL(0x106361b7u,void,z72_u32,z72_u32)(object,0);
+    }
 }
 
 static void disp_settings_changed(void)
@@ -155,7 +183,7 @@ static void disp_update(void)
             [10]=Z72_DISP_SHUTTER,[11]=Z72_DISP_APERTURE,[15]=Z72_DISP_ISO,
             [5]=Z72_DISP_SHOOTING,[3]=Z72_DISP_RELEASE,[6]=Z72_DISP_FOCUS,
             [2]=Z72_DISP_STATUS,[7]=Z72_DISP_STATUS,[8]=Z72_DISP_STATUS,[9]=Z72_DISP_STATUS,
-            [13]=Z72_DISP_STATUS,[14]=Z72_DISP_STATUS,[16]=Z72_DISP_STATUS,[17]=Z72_DISP_STATUS,
+            [13]=Z72_DISP_STATUS,[14]=Z72_DISP_STATUS,[DISP_COUNT_WIDGET]=Z72_DISP_STATUS,[17]=Z72_DISP_STATUS,
             [26]=Z72_DISP_STATUS,[27]=Z72_DISP_STATUS,[34]=Z72_DISP_STATUS,[38]=Z72_DISP_STATUS,
             [40]=Z72_DISP_STATUS, /* Native shutter type, separate from shutter speed. */
             [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,[50]=Z72_DISP_STATUS,
@@ -192,6 +220,8 @@ static void disp_update(void)
         disp_owned_page=base;
         DISP_CALL(0x10554cf9u,void,void)();
     }
+    if (!information && !(details&Z72_DISP_STATUS) && disp_photo_lcd())
+        disp_bind_count_brackets();
     /* Page four is a native app transition, not just an OSD property. Retry on
      * the next idle update if the stock controller is temporarily blocked. */
     if (information && disp_photo_lcd() && !DISP_BYTE(0xb202be70u))

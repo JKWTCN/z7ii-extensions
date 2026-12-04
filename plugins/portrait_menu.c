@@ -502,6 +502,13 @@ static u32 movie_meter_segment(struct box box)
     return top && (box.y==top+4 || box.y==top+22);
 }
 
+static u32 live_corner_icon(struct box box)
+{
+    /* C 1.70 LCD widget 56: outer clear and inset bitmap rectangles. */
+    return (box.x==2 && box.y==86 && box.w==54 && box.h==36) ||
+           (box.x==4 && box.y==88 && box.w==50 && box.h==32);
+}
+
 static enum placement relocate_live(struct box *box)
 {
     int x=box->x, y=box->y;
@@ -513,6 +520,12 @@ static enum placement relocate_live(struct box *box)
         return NORMAL;
     }
 #endif
+    /* This icon extends below the stock top strip. Give it a separate row
+     * below the left-edge status indicators so it cannot cover the shutter. */
+    if (live_corner_icon(*box)) {
+        box->x+=8; box->y-=14;
+        return NORMAL;
+    }
     /* The top status rows form a single strip. Keep their stock spacing,
      * including independently drawn symbols and their clear rectangles. */
     if (y>=0 && y+box->h<=HUD_STOCK_BOTTOM && x>=0 && x+box->w<=LCD_W+4) {
@@ -1218,7 +1231,8 @@ static u32 portrait_draw(volatile u32 *message,u32 outputs,u32 orientation)
     if (!is_rotated(layout)) return 0;
     u32 inverted=layout==UPSIDE_DOWN;
     u32 hint=!inverted && grid && onscreen(stock,LCD_W+4,LCD_H+4) && stock_hint(stock.y,stock.y+stock.h);
-    u32 strip=!inverted && (hint || dial || (page==LIVE_ADJUST && stock_adjust_panel(stock)));
+    u32 strip=!inverted && (hint || dial || (page==LIVE_ADJUST && stock_adjust_panel(stock)) ||
+                            (image && live_page(page) && live_corner_icon(stock)));
     if (!hint && !onscreen(stock,LCD_W+4,LCD_H)) return dial ? consume_draw(message) : 0;
     if (image) {
         if (command==0x1c && (source[17] || source[18])) return strip ? consume_draw(message) : 0;
@@ -1975,6 +1989,11 @@ static u32 portrait_install_menu(void)
     rotation_menu.callbacks[0]=(u32)rotation_page_init;
 
     z72_config_current=z72_config_load();
+#ifdef Z72_GRID_WITH_PORTRAIT
+    /* Apply the saved geometry while the other menus are being prepared. */
+    grid_restore_style();
+    grid_bind_display();
+#endif
     auto_rotate=z72_config_current.auto_rotate;
 #ifdef Z72_WIFI_5GHZ
     wifi_set_region(z72_config_current.wifi_region);

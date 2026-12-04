@@ -2,7 +2,7 @@
 #ifndef Z72_WIFI_GALLERY_MENU_H
 #define Z72_WIFI_GALLERY_MENU_H
 
-enum { GALLERY_MENU_ID=0x2ed8u };
+enum { GALLERY_MENU_ID=0x2ed8u, GALLERY_HINT_ID=0x0a27u, GALLERY_STATUS_ID=GALLERY_HINT_ID+2u };
 static struct {
     u32 header[6],title[48],rows[2][7],maps[2];
     u32 events[2][ROTATION_EVENTS][4],callbacks[5];
@@ -17,8 +17,8 @@ static u32 gallery_menu_owned(u32 header)
 
 static u32 gallery_menu_status_text(void)
 {
-    if (gallery_menu_start_failed) return Z72_TEXT_GALLERY_ERROR;
-    if (gallery_menu_save_failed) return Z72_TEXT_GALLERY_SAVE_ERROR;
+    if (__atomic_load_n(&gallery_menu_start_failed,__ATOMIC_ACQUIRE)) return Z72_TEXT_GALLERY_ERROR;
+    if (__atomic_load_n(&gallery_menu_save_failed,__ATOMIC_ACQUIRE)) return Z72_TEXT_GALLERY_SAVE_ERROR;
     if (!gallery_holds_wifi()) return Z72_TEXT_GALLERY_OFF;
     invalidate(GALLERY_STATE,64);
     switch (GALLERY_STATE->stage) {
@@ -31,6 +31,17 @@ static u32 gallery_menu_status_text(void)
     case GALLERY_TASK_ERROR: return Z72_TEXT_GALLERY_ERROR;
     default: return Z72_TEXT_GALLERY_WAIT;
     }
+}
+
+static int gallery_menu_refresh_status(const u32 *page)
+{
+    u32 text=gallery_menu_status_text();
+    if (text==__atomic_load_n(&gallery_menu_views[0].title[32],__ATOMIC_ACQUIRE) || !page[3]) return 0;
+    u32 widget=CALL(0x10635cefu,u32,u32,u32)(GALLERY_STATUS_ID,page[3]);
+    if (!widget) return 0;
+    CALL(0x106361c9u,void,u32,u32,u32)(widget,text,1);
+    __atomic_store_n(&gallery_menu_views[0].title[32],text,__ATOMIC_RELEASE);
+    return 1;
 }
 
 static void gallery_menu_init(const u32 *page)
@@ -48,7 +59,7 @@ static u32 gallery_menu_show(u32 view)
     if (WORD(ROTATION_PAGE)!=2 || (!gallery_menu_owned(header) &&
         (view || WORD(ROTATION_PAGE+0x24) || !pre_capture_menu_source(header)))) return 1;
     gallery_menu_views[0].rows[0][5]=rotation_value(gallery_holds_wifi());
-    gallery_menu_views[0].title[32]=gallery_menu_status_text();
+    __atomic_store_n(&gallery_menu_views[0].title[32],gallery_menu_status_text(),__ATOMIC_RELEASE);
     gallery_menu_view=view;
     *(volatile unsigned short *)(ROTATION_PAGE+0x16)=0;
     *(volatile unsigned short *)(ROTATION_PAGE+0x18)=0;
@@ -75,17 +86,17 @@ static u32 gallery_menu_back(u32 a,u32 b,u32 c,u32 d)
 static void gallery_menu_apply(u32 enabled)
 {
     if (enabled) ftp_install_wifi_hold();
-    gallery_menu_start_failed=!gallery_set_enabled((int)enabled);
+    __atomic_store_n(&gallery_menu_start_failed,!gallery_set_enabled((int)enabled),__ATOMIC_RELEASE);
 }
 
 static u32 gallery_menu_pick(u32 row)
 {
     if (gallery_menu_view) {
         gallery_menu_apply(row);
-        if (!gallery_menu_start_failed) {
+        if (!__atomic_load_n(&gallery_menu_start_failed,__ATOMIC_ACQUIRE)) {
             struct z72_config config=z72_config_current;
             config.gallery_enabled=row;
-            gallery_menu_save_failed=z72_config_save(config)!=Z72_CFG_OK;
+            __atomic_store_n(&gallery_menu_save_failed,z72_config_save(config)!=Z72_CFG_OK,__ATOMIC_RELEASE);
         }
         return gallery_menu_show(0);
     }
@@ -132,7 +143,7 @@ static int gallery_menu_prepare(void)
             hint[0]=line<2u ? Z72_TEXT_GALLERY_HINT1+line : Z72_TEXT_GALLERY_OFF;
             hint[4]=((276u+line*44u)<<16)|78u;
             hint[5]=((316u+line*44u)<<16)|696u;
-            hint[7]=(0x0a27u+line)<<16;
+            hint[7]=(GALLERY_HINT_ID+line)<<16;
         }
         const u32 *rows=(const u32 *)(view ? stock[3] : setup[3]);
         for (u32 row=0;row<2;++row) {

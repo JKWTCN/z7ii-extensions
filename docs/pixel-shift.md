@@ -171,6 +171,11 @@ DSC_8019 至 DSC_8026 合成为 8256 × 5504 的 NEFX。DSC_8019 through DSC_802
 
 ## 版本更新 / Version history
 
+### v0.28.1
+
+- 单组拍摄结束自动关闭时，已打开的像素变化拍摄菜单会同步显示 OFF。已通过实机验证。
+- If the Pixel shift shooting menu is open when a single set finishes, it updates to OFF automatically. Verified on camera.
+
 ### v0.1.0-preview.54
 
 - 新增全尺寸 JPEG 和未压缩 16 位线性 DNG。合成期间在进度百分比下方显示「请不要退出此界面」。

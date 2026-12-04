@@ -16,20 +16,20 @@ static z72_u32 jpeg_menu_owned(z72_u32 header)
 }
 static void jpeg_menu_refresh(void)
 {
-    jpeg_menu_status=LOAD(enabled);
+    jpeg_menu_status=pre_capture_switch_on();
     z72_u32 value=jpeg_menu_status ? 0xd2u : 0xd1u;
     jpeg_menu_views[0].rows[0][5]=value;
-    /* Refresh an already drawn root after the worker accepts or rejects ON. */
+    /* Update the existing status widget when the parent is already drawn. */
     if (WORD(CHOICE_PAGE+0x28)!=(z72_u32)jpeg_menu_views[0].header) return;
     z72_u32 widgets=WORD(CHOICE_PAGE+0x24);
-    if (widgets && CALL(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,1,0)) {
-        z72_u32 status=CALL(0x1063466du,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,1,0);
+    if (widgets && CALL(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,0,0)) {
+        z72_u32 status=CALL(0x1063466du,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,0,0);
         if (status) CALL(0x106361cdu,void,z72_u32,z72_u32)(status,value);
     }
 }
 static void jpeg_menu_init(const z72_u32 *page)
 {
-    z72_u32 row=!jpeg_menu_view ? jpeg_menu_root_row : jpeg_menu_view==1 ? !LOAD(enabled) :
+    z72_u32 row=!jpeg_menu_view ? jpeg_menu_root_row : jpeg_menu_view==1 ? !pre_capture_switch_on() :
         jpeg_menu_view==2 ? duration_index : jpeg_menu_view==3 ? jpeg_start_mode : LOAD(pre_capture_type);
     z72_u32 id=JPEG_MENU_ID+jpeg_menu_view*8+row;
     if (CALL(0x1063bf77u,z72_u32,void)()!=1)

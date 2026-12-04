@@ -42,6 +42,11 @@ In d12, choose Off, 2×2, 3×3, 4×4, or Golden ratio. The 2×2 option draws one
 
 ## 版本更新 / Version history
 
+### v0.28.1
+
+- 修复开机时原厂网格先出现、九宫格延后恢复的问题。
+- Fixed the delay between the stock grid appearing and the saved 3×3 grid taking over at startup.
+
 ### v0.1.0-preview.42
 
 - 修复切换自定义 DISP 页面时网格未立即刷新的问题，退出自定义页面后恢复所选网格。

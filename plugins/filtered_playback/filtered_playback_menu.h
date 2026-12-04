@@ -191,8 +191,8 @@ static void save_inverted(z72_u32 enabled)
     z72_u32 value=rotation_value(enabled);
     filter_menu.root_rows[ROTATE_INVERTED_ROW][5]=value;
     z72_u32 widgets=WORD(ROOT_PAGE+0x24);
-    if (widgets && NATIVE(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,0,ROTATE_INVERTED_ROW)) {
-        z72_u32 status=NATIVE(0x1063466du,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,0,ROTATE_INVERTED_ROW);
+    if (widgets && NATIVE(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,ROTATE_INVERTED_ROW,0)) {
+        z72_u32 status=NATIVE(0x1063466du,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,ROTATE_INVERTED_ROW,0);
         if (status) NATIVE(0x106361cdu,void,z72_u32,z72_u32)(status,value);
     }
 }

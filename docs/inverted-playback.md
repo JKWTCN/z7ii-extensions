@@ -6,6 +6,11 @@
 
 ## 版本更新 / Version history
 
+### v0.28.1
+
+- 确认「旋转至倒置方向」后，播放菜单右侧立即显示新的 ON/OFF 状态。已通过实机验证。
+- The Playback Menu shows the new ON/OFF state for Rotate inverted immediately after confirmation. Verified on camera.
+
 ### v0.1.0-preview.39
 
 - 修复倒置照片单张回放和放大时顶部或右侧的杂色像素。预读布局和绘制共用一次方向判断，避免同一张照片两次回放时方向不一致。全图、留边和放大裁剪均通过本地固件测试。

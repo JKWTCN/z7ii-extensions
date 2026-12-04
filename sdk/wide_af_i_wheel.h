@@ -11,7 +11,7 @@ enum {
 
 static unsigned short wide_i_wheel_icons[WIDE_I_CHOICES];
 static z72_u32 wide_i_wheel_titles[WIDE_I_CHOICES];
-static z72_u32 wide_i_wheel_stock,wide_i_wheel_count,wide_i_wheel_index;
+static z72_u32 wide_i_wheel_stock,wide_i_wheel_count,wide_i_wheel_index,wide_i_wheel_tracking;
 
 static z72_u32 wide_i_wheel_active(void)
 {
@@ -47,7 +47,8 @@ static z72_u32 wide_i_wheel_step(z72_u32 key,z72_u32 steps)
     }
     if (!moves) return 0;
     if (next!=wide_i_wheel_index) {
-        z72_u32 preset=next<wide_i_wheel_stock ? 0 : next-wide_i_wheel_stock+1;
+        z72_u32 preset=next<wide_i_wheel_stock ? 0 :
+            wide_i_custom_selection(next-wide_i_wheel_stock,wide_i_wheel_tracking);
         if (wide_af_choose(preset)) return 0;
         if (!preset)
             CALL(0x10601c37u,void,z72_u32)(WORD(WIDE_I_WHEEL_OPTIONS+next*8));
@@ -82,8 +83,10 @@ static void wide_i_wheel_open(z72_u32 key)
         wide_i_wheel_titles[count+i]=Z72_TEXT_WIDE_C1+i;
     }
     wide_i_wheel_count=count+2;
+    wide_i_wheel_tracking=0;
 #ifdef Z72_SUBJECT_TRACKING
     if (tracking_available()) {
+        wide_i_wheel_tracking=1;
         wide_i_wheel_icons[wide_i_wheel_count]=TRACK_ICON;
         wide_i_wheel_titles[wide_i_wheel_count++]=Z72_TEXT_SUBJECT_TRACKING;
     }
@@ -97,7 +100,7 @@ static void wide_i_wheel_open(z72_u32 key)
     }
 #endif
     z72_u32 preset=wide_i_active_selection();
-    wide_i_wheel_index=preset ? count+preset-1 : index;
+    wide_i_wheel_index=preset ? count+wide_i_custom_index(preset,wide_i_wheel_tracking) : index;
     WORD(WIDE_I_APP_STATE+0x80)=wide_i_wheel_index;
     CALL(0x105c2a01u,void,z72_u32)(4);
     CALL(0x105c73d3u,void,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32)(

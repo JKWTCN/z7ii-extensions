@@ -30,6 +30,14 @@ static z72_u32 gallery_reference_uploads[Z72_REFERENCE_SLOTS];
 
 static void gallery_delay(z72_u32 ms)
 {
+    static z72_u32 menu_polled;
+    if (BYTE(0xb1824f0cu)==1) {
+        z72_u32 now=CALL(0x1062e59du,z72_u32,void)();
+        if (now-menu_polled>=100u) {
+            menu_polled=now;
+            menu_status_wake();
+        }
+    }
     Z72_CARD_CALL(0x103dc539u,void,z72_u32)(ms);
 }
 

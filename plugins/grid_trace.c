@@ -24,17 +24,39 @@ typedef u32 (*handler)(void *,u32,u32,u32);
 static void zebra_packet_update(u32 channel,const void *message);
 static void zebra_packet_complete(u32 command,u32 result);
 static u32 zebra_packet_cancel(const void *message);
+#ifdef Z72_GRID_WITH_PORTRAIT
+static u32 grid_zebra_ready;
+#endif
 #endif
 
 volatile u32 selected_style;
 #ifdef Z72_CUSTOM_DISP
 static u32 disp_grid_last_style=Z72_DISP_GRID_FOLLOW;
 static u32 disp_grid_last_origin,disp_grid_last_size;
+static u32 grid_startup_refresh_pending;
 static u32 display_work_pending(void);
 
 static u32 disp_grid_mode(void)
 {
     return disp_custom_live() ? z72_disp_grid_style(disp_components()) : Z72_DISP_GRID_FOLLOW;
+}
+
+/* The stock grid can already be on screen when the card module takes over.
+ * Regenerate the active layer once from the live GUI task when it is idle. */
+__attribute__((noinline)) static void grid_refresh_startup(u32 output)
+{
+    if (!grid_startup_refresh_pending || (output!=1 && output!=4)) return;
+    if (selected_style<=Z72_GRID_FOUR || (output==1 && disp_grid_mode()!=Z72_DISP_GRID_FOLLOW)) {
+        grid_startup_refresh_pending=0;
+        return;
+    }
+    if (DISP_BYTE(0xb180854cu)!=(output==4) ||
+        DISP_CALL(0x10631947u,u32,void)()!=output || DISP_CALL(0x106316d5u,u32,void)()!=output ||
+        DISP_WORD(0xb1d17df0u) || display_work_pending() ||
+        DISP_CALL(0x106200e7u,u32,void)() || !DISP_CALL(0x105b0105u,u32,void)()) return;
+    if (!DISP_CALL(0x10636669u,u32,u32,u32)(output,4) ||
+        DISP_CALL(0x105afe6du,u32,u32)(output==1 ? 0 : 2))
+        grid_startup_refresh_pending=0;
 }
 
 __attribute__((noinline)) static void disp_grid_update(void)
@@ -175,6 +197,9 @@ static void capture(u32 channel,void *message,u32 mode,u32 immediate)
 u32 grid_primary(void *message,u32 a,u32 b,u32 c)
 {
 #ifdef Z72_PHOTO_ZEBRA
+#ifdef Z72_GRID_WITH_PORTRAIT
+    if (__atomic_load_n(&grid_zebra_ready,__ATOMIC_ACQUIRE))
+#endif
     zebra_packet_update(0,message);
 #endif
     capture(0,message,0xffffffffu,0x42061004);
@@ -186,15 +211,23 @@ u32 grid_primary(void *message,u32 a,u32 b,u32 c)
 u32 grid_secondary(void *message,u32 a,u32 b,u32 c)
 {
 #ifdef Z72_PHOTO_ZEBRA
-    zebra_packet_update(1,message);
-    if (zebra_packet_cancel(message)) return 1;
-    u32 zebra_command=ram((u32)message,24) ? ((const volatile u32 *)message)[4] : 0;
+#ifdef Z72_GRID_WITH_PORTRAIT
+    u32 zebra_ready=__atomic_load_n(&grid_zebra_ready,__ATOMIC_ACQUIRE);
+#else
+    const u32 zebra_ready=1;
+#endif
+    u32 zebra_command=0;
+    if (zebra_ready) {
+        zebra_packet_update(1,message);
+        if (zebra_packet_cancel(message)) return 1;
+        if (ram((u32)message,24)) zebra_command=((const volatile u32 *)message)[4];
+    }
 #endif
     u32 mode=*(const volatile unsigned char *)0xb180854c;
     capture(1,message,mode,mode==0 ? 0x42060004u : mode==1 ? 0x42062004u : 0);
     u32 result=((handler)SECONDARY_HANDLER)(message,a,b,c);
 #ifdef Z72_PHOTO_ZEBRA
-    zebra_packet_complete(zebra_command,result);
+    if (zebra_ready) zebra_packet_complete(zebra_command,result);
 #endif
     GRID_STAT(trace_banks[1].stats[6]=result);
     return result;
@@ -264,21 +297,24 @@ static u32 grid_ready(const struct z72_api *api)
            *PRIMARY_SLOT==PRIMARY_HANDLER && *SECONDARY_SLOT==SECONDARY_HANDLER;
 }
 
-static void grid_install(u32 golden_text)
+static void grid_restore_style(void)
 {
     selected_style=((u32 (*)(u32))0x1063c7d5)(0x112d)==1 ? Z72_GRID_FOUR : Z72_GRID_OFF;
     if(z72_config_current.grid_style<=Z72_GRID_STYLE_MAX)
         grid_saved_style=z72_config_current.grid_style;
     if(selected_style && grid_saved_style>=Z72_GRID_FOUR && grid_saved_style<=Z72_GRID_STYLE_MAX)
         selected_style=grid_saved_style;
-    z72_grid_menu_publish(golden_text);
+}
+
+static void grid_bind_display(void)
+{
+#ifdef Z72_CUSTOM_DISP
+    grid_startup_refresh_pending=selected_style>Z72_GRID_FOUR;
+#endif
     __asm__ volatile("dmb sy" ::: "memory");
     *PRIMARY_SLOT=(u32)grid_primary;
     *SECONDARY_SLOT=(u32)grid_secondary;
     __asm__ volatile("dmb sy" ::: "memory");
-#if Z72_GRID_TRACE
-    trace_export(selected_style,0);
-#endif
 }
 
 #ifndef Z72_GRID_WITH_PORTRAIT
@@ -291,7 +327,12 @@ u32 z72_main(const struct z72_api *api)
 #ifdef Z72_GRID_GEOMETRY
     if(z72_menu_locale_install()) golden_text=Z72_TEXT_GRID_GOLDEN;
 #endif
-    grid_install(golden_text);
+    grid_restore_style();
+    z72_grid_menu_publish(golden_text);
+    grid_bind_display();
+#if Z72_GRID_TRACE
+    trace_export(selected_style,0);
+#endif
     return 0;
 }
 #endif

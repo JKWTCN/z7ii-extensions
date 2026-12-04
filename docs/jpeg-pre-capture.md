@@ -1,8 +1,8 @@
 # Pre-capture / 预拍摄
 
-In photo mode on the Nikon Z 7II C 1.70, open **Setup Menu → Pre-capture** to enable the feature and choose the duration, start control and file type. Enabling pre-capture switches the camera to silent photography and **Continuous H (extended)**. Turning it off restores the previous settings after the current burst and writes have finished.
+In photo mode on the Nikon Z 7II C 1.70, open **Setup Menu → Pre-capture** to enable the feature and choose the duration, start control and file type. After you enable pre-capture and return to photo live view, the camera switches to silent photography and **Continuous H (extended)**. Turning it off restores the previous settings after the current burst and writes have finished.
 
-在 Nikon Z 7II C 1.70 的照片模式下，到「**设定菜单 → 预拍摄**」开启功能，选择时长、启动方式和文件类型。开启时相机会临时切换至静音拍摄和**高速连拍（延长，H+）**，关闭后会等本轮连拍和写卡结束，再恢复原来的设置。
+在 Nikon Z 7II C 1.70 的照片模式下，到「**设定菜单 → 预拍摄**」开启功能，选择时长、启动方式和文件类型。开启后回到照片取景时，相机会临时切换至静音拍摄和**高速连拍（延长，H+）**，关闭后会等本轮连拍和写卡结束，再恢复原来的设置。
 
 | Setting / 设置                     | Options / 选项                                                        | Default / 默认            |
 | ---------------------------------- | --------------------------------------------------------------------- | ------------------------- |
@@ -32,6 +32,11 @@ This sequence saved 77 JPEGs. The red outline marks the four pre-capture frames 
 ![JPEG pre-capture sequence with a millisecond clock / JPEG 预拍摄实拍序列及画面毫秒时间](images/z7ii-jpeg-pre-capture-sequence.png)
 
 ## 版本更新 / Version history
+
+### v0.28.1
+
+- 确认开启或关闭后，预拍摄菜单右侧立即显示 ON 或 OFF。已通过实机验证。
+- The pre-capture menu shows ON or OFF immediately after confirmation. Verified on camera.
 
 ### v0.1.0-preview.54
 

@@ -13,13 +13,13 @@ static struct {
     z72_u32 events[MERGE_MENU_FORMAT_ROWS][PIXEL_MENU_EVENTS][4];
 } merge_menus[MERGE_MENU_PAGES];
 static z72_u32 merge_menu_callbacks[5],merge_menu_view,merge_menu_seen,merge_menu_focus;
-static z72_u32 merge_menu_refresh_pending;
+static z72_u32 merge_menu_refresh_pending,menu_input_base=MERGE_MENU_INPUT_NATIVE;
 static z72_u32 merge_menu_input(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 d);
 
 static void merge_menu_release_input(void)
 {
     z72_u32 owner=(z72_u32)merge_menu_input;
-    __atomic_compare_exchange_n(&WORD(MERGE_MENU_INPUT_SLOT),&owner,MERGE_MENU_INPUT_NATIVE,
+    __atomic_compare_exchange_n(&WORD(MERGE_MENU_INPUT_SLOT),&owner,PIXEL_LOAD(menu_input_base),
                                 0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
 }
 
@@ -277,7 +277,7 @@ static z72_u32 merge_menu_input(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 
             return 0;
         }
     }
-    z72_u32 result=CALL(MERGE_MENU_INPUT_NATIVE,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32)(event,message,c,d);
+    z72_u32 result=CALL(PIXEL_LOAD(menu_input_base),z72_u32,z72_u32,z72_u32,z72_u32,z72_u32)(event,message,c,d);
     if (!merge_menu_header(WORD(ROTATION_PAGE+0x28)) ||
         CALL(0x1063c2b3u,z72_u32,void)()!=ROTATION_PAGE) {
         PIXEL_STORE(merge_menu_refresh_pending,0);
@@ -316,7 +316,7 @@ static void merge_menu_scan_page(int step)
 static z72_u32 merge_menu_open(void)
 {
     if (!pixel_start_merge_task() || !pixel_merge_claim()) return 1;
-    z72_u32 native=MERGE_MENU_INPUT_NATIVE;
+    z72_u32 native=PIXEL_LOAD(menu_input_base);
     if (!__atomic_compare_exchange_n(&WORD(MERGE_MENU_INPUT_SLOT),&native,(z72_u32)merge_menu_input,
                                      0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
         PIXEL_STORE(pixel_state,PIXEL_IDLE);

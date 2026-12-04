@@ -86,8 +86,9 @@ static void wide_dial_update(void)
 #endif
 #ifdef Z72_BIRD_AF
     if (wide_bird_available()) {
-        enabled|=3u<<count;
-        count+=2;
+        /* Keep the logical tracking slot even when AF-S skips it. */
+        enabled|=3u<<(WIDE_DIAL_STOCK+Z72_CFG_BIRD_WIDE-1u);
+        count=WIDE_DIAL_STOCK+Z72_CFG_BIRD_AUTO;
         choices+=2;
         z72_u32 bird=wide_bird_active();
         if (bird) preset=bird;

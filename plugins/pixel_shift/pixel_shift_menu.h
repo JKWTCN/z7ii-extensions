@@ -11,7 +11,7 @@ static struct {
 } pixel_menu_views[PIXEL_VIEW_COUNT];
 static z72_u32 pixel_menu_view,pixel_menu_root_row,pixel_menu_layout[4],pixel_menu_callbacks[5];
 
-static z72_u32 pixel_menu_cal_row,pixel_cal_layout[4];
+static z72_u32 pixel_menu_cal_row,pixel_cal_layout[4],pixel_menu_status_mode;
 static int merge_menu_header(z72_u32 header);
 static int merge_menu_prepare(void);
 static z72_u32 merge_menu_open(void);
@@ -43,7 +43,7 @@ static void pixel_menu_init(const z72_u32 *page)
 {
     z72_u32 row=pixel_menu_root_row;
     switch (pixel_menu_view) {
-    case PIXEL_MODE_VIEW: row=PIXEL_REPEAT-PIXEL_LOAD(pixel_mode); break;
+    case PIXEL_MODE_VIEW: row=PIXEL_REPEAT-PIXEL_LOAD(pixel_menu_status_mode); break;
     case PIXEL_COUNT_VIEW: row=PIXEL_LOAD(pixel_count_index); break;
     case PIXEL_DELAY_VIEW: row=PIXEL_LOAD(pixel_delay_index); break;
     case PIXEL_GAP_VIEW: row=PIXEL_LOAD(pixel_gap_index); break;
@@ -74,13 +74,36 @@ static void pixel_load_settings(void)
     if ((value&255u) && pixel_start_tasks()) PIXEL_STORE(pixel_mode,PIXEL_REPEAT);
 }
 
+static int pixel_menu_refresh_status(const z72_u32 *page)
+{
+    z72_u32 mode=PIXEL_LOAD(pixel_mode),previous=PIXEL_LOAD(pixel_menu_status_mode);
+    if (mode==previous) return 0;
+    if (pixel_menu_view==PIXEL_ROOT_VIEW) {
+        z72_u32 value=rotation_value(mode!=PIXEL_OFF);
+        if (!CALL(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(page[9],0,0)) return 0;
+        z72_u32 widget=CALL(0x1063466du,z72_u32,z72_u32,z72_u32,z72_u32)(page[9],0,0);
+        if (!widget) return 0;
+        pixel_menu_views[PIXEL_ROOT_VIEW].rows[0][5]=value;
+        CALL(0x106361cdu,void,z72_u32,z72_u32)(widget,value);
+    } else {
+        CALL(0x1063ac0du,void,const z72_u32 *,z72_u32,z72_u32)(
+            page,pixel_menu_id(PIXEL_MODE_VIEW,PIXEL_REPEAT-previous),0);
+        CALL(0x1063ac0du,void,const z72_u32 *,z72_u32,z72_u32)(
+            page,pixel_menu_id(PIXEL_MODE_VIEW,PIXEL_REPEAT-mode),1);
+    }
+    PIXEL_STORE(pixel_menu_status_mode,mode);
+    return 1;
+}
+
 static z72_u32 pixel_menu_show(z72_u32 view)
 {
     u32 header=WORD(ROTATION_PAGE+0x28);
     if (WORD(ROTATION_PAGE)!=2 ||
         (!pixel_header_owned(header) && (view || WORD(ROTATION_PAGE+0x24) ||
          (!pre_capture_menu_source(header) && !jpeg_menu_owned(header))))) return 1;
-    pixel_menu_views[PIXEL_ROOT_VIEW].rows[0][5]=rotation_value(PIXEL_LOAD(pixel_mode)!=PIXEL_OFF);
+    z72_u32 mode=PIXEL_LOAD(pixel_mode);
+    pixel_menu_views[PIXEL_ROOT_VIEW].rows[0][5]=rotation_value(mode!=PIXEL_OFF);
+    PIXEL_STORE(pixel_menu_status_mode,mode);
     if (view==PIXEL_CAL_VIEW) {
         unsigned mode=PIXEL_LOAD(pixel_count_index);
         unsigned status=PIXEL_LOAD(pixel_cal_status[mode]);

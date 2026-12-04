@@ -115,7 +115,7 @@ static _Alignas(4) unsigned char task_descriptor[28];
 static volatile z72_u32 enabled,half,half_latch,triggered,full_latch,control;
 /* Last SW1 level, non-SW1 half events, in-flight generation holds,
  * owned outputs seen with native control flags, last such flag mask. */
-static volatile z72_u32 enable_request; /* 0 none, 1 OFF, 2 ON. */
+static volatile z72_u32 enable_request; /* 0 none, 1 OFF, 2 ON pending. */
 static volatile z72_u32 enable_servicing;
 static volatile z72_u32 in_flight,file_done,completion_calls,completion_status;
 static volatile z72_u32 frames,published,trigger_tick,complete_tick;
@@ -1113,7 +1113,7 @@ static int pre_capture_settings_prepare(void)
     return CALL(0x104d1e8bu,z72_u32,void)()==0x8019;
 }
 
-static void enable_pre_capture(void)
+static int enable_pre_capture(void)
 {
     if (task_result || WORD(INPUT_SLOT)!=(z72_u32)input_dispatch ||
         WORD(FILE_SLOT)!=(z72_u32)file_dispatch || WORD(CARD_SLOT)!=(z72_u32)card_dispatch ||
@@ -1122,32 +1122,35 @@ static void enable_pre_capture(void)
         WORD(REVIEW_SLOT)!=(z72_u32)review_event ||
         WORD(GUI_CAPTURE_SLOT)!=(z72_u32)gui_capture ||
         WORD(GUI_CAPTURE_OTHER_SLOT)!=(z72_u32)gui_capture) {
-        return;
+        return 1;
     }
     quality_select();
-    if (ring_bytes || save_failures || copy_failures || LOAD(pre_failed)) {
-        return;
-    }
-    if (!finish_input_releases() || !pre_capture_settings_idle() || !pre_capture_settings_restore()) {
-        z72_u32 empty=0;
-        __atomic_compare_exchange_n(&enable_request,&empty,2,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
-        return;
-    }
-    if (!pre_capture_settings_prepare() || LOAD(enable_request)==1) return;
+    if (ring_bytes || save_failures || copy_failures || LOAD(pre_failed)) return 1;
+    if (!finish_input_releases() || !pre_capture_settings_idle() || !pre_capture_settings_restore())
+        return 0;
+    if (!pre_capture_settings_prepare() || LOAD(enable_request)!=2) return 1;
     session_control=0; STORE(control,0); STORE(triggered,0); STORE(fallback[3],0);
     STORE(enabled,1);
+    return 1;
 }
 
 static void service_pre_capture_switch(void)
 {
-    z72_u32 idle=0;
-    if (!__atomic_compare_exchange_n(&enable_servicing,&idle,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
-    z72_u32 requested=__atomic_exchange_n(&enable_request,0,__ATOMIC_ACQ_REL);
+    z72_u32 requested=LOAD(enable_request);
+    /* Hold the confirmed ON request until native shooting settings can be applied. */
+    if (requested==2 && !photo_view()) return;
+    STORE(enable_servicing,1);
     if (requested==1) {
-        STORE(enabled,0); STORE(fallback[3],0); STORE(triggered,0);
-        discard_review();
-        if (!copy_failures && !save_failures) clean_cache();
-    } else if (requested==2 && !LOAD(enabled)) enable_pre_capture();
+        if (__atomic_compare_exchange_n(&enable_request,&requested,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+            STORE(enabled,0); STORE(fallback[3],0); STORE(triggered,0);
+            discard_review();
+            if (!copy_failures && !save_failures) clean_cache();
+        }
+    } else if (requested==2) {
+        if ((LOAD(enabled) || enable_pre_capture()) &&
+            !__atomic_compare_exchange_n(&enable_request,&requested,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+            STORE(enabled,0);
+    }
     if (!LOAD(enabled)) pre_capture_settings_restore();
     STORE(enable_servicing,0);
 }
@@ -1378,6 +1381,12 @@ static void worker(void *unused)
         delay(50);
     }
 }
+static z72_u32 pre_capture_switch_on(void)
+{
+    z72_u32 requested=LOAD(enable_request);
+    return requested ? requested==2 : LOAD(enabled);
+}
+
 static void jpeg_menu_refresh(void);
 static void menu_refresh(void)
 {
@@ -1433,7 +1442,7 @@ static z72_u32 pixel_review_update(z72_u32 state)
 static z72_u32 pre_capture_review_update(void)
 {
     z72_u32 active=LOAD(enabled);
-    if (active!=jpeg_menu_status) menu_refresh();
+    if (pre_capture_switch_on()!=jpeg_menu_status) menu_refresh();
 #ifdef Z72_PIXEL_SHIFT
     if (pixel_review_update(PIXEL_LOAD(pixel_state))) return 1;
     if (pixel_running()) return 0;
@@ -1483,34 +1492,15 @@ static z72_u32 gui_capture(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 static z72_u32 choose_on(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
-    if (LOAD(enabled)) return 0;
-    if (LOAD(in_flight)) {
-
-        menu_refresh(); return 0;
-    }
-    if (task_result) {
-        menu_refresh(); return 0;
-    }
-    /* Build the parent page with the accepted value. Its live-view callback
-     * does not run while the camera is still in the setup menu. Any pending
-     * native input, destination restore or OFF cleanup stays on the worker. */
-    if (!LOAD(enable_request) && !LOAD(enable_servicing) && !LOAD(release_pending) &&
-        !LOAD(control) && !LOAD(half_latch) && !LOAD(full_latch) && !LOAD(cycle_done) &&
-        !LOAD(triggered) && !LOAD(fallback[3]) && !destination_phase && !LOAD(ring_busy)) {
-        STORE(enable_request,2);
-        service_pre_capture_switch();
-        return 0;
-    }
-    STORE(enable_request,2);
-    menu_refresh();
+    if (!LOAD(enabled) && !LOAD(in_flight) && !task_result) STORE(enable_request,2);
     return 0;
 }
 static z72_u32 choose_off(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
-    STORE(enabled,0); STORE(triggered,0); STORE(fallback[3],0); STORE(enable_request,1);
-
-    menu_refresh(); return 0;
+    STORE(enable_request,1);
+    STORE(enabled,0); STORE(triggered,0); STORE(fallback[3],0);
+    return 0;
 }
 static z72_u32 select_time(z72_u32 index)
 {

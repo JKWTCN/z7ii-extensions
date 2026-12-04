@@ -3,14 +3,29 @@
 <!-- 发布流程会把下方标记之间的宿主固件要求放到每份 Release 说明开头。更新要求时编辑段落正文，保留两条标记。 -->
 
 <!-- release-compatibility:start -->
+
 ## 宿主固件要求 / Host firmware requirements
 
 `v0.28.0` 及之后的模块需要配合 `1.70-r4` 宿主固件使用。如果「设定菜单 → 自定义固件版本」显示其他宿主版本，建议更新至 `1.70-r4`。[快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu → Custom firmware version** shows a different host revision, we recommend updating to `1.70-r4`. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.28.1
+
+- 鸟类 AF 增加了更多鸟类的识别，增加支持照片 AF-S，可在待机取景时显示识别框，并通过 AF-ON 单次对焦。适用于「自动区域 AF（鸟）」「宽区域 AF（鸟）」及启用鸟类识别的 C1／C2。[鸟类 AF](docs/bird-af.md)
+- 修复开机时九宫格恢复慢的问题。模块读取设置后立即应用保存的网格样式，并在显示空闲时补刷已画出的网格。
+- 修复照片竖拍时即时取景预览指示遮挡快门速度的问题。
+- 修复自定义 DISP 隐藏剩余可拍摄张数后仍显示空括号的问题。极简页和构图页的隐藏效果，以及切回标准页后的恢复。
+- 预拍摄与「旋转至倒置方向」的开关状态在确认后立即更新。像素变化拍摄单组结束后自动显示关闭，浏览器相册在菜单停留期间自动刷新服务状态。
+- Bird AF now recognizes more bird species and supports AF-S in photo mode. Detection boxes appear in live view, and pressing AF-ON focuses once. This applies to **Auto-area AF (birds)**, **Wide-area AF (birds)**, and C1/C2 presets set to Birds. [Bird AF](docs/bird-af.md#english)
+- Fixed delayed restoration of the 3×3 framing grid at startup. The module applies the saved style as soon as settings are read and refreshes the grid already on screen when the display is idle.
+- Fixed the live view preview indicator overlapping the shutter speed in portrait photo mode.
+- Fixed empty brackets after Custom DISP hides the remaining shot count. On-camera testing confirmed that the count and its brackets disappear on the **Minimal** and **Composition** pages and reappear when switching back to **Standard**.
+- Pre-capture and Rotate inverted show the new switch state as soon as a choice is confirmed. Pixel shift shows Off when a single set ends, and Browser gallery refreshes its service status while the menu is open.
 
 ## v0.28.0
 

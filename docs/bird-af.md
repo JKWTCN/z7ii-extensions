@@ -2,17 +2,17 @@
 
 ## 中文
 
-1. 在照片模式选择 **AF-C**。通过 i 菜单或「照片拍摄菜单 → AF 区域模式」选择 **自动区域 AF（鸟）** 或 **宽区域 AF（鸟）**。
+1. 在照片模式选择 **AF-S** 或 **AF-C**。AF-S 支持从 v0.28.1 开始。通过 i 菜单或「照片拍摄菜单 → AF 区域模式」选择 **自动区域 AF（鸟）** 或 **宽区域 AF（鸟）**。
 2. 自动区域会在取景画面内搜索鸟头。宽区域只在红色区域框内搜索。要独立调节宽高，在「设定菜单 → 自定义宽区域 AF」中配置 C1 或 C2，将「主体识别」设为「鸟类」，再调节「对焦区域大小」。
-3. 取景时出现黄色识别框，按 **AF-ON** 把目标送入相机的对焦流程。也可以在 f2「自定义控制」里将鸟类 AF 区域分配给现有的 AF 区域快捷键。
+3. 取景时出现黄色识别框，按 **AF-ON** 对鸟类目标对焦。AF-S 单次对焦，AF-C 连续对焦。也可以在 f2「自定义控制」里将鸟类 AF 区域分配给现有的 AF 区域快捷键。
 
 鸟类 AF 模式、C1／C2 的鸟类识别选项，以及鸟类 AF 快捷键保存在模块所在卡的 `EXTENSIONS/BIRD.CFG`。C1／C2 的区域尺寸和原有设置仍使用 `Z72APP.CFG`。
 
 ## English
 
-1. In photo mode, select **AF-C**, then choose **Auto-area AF (birds)** or **Wide-area AF (birds)** from the i menu or **Photo shooting menu → AF-area mode**.
+1. In photo mode, select **AF-S** or **AF-C**. AF-S is available from v0.28.1. Choose **Auto-area AF (birds)** or **Wide-area AF (birds)** from the i menu or **Photo shooting menu → AF-area mode**.
 2. Auto-area AF searches the live view for a bird's head. Wide-area AF searches within the red area. To set the width and height independently, open **Setup menu → Custom wide-area AF**, choose C1 or C2, set **Subject detection** to **Birds**, and adjust **Focus area size**.
-3. The yellow detection box appears in live view. Press **AF-ON** to send the target to the camera's autofocus. You can also assign the bird AF areas to the existing AF-area shortcuts under f2 **Custom controls**.
+3. The yellow detection box appears in live view. Press **AF-ON** to focus on the detected bird. AF-S focuses once and AF-C focuses continuously. You can also assign the bird AF areas to the existing AF-area shortcuts under f2 **Custom controls**.
 
 The selected bird AF mode, C1/C2 bird detection, and bird AF shortcuts are saved in `EXTENSIONS/BIRD.CFG` on the module card. C1/C2 dimensions and existing settings remain in `Z72APP.CFG`.
 

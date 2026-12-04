@@ -528,6 +528,7 @@ static void pixel_worker(void *arg)
             }
             pixel_merge_refresh_display(&display_refreshed);
             merge_menu_wake();
+            menu_status_wake();
             pixel_sleep(100);
         }
         struct d2_settings saved;

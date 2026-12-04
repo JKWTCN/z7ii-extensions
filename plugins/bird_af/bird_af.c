@@ -55,7 +55,8 @@ static int bird_mode(void)
     u32 area=LOAD(generation)&7u;
     u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
     return area && !WORD(0xb25519b8u) && !(menu>=1u && menu<=3u) &&
-        !(playback>=1u && playback<=3u) && !HALF(0xb202c016u) && property(0x56bu)==2 &&
+        !(playback>=1u && playback<=3u) && !HALF(0xb202c016u) &&
+        bird_af_focus_supported(property(BIRD_AF_FOCUS)) &&
         property(0x56cu)==area && property(area==BIRD_AF_WIDE ? 0x58au : 0x58bu)==BIRD_AF_NATIVE_SUBJECT;
 }
 

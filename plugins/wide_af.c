@@ -23,7 +23,8 @@ static z72_u32 wide_bird_area(z72_u32 selection)
 
 static z72_u32 wide_bird_available(void)
 {
-    return !WORD(0xb25519b8u) && CALL(0x1063c7d5u,z72_u32,z72_u32)(0x56b)==2;
+    return !WORD(0xb25519b8u) &&
+        bird_af_focus_supported(CALL(0x1063c7d5u,z72_u32,z72_u32)(BIRD_AF_FOCUS));
 }
 
 static z72_u32 wide_bird_stock_subject(z72_u32 subject)

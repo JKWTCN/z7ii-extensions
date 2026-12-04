@@ -324,6 +324,7 @@ static u32 gui_update(u32 a,u32 b,u32 c,u32 d)
     z72_slow_shutter_hud_update();
 #endif
 #ifdef Z72_CUSTOM_DISP
+    if (output_before==WORD(ACTIVE_OUTPUT_BITS)) grid_refresh_startup(active_photo_output());
     if ((output_before&7u)==LCD_OUTPUT) {
         disp_grid_update();
         disp_horizon_white_balance();

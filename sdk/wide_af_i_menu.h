@@ -63,7 +63,21 @@ static void wide_i_copy(void *destination,const void *source,z72_u32 bytes)
 
 static z72_u32 wide_i_choice_count(z72_u32 scene)
 {
+#ifdef Z72_BIRD_AF
+    if (scene==WIDE_I_AF_S_SCENE) return WIDE_I_WIDE_CHOICES+2;
+#endif
     return scene==WIDE_I_AF_C_SCENE ? WIDE_I_CHOICES : WIDE_I_WIDE_CHOICES;
+}
+
+/* The menu packs the visible entries, but their saved selection IDs are fixed. */
+static z72_u32 wide_i_custom_index(z72_u32 selection,z72_u32 tracking)
+{
+    return selection-1u-(!tracking && selection>Z72_CFG_SUBJECT_TRACKING);
+}
+
+static z72_u32 wide_i_custom_selection(z72_u32 index,z72_u32 tracking)
+{
+    return index+1u+(!tracking && index>=Z72_CFG_SUBJECT_TRACKING-1u);
 }
 
 static z72_u32 wide_i_active_selection(void)
@@ -89,11 +103,14 @@ static z72_u32 wide_i_is_open(void)
     return 0;
 }
 
-static void wide_i_extend(z72_u32 count)
+static void wide_i_extend(z72_u32 count,z72_u32 tracking)
 {
     z72_u32 preset=wide_i_active_selection();
-    z72_u32 selected=preset && preset<=count-WIDE_I_STOCK ?
-        WIDE_I_STOCK+preset-1 : WORD(WIDE_I_CURSOR+0xc);
+    z72_u32 selected=WORD(WIDE_I_CURSOR+0xc);
+    if (preset) {
+        z72_u32 tile=WIDE_I_STOCK+wide_i_custom_index(preset,tracking);
+        if (tile<count) selected=tile;
+    }
     if (selected>=count) selected=0;
     for (z72_u32 i=WIDE_I_STOCK;i<count;++i) {
         z72_u32 address=WIDE_I_VALUES+i*8;
@@ -110,8 +127,8 @@ static void wide_i_extend(z72_u32 count)
     if (count<=WIDE_I_NATIVE_STATUS_ROWS) WORD(WIDE_I_VALUES+0x1f8)=selected;
     else {
         /* 1060262a reads twelve native status pairs. Its two later reads
-         * alias the scene-specific +1f4..+200 words. AF-C uses the cursor and
-         * navigation records below, and needs both added tiles selectable. */
+         * alias the scene-specific +1f4..+200 words. The expanded page uses
+         * the cursor and navigation records below. Clear the aliased status. */
         WORD(WIDE_I_VALUES+0x1f4)=0;
         WORD(WIDE_I_VALUES+0x1f8)=0;
         WORD(WIDE_I_VALUES+0x1fc)=0;
@@ -133,7 +150,8 @@ static z72_u32 wide_i_draw(z72_u32 scene,z72_u32 lcd,z72_u32 evf,z72_u32 pool,z7
 
     /* Stock 10613a3c scene initialization for the photo AF view. Substitute
      * the private descriptor before its first render, inside native open. */
-    if (count==WIDE_I_STOCK) wide_i_extend(choices);
+    z72_u32 tracking=scene==WIDE_I_AF_C_SCENE;
+    if (count==WIDE_I_STOCK) wide_i_extend(choices,tracking);
     z72_u32 display=CALL(0x10631947u,z72_u32,void)();
     z72_u32 first=display==1 || (display==4 && CALL(0x10632495u,z72_u32,void)());
     struct wide_i_page *view=&wide_i_pages[(first ? 0u : 2u)+scene-WIDE_I_AF_S_SCENE];
@@ -143,12 +161,12 @@ static z72_u32 wide_i_draw(z72_u32 scene,z72_u32 lcd,z72_u32 evf,z72_u32 pool,z7
             view->icons[i][2]=wide_icon_id(i-WIDE_I_STOCK+1,0);
         }
 #ifdef Z72_SUBJECT_TRACKING
-        if (choices>WIDE_I_WIDE_CHOICES) view->icons[WIDE_I_WIDE_CHOICES][2]=TRACK_ICON;
+        if (tracking) view->icons[WIDE_I_WIDE_CHOICES][2]=TRACK_ICON;
 #endif
     }
 #ifdef Z72_BIRD_AF
     for (z72_u32 selection=Z72_CFG_BIRD_WIDE;selection<=Z72_CFG_BIRD_AUTO;++selection) {
-        z72_u32 i=WIDE_I_STOCK+selection-1;
+        z72_u32 i=WIDE_I_STOCK+wide_i_custom_index(selection,tracking);
         if (i<choices) view->icons[i][2]=wide_bird_i_icon(selection);
     }
 #endif
@@ -192,7 +210,8 @@ static z72_u32 wide_i_confirm(void)
     if (wide_i_is_open() && !CALL(0x1060e05fu,z72_u32,void)()) {
         z72_u32 selected=CALL(0x10601e77u,z72_u32,void)();
         if (selected>=WIDE_I_STOCK && selected<(unsigned short)HALF(WIDE_I_VALUES+2)) {
-            if (wide_af_choose(selected-WIDE_I_STOCK+1)) return 0;
+            z72_u32 tracking=WIDE_I_BYTE(WIDE_I_SETTING)==WIDE_I_AF_C_SCENE;
+            if (wide_af_choose(wide_i_custom_selection(selected-WIDE_I_STOCK,tracking))) return 0;
         } else if (selected<WIDE_I_STOCK && wide_af_choose(0)) {
             return 0;
         }
@@ -230,9 +249,10 @@ static void wide_i_build(z72_u32 variant)
 {
     const z72_u32 (*entries)[2]=(const z72_u32 (*)[2])wide_i_stock[variant].entries;
     struct wide_i_page *out=&wide_i_pages[variant];
-    /* Native redraw visits every non-null entry. Leave the AF-C-only tile's
-     * slot empty in AF-S, just like the other unused stock slots. */
-    z72_u32 choices=wide_i_choice_count(WIDE_I_AF_S_SCENE+(variant&1u));
+    /* Pack AF-S without the tracking tile. Native redraw visits every
+     * non-null entry, so leave all unused trailing slots as stock. */
+    z72_u32 scene=WIDE_I_AF_S_SCENE+(variant&1u),tracking=scene==WIDE_I_AF_C_SCENE;
+    z72_u32 choices=wide_i_choice_count(scene);
     out->header[0]=(wide_i_stock[variant].header&255u)|(WIDE_I_LAYOUT<<8);
     out->header[1]=(z72_u32)out->entries;
     out->header[2]=WIDE_I_SLOTS;
@@ -259,7 +279,7 @@ static void wide_i_build(z72_u32 variant)
             out->icons[i][2]=Z72_TEXT_WIDE_TILE_C1+preset;
         }
 #ifdef Z72_SUBJECT_TRACKING
-        if (i==WIDE_I_WIDE_CHOICES) {
+        if (tracking && i==WIDE_I_WIDE_CHOICES) {
             out->title_rows[i][0]=i;
             out->title_rows[i][1]=1;
             out->title_rows[i][2]=Z72_TEXT_SUBJECT_TRACKING;
@@ -269,8 +289,8 @@ static void wide_i_build(z72_u32 variant)
         }
 #endif
 #ifdef Z72_BIRD_AF
-        if (i>=WIDE_I_STOCK+Z72_CFG_BIRD_WIDE-1u) {
-            z72_u32 selection=i-WIDE_I_STOCK+1u;
+        if (i>=WIDE_I_WIDE_CHOICES+tracking) {
+            z72_u32 selection=wide_i_custom_selection(i-WIDE_I_STOCK,tracking);
             out->title_rows[i][0]=i;
             out->title_rows[i][1]=1;
             out->title_rows[i][2]=wide_bird_label(selection);

@@ -56,6 +56,11 @@ The movie portrait layout, including the audio meters, WIDE indicator, and track
 
 ## 版本更新 / Version history
 
+### v0.28.1
+
+- 照片竖拍时，即时取景预览指示移至画面左上方，避免遮挡左下角的快门速度。
+- In portrait photo live view, the live view preview indicator now appears in the upper left, keeping the shutter speed visible in the lower left.
+
 ### v0.1.0-preview.44
 
 - 调整 ISO 或曝光补偿时，后屏保留竖拍取景布局。

@@ -5,7 +5,7 @@
 | 设置 | 操作 |
 | --- | --- |
 | 浏览器相册 | 首次使用默认为关闭。关闭或开启会保存到 SD 模块设置，重启后恢复 |
-| 刷新当前状态 | 更新菜单下方的服务状态和最近一次原图下载的 TCP 发送缓冲 |
+| 刷新当前状态 | 菜单下方会自动更新服务状态和最近一次原图下载的 TCP 发送缓冲信息，也可用此项手动刷新 |
 
 向下滑动时，相册会继续加载 CFexpress／XQD 和 SD 卡上的照片，每批最多 24 张。条目会标注存储卡来源。点开照片后会先显示已加载的缩略图，再读取内嵌预览。JPG 可点「查看全尺寸 JPG」。同一卡同一目录内同名的 JPG 和 NEF 共用一个条目，标注「JPG + NEF」，并分别提供原文件下载。单格式照片显示原文件名和对应的下载按钮。
 
@@ -38,7 +38,7 @@ See the [release notes and hardware screenshots](#版本更新--version-history)
 
 Open **Setup Menu → Browser gallery** on the Nikon Z 7II running C 1.70 and set **Browser gallery** to **On**. In hotspot (AP) mode, join the camera hotspot and open the camera IP address. The default is [http://192.168.1.1/](http://192.168.1.1/). In router mode (STA), open the camera's assigned IP from a device on the same network. Devices that can reach the camera can browse and download photos or upload composition references without signing in.
 
-**Refresh status** updates the service status and the TCP send buffer used by the most recent original download. The gallery starts **Off** on first use, then restores the saved setting from the SD card. Use the camera's Wi-Fi menu to start the hotspot or connect to the router.
+The menu automatically updates the service status and the TCP send buffer reported for the most recent original download. **Refresh status** also updates these details on demand. The gallery starts **Off** on first use, then restores the saved setting from the SD card. Use the camera's Wi-Fi menu to start the hotspot or connect to the router.
 
 Scroll to load more photos from CFexpress/XQD and SD cards, up to 24 per batch. Each entry shows its source card. A RAW+JPEG pair from the same folder appears as one entry labeled **JPG + NEF**, with separate original-file download buttons. An entry with a single format shows its original filename and the corresponding download button. **View full-size JPG** loads the complete JPEG in the browser.
 
@@ -53,6 +53,11 @@ Choose **构图参考图** on the gallery home page to edit and upload a JPG or 
 Scrolling, previews, sequential batch downloads, and the combined rating, protection, and capture-date filters were tested on camera with the standalone SD module. The dual-card combined test build also passed user testing on camera.
 
 ## 版本更新 / Version history
+
+### v0.28.1
+
+- 停留在浏览器相册菜单时，下方服务状态会自动更新。已通过实机验证。
+- The service status updates automatically while the Browser gallery menu is open. Verified on camera.
 
 ### v0.1.0-preview.42
 

@@ -36,6 +36,7 @@
 #include "settings_card.h"
 
 static int settings_card_init(void);
+static void menu_status_wake(void);
 static void cloud_before_live_update(void);
 static void pixel_cal_hud_update(z72_u32 output_before);
 static void cloud_restore_selection(void);
@@ -75,6 +76,42 @@ static z72_u32 trap_capture_active(void);
 #include "shutter_sound.c"
 #include "pixel_shift/pixel_shift_menu.h"
 
+static int menu_status_changed(u32 header)
+{
+    if (header==(u32)pixel_menu_views[PIXEL_ROOT_VIEW].header ||
+        header==(u32)pixel_menu_views[PIXEL_MODE_VIEW].header)
+        return PIXEL_LOAD(pixel_mode)!=PIXEL_LOAD(pixel_menu_status_mode);
+    return header==(u32)gallery_menu_views[0].header &&
+        gallery_menu_status_text()!=__atomic_load_n(&gallery_menu_views[0].title[32],__ATOMIC_ACQUIRE);
+}
+
+static u32 menu_status_input(u32 event,u32 message,u32 c,u32 d)
+{
+    u32 result=CALL(MERGE_MENU_INPUT_NATIVE,u32,u32,u32,u32,u32)(event,message,c,d);
+    u32 header=WORD(ROTATION_PAGE+0x28);
+    if (event!=3 || !WORD(ROTATION_PAGE+0x24) || !menu_status_changed(header) ||
+        CALL(0x1063c2b3u,u32,void)()!=ROTATION_PAGE || CALL(0x106355a1u,u32,void)()) return result;
+
+    const u32 *page=(const u32 *)ROTATION_PAGE;
+    int changed=header==(u32)gallery_menu_views[0].header ?
+        gallery_menu_refresh_status(page) : pixel_menu_refresh_status(page);
+    if (changed) {
+        CALL(0x1061db49u,void,const u32 *)(page);
+        CALL(0x10635a8bu,void,u32,u32,u32)(0x106355a1u,3,7);
+    }
+    return result;
+}
+
+static void menu_status_wake(void)
+{
+    if (BYTE(0xb1824f0cu)!=1 || !WORD(ROTATION_PAGE+0x24) ||
+        WORD(MERGE_MENU_INPUT_SLOT)!=(u32)menu_status_input ||
+        !menu_status_changed(WORD(ROTATION_PAGE+0x28))) return;
+    /* Wake GuiMnu on its input event, even without a queued key. */
+    u32 event=CALL(0x10634031u,u32,void)();
+    CALL(0x10634089u,void,u32,u32)(event,2);
+}
+
 int z72_raw_save_settings(z72_u32 value)
 {
     struct z72_config config=z72_config_current;
@@ -104,15 +141,26 @@ z72_u32 z72_main(const struct z72_api *api)
     if (!settings_card_init()) return 1;
     bird_settings_load();
     z72_u32 result=portrait_init(api);
-    if (result) return result;
-    if (rotation_menu.title[0]) filtered_playback_install();
-    grid_install(rotation_menu.title[0] ? Z72_TEXT_GRID_GOLDEN : 0);
+    if (result) {
+        if (*PRIMARY_SLOT==(u32)grid_primary) *PRIMARY_SLOT=PRIMARY_HANDLER;
+        if (*SECONDARY_SLOT==(u32)grid_secondary) *SECONDARY_SLOT=SECONDARY_HANDLER;
+        return result;
+    }
+    z72_grid_menu_publish(rotation_menu.title[0] ? Z72_TEXT_GRID_GOLDEN : 0);
     zebra_producer_install();
+    __atomic_store_n(&grid_zebra_ready,1,__ATOMIC_RELEASE);
+    if (rotation_menu.title[0]) filtered_playback_install();
     disp_install();
     if (rotation_menu.title[0]) wide_install();
     af_menu_install();
     af_shortcut_install();
     wifi_install();
+    if (pixel_menu_available || gallery_menu_available) {
+        u32 native=MERGE_MENU_INPUT_NATIVE;
+        if (__atomic_compare_exchange_n(&WORD(MERGE_MENU_INPUT_SLOT),&native,(u32)menu_status_input,
+                                        0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+            PIXEL_STORE(menu_input_base,(u32)menu_status_input);
+    }
     if (ftp_menu_available) ftp_restore_large_option();
     if (gallery_menu_available && z72_config_current.gallery_enabled) gallery_menu_apply(1);
     movie_limit_install();
