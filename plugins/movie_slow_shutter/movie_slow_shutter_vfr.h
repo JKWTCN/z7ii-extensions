@@ -10,7 +10,7 @@ enum {
     VFR_AUDIO_VIDEO_COUNT=VFR_AUDIO_STATS+0xa4u,
     VFR_VIDEO_SUBMITTED=0xb1f58f3cu,
     VFR_MUX_WORK=0xb1f58dc8u, VFR_MUX_WORK_OFFSET=0x800u, MUX_TASK_SLOT=0xb1f2d84cu,
-    VFR_MAX_FRAMES=45000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u
+    VFR_MAX_FRAMES=54000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u
 };
 
 static struct {
@@ -52,7 +52,7 @@ static void vfr_audio_task(u32 events)
         return;
     }
     const u32 stop=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
-    if (!(events&0x120u) ||
+    if (!vfr.audio_mode || !(events&0x120u) ||
         (!stop && !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE))) {
         CALL(VFR_AUDIO_NATIVE,void,u32)(events);
         return;
@@ -63,7 +63,8 @@ static void vfr_audio_task(u32 events)
     const u32 now=stop ? stop : tick();
     const u32 elapsed=now-vfr.start_ms;
     const u32 budget=elapsed>VFR_MAX_MS ? 0u : clip_rate->setting==4u ?
-        ((elapsed+200u)*30u+1000u)/1001u : (elapsed+239u)/40u;
+        ((elapsed+200u)*30u+1000u)/1001u : clip_rate->setting==6u ?
+        ((elapsed+200u)*24u+1000u)/1001u : (elapsed+239u)/40u;
     const u32 extra=budget>count ? budget-count : 0u;
     WORD(VFR_AUDIO_VIDEO_COUNT)=count+extra;
     /* A sparse video track can leave whole audio packets waiting between
@@ -156,10 +157,12 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
         return finish(context,flags);
     }
 
-    const u32 audio=vfr_audio_samples(context,work_size-VFR_MUX_WORK_OFFSET);
+    const u32 audio=vfr.audio_mode ? vfr_audio_samples(context,work_size-VFR_MUX_WORK_OFFSET) : 0u;
     /* Match the native movie header's conversion from the 48 kHz track. */
     const u32 ticks_per_ms=scale/1000u;
-    const u32 total=audio/48u*ticks_per_ms+audio%48u*ticks_per_ms/48u;
+    const u32 elapsed=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)-vfr.start_ms;
+    const u32 total=vfr.audio_mode ? audio/48u*ticks_per_ms+audio%48u*ticks_per_ms/48u :
+        stopped && elapsed<=VFR_MAX_MS ? elapsed*ticks_per_ms : 0u;
     if (!total) {
         return finish(context,flags);
     }
@@ -173,7 +176,7 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
         } else if (i>=first) {
             const u32 interval=vfr_tables->timestamps[i+1u]-vfr_tables->timestamps[i];
             if (interval>1500u) return finish(context,flags);
-            if (interval>150u) delta=ticks_per_ms*interval;
+            if (interval>2u*clip_rate->period_us/1000u) delta=ticks_per_ms*interval;
         }
         if (run_count && delta!=run_delta) {
             vfr_tables->stts[2u*runs]=__builtin_bswap32(run_count);

@@ -206,6 +206,7 @@ enum {
     Z72_TEXT_REFERENCE_PERCENT=Z72_TEXT_REFERENCE_SLOT+Z72_REFERENCE_SLOTS,
     Z72_TEXT_REFERENCE_END=Z72_TEXT_REFERENCE_PERCENT+Z72_REFERENCE_OPACITIES-1,
     Z72_TEXT_REFERENCE_PICK,
+    Z72_TEXT_REFERENCE_BOOT,
 #endif
 #ifdef Z72_TRAP_FOCUS
     Z72_TEXT_TRAP_TITLE,Z72_TEXT_TRAP_START,Z72_TEXT_TRAP_COUNT,
@@ -217,6 +218,9 @@ enum {
 #ifdef Z72_CUSTOM_DISP
     Z72_TEXT_DISP_GRID_OFF,Z72_TEXT_DISP_GRID_FOLLOW,Z72_TEXT_DISP_GRID_TWO,
     Z72_TEXT_DISP_GRID_THIRDS,Z72_TEXT_DISP_GRID_FOUR,
+#endif
+#ifdef Z72_MOVIE_OPEN_GATE
+    Z72_TEXT_OPEN_GATE_SIZE,Z72_TEXT_OPEN_GATE_WHEEL,
 #endif
 #ifdef Z72_MOVIE_SLOW_SHUTTER
     Z72_TEXT_MOVIE_SLOW_SHUTTER,
@@ -300,7 +304,8 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_COMPOSITION_REFERENCE
 #define Z72_REFERENCE_VALUE_TEXT \
     u"1",u"2",u"3",u"4",u"5",u"6", \
-    u"10%",u"25%",u"50%",u"75%",u"100%"
+    u"10%",u"25%",u"50%",u"75%",u"100%", \
+    u"20%",u"30%",u"40%",u"60%",u"70%",u"80%",u"90%"
 #endif
     static const unsigned short translations[][Z72_MENU_STATIC_TEXT_END-Z72_MENU_STOCK_TEXTS][Z72_MENU_TEXT_UNITS]={
         {u"Golden ratio",u"Auto rotate info",u"Photo shooting highlights",u"Highlight threshold",u"Display pattern",
@@ -359,7 +364,7 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_COMPOSITION_REFERENCE
          u"Composition reference",u"Reference image",u"Opacity",
          u"Press to toggle",u"Show while held",u"Reference image unavailable",
-         Z72_REFERENCE_VALUE_TEXT,u"OK Select",
+         Z72_REFERENCE_VALUE_TEXT,u"OK Select",u"Enable at startup",
 #endif
 #ifdef Z72_TRAP_FOCUS
          u"Trap focus",u"Start mode",u"Shots per trigger",u"OFF",u"ON",
@@ -427,7 +432,7 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_COMPOSITION_REFERENCE
          u"构图辅助",u"参考图片",u"不透明度",
          u"按一下切换",u"按住显示",u"参考图片不可用",
-         Z72_REFERENCE_VALUE_TEXT,u"OK 选定",
+         Z72_REFERENCE_VALUE_TEXT,u"OK 选定",u"开机自动开启",
 #endif
 #ifdef Z72_TRAP_FOCUS
          u"陷阱对焦",u"启动方式",u"每次拍摄张数",u"OFF",u"ON",
@@ -494,7 +499,7 @@ static inline int z72_menu_locale_install(void)
 #ifdef Z72_COMPOSITION_REFERENCE
          u"構圖輔助",u"參考圖片",u"不透明度",
          u"按一下切換",u"按住顯示",u"參考圖片無法使用",
-         Z72_REFERENCE_VALUE_TEXT,u"OK 選定",
+         Z72_REFERENCE_VALUE_TEXT,u"OK 選定",u"開機自動開啟",
 #endif
 #ifdef Z72_TRAP_FOCUS
          u"陷阱對焦",u"啟動方式",u"每次拍攝張數",u"OFF",u"ON",
@@ -588,6 +593,10 @@ static inline int z72_menu_locale_install(void)
             if (id==TEXT_ROTATE_INVERTED) attribute_template=0x178;
 #endif
             const unsigned short *label=translations[label_language][id-Z72_MENU_STOCK_TEXTS];
+#ifdef Z72_MOVIE_OPEN_GATE
+            if (id==Z72_TEXT_OPEN_GATE_SIZE) label=u"2070x1380; 25p";
+            if (id==Z72_TEXT_OPEN_GATE_WHEEL) label=u"Open Gate 2070x1380 25p";
+#endif
 #ifdef Z72_MOVIE_SLOW_SHUTTER
             if (id==Z72_TEXT_MOVIE_SLOW_SHUTTER) {
                 static const unsigned short *const shutter_titles[]={

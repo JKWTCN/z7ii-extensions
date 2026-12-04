@@ -19,7 +19,7 @@ static int shutter_hud_ready(void)
 
 static int shutter_hud_busy(void)
 {
-    return CALL(0x106355a1u,u32,void)() || (WORD(0xb181d3b0u) &&
+    return powering_off() || CALL(0x106355a1u,u32,void)() || (WORD(0xb181d3b0u) &&
         (WORD(0xb181d3b4u) || CALL(0x1062e289u,u32,void)()));
 }
 
@@ -103,6 +103,7 @@ static void shutter_hud_present(u32 output)
 
 void z72_slow_shutter_hud_update(void)
 {
+    if (powering_off()) return;
     const u32 display=WORD(SHUTTER_DISPLAY_TV);
     const int native_label=display>=SHUTTER_OSD_1 && display<=SHUTTER_OSD_30;
     const u32 tv=native_label &&

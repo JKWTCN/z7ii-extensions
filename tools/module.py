@@ -11,8 +11,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = 0x01700072
 HEADER = 64
-MAX_FILE = 1 << 20
-MAX_MEMORY = 4 << 20
+MAX_FILE = 4 << 20
+MAX_MEMORY = 12 << 20
 
 
 def seal(data):

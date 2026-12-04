@@ -41,6 +41,10 @@
 
 ![32 张标定成功案例，印刷品上有多种字号和横竖边框](images/ibis-calibration/32-shot-printed-target.jpg)
 
+使用床单成功案例,要有像素级别的可见细节纹理,平直不一定但是至少要保证成像大部分在焦平面.
+
+![床单](images\ibis-calibration\32-shot-sheet-target.jpg)
+
 #### 用 AI 核对结果
 
 把这次标定在卡上的完整 `PC000001/TRACE.CSV`（编号随次数变化）交给能读取文件并执行计算的 AI，可复制下面这段。
@@ -97,6 +101,10 @@ This 32-shot calibration ran for four rounds. In the final round, three frames s
 The retest with the printed target below captured 99 frames in three rounds. All 31 displacement frames in the third round passed with a maximum absolute error of 0.0625 RAW pixels on each axis, and the camera saved the profile. A target like this has text at several sizes and horizontal and vertical borders, providing sharp detail in both directions across most of the frame.
 
 ![Successful 32-shot calibration using printed text and borders as the target](images/ibis-calibration/32-shot-printed-target.jpg)
+
+A bedsheet also worked as a calibration target. Use fabric with visible texture at the pixel level. The sheet can be uneven as long as most of the frame stays in sharp focus.
+
+![Successful 32-shot calibration using a bedsheet as the target](images/ibis-calibration/32-shot-sheet-target.jpg)
 
 #### Check the result with AI
 

@@ -3,6 +3,7 @@
 #define Z72_WIDE_AF_ICONS_H
 
 #include "wide_af_icon_assets.h"
+#include "movie_open_gate.h"
 
 enum {
     WIDE_ICON_ATLAS=0xb18107acu, WIDE_ICON_LIMIT=0xb181079cu,
@@ -24,12 +25,12 @@ static const z72_u32 wide_icon_stock[3][2]={
     {0x10b7,0x10b8}, {0x159b,0x159d}, {0x159e,0x15a0}
 };
 
-struct wide_icon_resource {
-    z72_u32 flags,bytes,reserved[2];
-    const unsigned char *data;
-};
-
-static struct wide_icon_resource wide_icon_atlas[WIDE_ICON_STOCK_COUNT+WIDE_ICON_COUNT];
+#ifdef Z72_MOVIE_OPEN_GATE
+_Static_assert(WIDE_ICON_STOCK_COUNT+WIDE_ICON_COUNT==Z72_OG_ICON_BASE,"Open Gate atlas placement");
+static struct z72_icon_resource wide_icon_atlas[Z72_OG_ICON_BASE+Z72_OG_ICON_COUNT];
+#else
+static struct z72_icon_resource wide_icon_atlas[WIDE_ICON_STOCK_COUNT+WIDE_ICON_COUNT];
+#endif
 
 #ifdef Z72_SUBJECT_TRACKING
 enum { TRACK_ICON_I_ROWS=WIDE_ICON_I_TABLE+7*20+8 };
@@ -58,7 +59,7 @@ static z72_u32 wide_icons_load(void)
 
     /* Register the additional masks after the native atlas has initialized.
      * Keep every stock asset ID and resource entry intact. */
-    static const struct wide_icon_resource extra[WIDE_ICON_COUNT]={
+    static const struct z72_icon_resource extra[WIDE_ICON_COUNT]={
         {0x100,sizeof(wide_c1_foreground),{0,0},wide_c1_foreground},
         {0x100,sizeof(wide_c1_outline),{0,0},wide_c1_outline},
         {0x100,sizeof(wide_c2_foreground),{0,0},wide_c2_foreground},

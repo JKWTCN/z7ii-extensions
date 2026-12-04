@@ -2,6 +2,6 @@
 #ifndef Z72_VERSION_H
 #define Z72_VERSION_H
 
-#define Z72_MODULE_VERSION "v0.28.1"
+#define Z72_MODULE_VERSION "v0.29.0"
 
 #endif

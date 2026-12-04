@@ -14,6 +14,21 @@ Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.29.0
+
+- 新增 Open Gate 视频。在 FX 视频模式下机内录制 2070×1380、25p、3:2 视频。可从原厂「画面尺寸／帧频」菜单选择 **OG 25**。目前 i 菜单和波轮选择有 bug。 [Open Gate 视频](docs/movie-open-gate.md)
+- 鸟类 AF 改用单级鸟头识别。取景时跟随已识别的鸟头，跟丢后重新搜索。支持照片 AF-S／AF-C 和 AF-ON。[鸟类 AF](docs/bird-af.md)
+- 修复视频慢门在开录时延迟生效的问题。慢门曝光可在取景中预览，录制时可用主指令拨盘换档。改进开录、停录和关机时的计时交接。[视频慢门](docs/movie-slow-shutter.md)
+- 构图辅助新增「开机自动开启」，默认 OFF。开启后每次开机进入照片后屏取景时自动显示所选参考图，无需绑定快捷键，仍可手动隐藏。设置独立保存在 `EXTENSIONS/REFBOOT.CFG`。[构图辅助](docs/composition-reference.md)
+- 构图辅助不透明度由五档细化为十二档：10%～100%、每 10% 一档，另保留 25% 和 75%。旧配置保持原效果，PNG 透明区域继续保留。两项功能均已通过实机验证。
+- 修复 Parsek NEFX 读取 TIFF 目录位于 RAW 数据之后的 Z7 II 原片时报错的问题。[Parsek NEFX](tools/parsek_nefx/README.md)
+- Added Open Gate for in-camera 2070×1380, 25p, 3:2 recording in FX movie mode. Select **OG 25** from the stock Frame size/frame rate menu. Selection through the i menu or command dial has known issues. [Open Gate video](docs/movie-open-gate.md#english)
+- Fixed delayed slow-shutter activation at the start of movie recording. Live view previews slow shutter, and the main command dial can change shutter speed during recording. Improved timing handoffs at start, stop, and shutdown. [Movie slow shutter](docs/movie-slow-shutter.md#english)
+- Added **Enable at startup** to Composition reference, defaulting to OFF. When enabled, the selected reference appears automatically in photo rear-screen live view on each startup, without assigning a shortcut. It can still be hidden manually. The switch is saved separately in `EXTENSIONS/REFBOOT.CFG`. [Composition reference](docs/composition-reference.md#english)
+- Expanded reference opacity from five to twelve levels: 10% to 100% in 10% steps, plus 25% and 75%. Existing settings retain their original effect, and PNG transparency is preserved. Both features passed on-camera testing.
+- Bird AF uses a single-stage bird-head detector and follows the detected head in live view. It resumes the search when the target is lost. Supports photo AF-S/AF-C and AF-ON. [Bird AF](docs/bird-af.md#english)
+- Fixed a Parsek NEFX error when reading Z7 II files whose TIFF directories follow the RAW image data. [Parsek NEFX](tools/parsek_nefx/README.md)
+
 ## v0.28.1
 
 - 鸟类 AF 增加了更多鸟类的识别，增加支持照片 AF-S，可在待机取景时显示识别框，并通过 AF-ON 单次对焦。适用于「自动区域 AF（鸟）」「宽区域 AF（鸟）」及启用鸟类识别的 C1／C2。[鸟类 AF](docs/bird-af.md)

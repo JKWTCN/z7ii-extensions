@@ -2,6 +2,7 @@ use crate::nef::{Ifd, LEFT, Nef, RAW_HEIGHT, RAW_WIDTH, TOP, le32, read_at, slic
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
 use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 pub struct LensCorrection {
@@ -17,7 +18,7 @@ impl LensCorrection {
         };
         let (profile_at, size) = (field.value as usize, field.count as usize);
         ensure!(
-            field.kind == 7 && size >= 24 && profile_at >= 8 && profile_at + size <= nef.strip,
+            field.kind == 7 && size >= 24 && nef.contains_metadata(profile_at, size),
             "Invalid Nikon lens profile field"
         );
         let mut profile = read_at(&mut File::open(path)?, profile_at, size)?;
@@ -71,9 +72,10 @@ impl LensCorrection {
         }))
     }
 
-    pub fn update_profile(&self, prefix: &mut [u8]) {
-        prefix[self.profile_at..self.profile_at + self.profile.len()]
-            .copy_from_slice(&self.profile);
+    pub fn update_profile(&self, output: &mut (impl Write + Seek)) -> Result<()> {
+        output.seek(SeekFrom::Start(self.profile_at as u64))?;
+        output.write_all(&self.profile)?;
+        Ok(())
     }
 
     pub fn margin(&self, height: usize, scale: usize) -> usize {

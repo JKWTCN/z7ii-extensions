@@ -5,6 +5,7 @@
 #include "card_read.h"
 #include "settings_card.h"
 #include "composition_reference_format.h"
+#include "composition_reference_settings.h"
 
 enum { REFERENCE_LCD_TARGET=2, REFERENCE_SCRATCH_TARGET=1, REFERENCE_CLIP_RECTS=32 };
 enum { REFERENCE_PARTIAL, REFERENCE_TOGGLE, REFERENCE_SCRATCH, REFERENCE_RESTORE };
@@ -28,7 +29,10 @@ static u32 composition_loaded_upload;
 static u32 composition_anchors[3][3];
 static const u32 composition_full_clear[7]={0,0,LCD_W,LCD_H,0,0,0};
 
-static const unsigned char composition_alpha[Z72_REFERENCE_OPACITIES]={26,64,128,191,255};
+/* Keep the first five persisted indices compatible with existing CFGs. */
+static const unsigned char composition_alpha[Z72_REFERENCE_OPACITIES]={
+    26,64,128,191,255,51,77,102,153,179,204,230
+};
 
 #ifdef Z72_REFERENCE_DIAGNOSTIC
 static int composition_live(void);
@@ -296,12 +300,20 @@ static void composition_dispatch(volatile u32 *message)
 
 static void composition_update(void)
 {
+    /* Startup can precede the first usable photo LCD frame. Consume once,
+     * after native display initialization, so later manual hiding still works. */
+    if (composition_boot_pending && current_page()==LIVE && composition_live() &&
+        HALF(GRAPHICS_TASK_ID) && histogram_lcd_ready() && !display_work_pending()) {
+        composition_boot_pending=0;
+        if (__atomic_load_n(&composition_image_ready,__ATOMIC_ACQUIRE))
+            __atomic_store_n(&composition_requested,1,__ATOMIC_RELEASE);
+    }
     u32 requested=__atomic_load_n(&composition_requested,__ATOMIC_ACQUIRE);
     u32 painted=__atomic_load_n(&composition_painted,__ATOMIC_ACQUIRE);
 #ifdef Z72_WIFI_GALLERY
     /* Load a replaced selected slot when the overlay is hidden in live view. */
     u32 settings=z72_config_current.reference, slot=(settings>>4)&15u;
-    if (!requested && !painted && (settings&Z72_REFERENCE_BUTTON_MASK) &&
+    if (!requested && !painted && ((settings&Z72_REFERENCE_BUTTON_MASK) || composition_boot_enabled) &&
         composition_loaded_upload!=__atomic_load_n(&gallery_reference_uploads[slot],__ATOMIC_ACQUIRE) &&
         current_page()==LIVE && composition_live() && !display_work_pending())
         composition_load(slot,settings>>8);

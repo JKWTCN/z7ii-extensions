@@ -2,9 +2,12 @@
 #ifndef Z72_COMPOSITION_REFERENCE_MENU_H
 #define Z72_COMPOSITION_REFERENCE_MENU_H
 
-enum { REFERENCE_ROOT, REFERENCE_OPACITY, REFERENCE_GRID };
-enum { REFERENCE_MENU_ID=0x2dc0u, REFERENCE_MAX_ROWS=5u };
-static const u32 composition_rows[]={2,Z72_REFERENCE_OPACITIES};
+enum { REFERENCE_ROOT, REFERENCE_OPACITY, REFERENCE_BOOT, REFERENCE_GRID };
+enum { REFERENCE_MENU_ID=0x2dc0u, REFERENCE_MENU_STRIDE=16u,
+       REFERENCE_MAX_ROWS=Z72_REFERENCE_OPACITIES };
+static const u32 composition_rows[]={3,Z72_REFERENCE_OPACITIES,2};
+/* Display in ascending order without changing the saved 10/25/50/75/100 indices. */
+static const unsigned char composition_opacity_order[]={0,5,1,6,7,2,8,9,3,10,11,4};
 static struct {
     u32 header[6],title[32],rows[REFERENCE_MAX_ROWS][7],maps[REFERENCE_MAX_ROWS];
     u32 events[REFERENCE_MAX_ROWS][ROTATION_EVENTS][4];
@@ -26,9 +29,11 @@ static u32 composition_header_owned(u32 header)
 static void composition_page_init(const u32 *page)
 {
     u32 view=composition_view;
-    u32 row=view==REFERENCE_OPACITY ? z72_config_current.reference>>8 :
-                   composition_root_row;
-    u32 id=REFERENCE_MENU_ID+view*8+row;
+    u32 row=view==REFERENCE_BOOT ? !composition_boot_enabled : composition_root_row;
+    if (view==REFERENCE_OPACITY)
+        for (row=0;row<Z72_REFERENCE_OPACITIES-1;++row)
+            if (composition_opacity_order[row]==z72_config_current.reference>>8) break;
+    u32 id=REFERENCE_MENU_ID+view*REFERENCE_MENU_STRIDE+row;
     if (CALL(0x1063bf77u,u32,void)()!=1)
         CALL(0x10638983u,void,const u32 *,u32)(page,id);
     CALL(0x1063ac0du,void,const u32 *,u32,u32)(page,id,1);
@@ -45,6 +50,7 @@ static u32 composition_show(u32 view)
 #endif
         (WORD(ROTATION_PAGE+0x24) && !composition_header_owned(header))) return 1;
     composition_view=view;
+    composition_views[REFERENCE_ROOT].rows[2][5]=rotation_value(composition_boot_enabled);
     composition_views[REFERENCE_ROOT].title[0]=composition_menu_title;
     HALF(ROTATION_PAGE+0x16)=0;
     HALF(ROTATION_PAGE+0x18)=0;
@@ -100,13 +106,23 @@ static u32 composition_menu_select(u32 a,u32 b,u32 c,u32 d)
     composition_menu_title=Z72_TEXT_REFERENCE_TITLE;
     if (!view) {
         composition_root_row=row;
-        if (row) return composition_show(REFERENCE_OPACITY);
+        if (row) return composition_show(row==2 ? REFERENCE_BOOT : REFERENCE_OPACITY);
         composition_picker_load();
         return composition_show(REFERENCE_GRID);
     }
+    if (view==REFERENCE_BOOT) {
+        if (!composition_boot_save(!row)) return 1;
+        if (composition_boot_enabled && !__atomic_load_n(&composition_image_ready,__ATOMIC_ACQUIRE)) {
+            u32 settings=z72_config_current.reference;
+            if (!composition_load((settings>>4)&15u,settings>>8))
+                composition_menu_title=Z72_TEXT_REFERENCE_UNAVAILABLE;
+        }
+        return composition_show(REFERENCE_ROOT);
+    }
     struct z72_config config=z72_config_current;
-    config.reference=(config.reference&0xffu)|(row<<8);
-    if (!composition_load((config.reference>>4)&15u,row))
+    u32 opacity=composition_opacity_order[row];
+    config.reference=(config.reference&0xffu)|(opacity<<8);
+    if (!composition_load((config.reference>>4)&15u,opacity))
         composition_menu_title=Z72_TEXT_REFERENCE_UNAVAILABLE;
     z72_config_save(config);
     return composition_show(REFERENCE_ROOT);
@@ -131,7 +147,7 @@ static void composition_menu_prepare(void)
         title[0]=Z72_TEXT_REFERENCE_TITLE;
         title[1]=1;
         if (view) {
-            title[8]=Z72_TEXT_REFERENCE_OPACITY;
+            title[8]=view==REFERENCE_BOOT ? Z72_TEXT_REFERENCE_BOOT : Z72_TEXT_REFERENCE_OPACITY;
             title[9]=1;
             header[1]=(u32)composition_layout;
         }
@@ -139,14 +155,18 @@ static void composition_menu_prepare(void)
         header[3]=(u32)composition_views[view].rows;
         header[4]=(u32)composition_views[view].maps;
         u32 count=composition_rows[view];
-        header[5]=(count<<16)|count;
+        u32 visible=count>7 ? 7u : count;
+        header[5]=(visible<<16)|count;
         for (u32 row=0;row<count;++row) {
             u32 *item=composition_views[view].rows[row];
-            for (u32 i=0;i<7;++i) item[i]=base_rows[i];
-            item[0]=view==REFERENCE_ROOT ? Z72_TEXT_REFERENCE_IMAGE+row : Z72_TEXT_REFERENCE_PERCENT+row;
+            for (u32 i=0;i<7;++i)
+                item[i]=view==REFERENCE_BOOT ? rotation_menu.rows[row][i] : base_rows[i];
+            if (view!=REFERENCE_BOOT)
+                item[0]=view==REFERENCE_ROOT ? (row==2 ? Z72_TEXT_REFERENCE_BOOT : Z72_TEXT_REFERENCE_IMAGE+row) :
+                    Z72_TEXT_REFERENCE_PERCENT+composition_opacity_order[row];
             item[1]=item[2]=item[5]=0xffff;
-            item[4]=0x1000u;
-            item[6]=REFERENCE_MENU_ID+view*8+row;
+            if (view!=REFERENCE_BOOT) item[4]=view==REFERENCE_ROOT && row==2 ? 0x1001u : 0x1000u;
+            item[6]=REFERENCE_MENU_ID+view*REFERENCE_MENU_STRIDE+row;
             for (u32 i=0;i<ROTATION_EVENTS;++i) {
                 u32 *entry=composition_views[view].events[row][i];
                 for (u32 col=0;col<4;++col) entry[col]=events[i*4+col];
@@ -165,8 +185,10 @@ static void composition_menu_prepare(void)
     for (u32 i=0;i<5;++i) composition_callbacks[i]=rotation_menu.callbacks[i];
     composition_callbacks[0]=(u32)composition_page_init;
     composition_picker_prepare();
+    composition_boot_load();
     u32 settings=z72_config_current.reference;
-    if (settings&Z72_REFERENCE_BUTTON_MASK) composition_load((settings>>4)&15u,settings>>8);
+    if ((settings&Z72_REFERENCE_BUTTON_MASK) || composition_boot_enabled)
+        composition_load((settings>>4)&15u,settings>>8);
 }
 
 #endif

@@ -29,6 +29,8 @@
 #define Z72_FLEXIBLE_COMBINED 1
 #define Z72_MOVIE_RAW 1
 #define Z72_MOVIE_SLOW_SHUTTER 1
+#define Z72_MOVIE_OPEN_GATE 1
+#include "movie_open_gate.h"
 #include "movie_slow_shutter.h"
 #include "movie_raw.h"
 #include "z72.h"
@@ -114,6 +116,7 @@ static void menu_status_wake(void)
 
 int z72_raw_save_settings(z72_u32 value)
 {
+    if (!(value&1u) && z72_open_gate_engaged()) return 0;
     struct z72_config config=z72_config_current;
     const z72_u32 previous=config.movie_raw;
     config.movie_raw=value;
@@ -169,6 +172,9 @@ z72_u32 z72_main(const struct z72_api *api)
         z72_slow_shutter_install((u32)movie_rot_task|1u,movie_limit_record);
         z72_raw_video_install(Z72_TEXT_RAW_VIDEO,Z72_TEXT_MOVIE_SLOW_SHUTTER,
                               z72_config_current.movie_raw,z72_config_current.movie_slow_shutter,movie_limit_ui);
+        if (wide_icons_load())
+            z72_open_gate_install(Z72_TEXT_OPEN_GATE_SIZE,Z72_TEXT_OPEN_GATE_WHEEL,
+                                  (u32)movie_rot_task|1u,wide_icon_atlas,(u32)zebra_producer_3);
     }
     photo_rot_install();
     if (pre_capture_menu_available) pre_capture_install();

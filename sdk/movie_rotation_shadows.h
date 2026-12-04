@@ -47,6 +47,9 @@ static z72_u32 movie_rot_relocate(unsigned char *code, z72_u32 size,
 #ifdef Z72_MOVIE_SLOW_SHUTTER
 static z72_u32 movie_rot_finish(z72_u32 context,z72_u32 flags)
 {
+#ifdef Z72_MOVIE_OPEN_GATE
+    z72_open_gate_mux_header(context);
+#endif
     return z72_slow_shutter_mux(context,flags,(z72_u32 (*)(z72_u32,z72_u32))((z72_u32)movie_rot_header|1u));
 }
 #endif

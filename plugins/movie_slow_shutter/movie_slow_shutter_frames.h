@@ -22,7 +22,8 @@ static struct {
 } repeat_buffer[WORK_BUFFERS];
 static struct {
     u32 enabled, active, graph_frames, last_frame_ms, repeated, failed;
-    u32 entries, credit_us, slow_frame, codec_slot;
+    u32 entries, credit_us, codec_slot;
+    int live_credit_us;
 } output;
 
 static int video_ram(u32 address,u32 bytes)
@@ -219,7 +220,7 @@ static int room_for_frames(u32 frames)
     const u32 waiting=CALL(0x10550d43u,u32,u32,u32)(VIDEO_QUEUE,0u);
     const u32 inflight=CALL(0x10550d43u,u32,u32,u32)(VIDEO_QUEUE,1u);
     if (waiting+inflight+frames>=REPEAT_QUEUE_LIMIT) return 0;
-    if (clip_rate->format==&hd && clip_tv>=TV_2) return 1;
+    if (clip_rate->format==&hd && !live_shutter(clip_rate) && clip_tv>=TV_2) return 1;
 
     /* The recorder submits all waiting descriptors under VIDEO_MUTEX.
      * The codec's input ring reserves one entry to distinguish full from empty. */
@@ -232,7 +233,7 @@ static int room_for_frames(u32 frames)
 static u32 submit_frames(u32 desc,u32 entries,u32 repeats,u32 period)
 {
     const struct movie_format *format=clip_rate->format;
-    const int shared=clip_tv<TV_15;
+    const int shared=live_shutter(clip_rate) || clip_tv<TV_15;
     const int count_all=format==&uhd && !codec_input_mode;
     const u32 frame_ms=(clip_rate->period_us+999u)/1000u;
     const u32 reserve=format->copy_ms+frame_ms;
@@ -270,9 +271,9 @@ static u32 submit_frames(u32 desc,u32 entries,u32 repeats,u32 period)
         sleep_ms(left<10u ? left : 10u);
         if (tick()-wait_start>wait_ms || !recording() || WORD(PENDING_STOP)) break;
     }
-    if (count_all && (!recording() || WORD(PENDING_STOP) ||
-        __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)!=APPLY)) return 0;
-    if (buffer==WORK_BUFFERS) return 0;
+    if (powering_off() || buffer==WORK_BUFFERS ||
+        (count_all && (!recording() || WORD(PENDING_STOP) ||
+         __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)!=APPLY))) return 0;
 
     /* The graph still owns this source and has yet to publish it to the encoder. */
     u32 copy[8];
@@ -284,9 +285,9 @@ static u32 submit_frames(u32 desc,u32 entries,u32 repeats,u32 period)
     if (tick()-start>format->copy_ms) return 0;
 
     /* Use the same lock order as 10486376. The bulk copy runs outside both locks. */
-    if (!recording() || !CALL(0x10360f19u,int,u32)(VIDEO_MUTEX)) return 0;
+    if (powering_off() || !recording() || !CALL(0x10360f19u,int,u32)(VIDEO_MUTEX)) return 0;
     u32 submitted=0;
-    if (recording() && __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==APPLY &&
+    if (!powering_off() && recording() && __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==APPLY &&
         queue_matches(entries) && room_for_frames(1u+repeats) &&
         CALL(0x10550bb3u,u32,u32,u32,const u32 *)(VIDEO_QUEUE,0u,copy)) {
         submitted=1;
@@ -310,19 +311,42 @@ static u32 submit_frames(u32 desc,u32 entries,u32 repeats,u32 period)
 
 static int vfr_submit(const u32 *request,u32 entries,u32 now);
 
+static u32 live_repeats(u32 elapsed,u32 period)
+{
+    if (elapsed>1250u) {
+        __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
+        return 0;
+    }
+    /* Account for the interval that actually elapsed. Sensor timing can update
+     * before the last frame captured at the old speed reaches this callback. */
+    output.live_credit_us+=(int)(elapsed*1000u)-(int)period;
+    const int available=output.live_credit_us+(int)period/2;
+    if (available<=0) return 0;
+    u32 repeats=0;
+    while (repeats<MAX_REPEATS && (u32)available>=(repeats+1u)*period) ++repeats;
+    return repeats;
+}
+
 static void graph_upload(const u32 *request)
 {
-    const u32 cached=WORD(SENSOR_PERIOD), period=slow_period(cached) ? cached : measured_period();
+    const int variable=vfr_active();
+    if (!variable && stopping() && (!codec_accepts_input() || !owns_codec())) {
+        CALL(NATIVE_UPLOAD,void,const u32 *)(request);
+        return;
+    }
+    const int follow=live_shutter(clip_rate) && !variable;
+    const u32 cached=WORD(SENSOR_PERIOD);
+    const u32 period=!follow && !variable && slow_period(clip_tv,cached) ? cached : measured_period();
     const u32 output_period=clip_rate->period_us;
-    const int slow=__atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==APPLY &&
-        HALF(SENSOR+0x0cu)==TV_UNIT && WORD(SENSOR+0x10u)==clip_tv*8u && slow_period(period);
+    const int apply=!powering_off() && __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==APPLY;
+    const int slow=apply && (follow || variable ? period>output_period+50u :
+        HALF(SENSOR+0x0cu)==TV_UNIT && WORD(SENSOR+0x10u)==clip_tv*8u && slow_period(clip_tv,period));
     const u32 now=tick();
     const u32 last=__atomic_load_n(&output.last_frame_ms,__ATOMIC_ACQUIRE);
-    const int variable=vfr_active();
     u32 due=0;
     /* A timing update can precede the last stock-cadence frames already in flight.
      * Wait for a long source gap before submitting a full burst at the longest speeds. */
-    if (!variable && slow && ((clip_rate->format==&hd && clip_tv>=TV_2) || now-last>=period/2000u)) {
+    if (!follow && !variable && slow && ((clip_rate->format==&hd && clip_tv>=TV_2) || now-last>=period/2000u)) {
         const u32 limit=clip_tv>=TV_15 ? 1u : clip_tv>=TV_8 ? 3u : clip_tv>=TV_4 ? 6u :
             clip_tv>=TV_2_5 ? 10u : clip_tv==TV_2 ? 12u : clip_tv==TV_1 ? MAX_REPEATS : 20u;
         output.credit_us+=period-output_period;
@@ -331,15 +355,17 @@ static void graph_upload(const u32 *request)
 
     const u32 entries=WORD(VIDEO_QUEUE+0x10u);
     u32 submitted=0;
+    int valid_input=0;
     if (request[1]==1u && !request[2] && stock_yuv(request[0]) && queue_matches(entries)) {
         if (!output.entries) output.entries=entries;
         if (entries!=output.entries) {
             __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
         }
         else {
+            if (follow && apply && __atomic_load_n(&output.graph_frames,__ATOMIC_ACQUIRE))
+                due=live_repeats(now-last,output_period);
             __atomic_store_n(&output.last_frame_ms,now,__ATOMIC_RELEASE);
-            __atomic_add_fetch(&output.graph_frames,1u,__ATOMIC_RELEASE);
-            if (slow) __atomic_store_n(&output.slow_frame,1u,__ATOMIC_RELEASE);
+            valid_input=1;
             if (variable) {
                 submitted=vfr_submit(request,entries,now);
                 if (!submitted && !WORD(PENDING_STOP)) __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
@@ -348,20 +374,24 @@ static void graph_upload(const u32 *request)
         }
     }
     if (!submitted) CALL(NATIVE_UPLOAD,void,const u32 *)(request);
+    if (valid_input) __atomic_add_fetch(&output.graph_frames,1u,__ATOMIC_RELEASE);
     /* Wake the native recorder after publishing input. Its event task owns codec submission. */
-    if (slow && recording() && (int)WORD(RECORDER_EVENTS+0x20u)>0)
+    if ((slow || due || (variable && submitted)) && recording() && (int)WORD(RECORDER_EVENTS+0x20u)>0)
         CALL(0x103606e5u,u32,u32,u32)(RECORDER_EVENTS,RECORDER_DRAIN);
     if (!due) return;
     const u32 repeated=submitted ? submitted-1u : 0u;
-    output.credit_us-=repeated*output_period;
+    if (follow) output.live_credit_us-=(int)(repeated*output_period);
+    else output.credit_us-=repeated*output_period;
     if (repeated) __atomic_store_n(&output.repeated,1u,__ATOMIC_RELEASE);
-    if (clip_rate->format==&uhd && (!recording() || WORD(PENDING_STOP))) return;
-    if (output.credit_us>=2u*output_period) __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
+    if (powering_off() || ((follow || clip_rate->format==&uhd) && (!recording() || stopping()))) return;
+    if (follow ? output.live_credit_us>=(int)(2u*output_period) : output.credit_us>=2u*output_period)
+        __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
 }
 
 static u32 video_graph(u32 ctx)
 {
-    if (!__atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) || !recording() || !target_sensor() ||
+    if (!__atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) || (powering_off() && !vfr_active()) ||
+        !recording() || !target_sensor() ||
         !video_ram(ctx,0x78u)) return CALL(GRAPH_NATIVE,u32,u32)(ctx);
     const u32 task=WORD(ctx+0x0cu);
     if (!video_ram(task,0xacu) || BYTE(task+0xdu)!=clip_rate->format->raw_type ||

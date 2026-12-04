@@ -4,10 +4,16 @@
 
 1. 从相机的[浏览器相册](browser-gallery.md#上传构图参考图)编辑 JPG 或 PNG，并保存到 1 至 6 号槽位。也可打开[离线转换工具](../releases/composition_reference.html)，下载 `Z72REF1.RFG` 至 `Z72REF6.RFG` 中的任一文件，放到加载模块的卡根目录。
 2. 打开「设定菜单 → 构图辅助 → 参考图片」。有图的槽位直接显示缩略图。用方向键移动后按 OK，或触摸缩略图选定。空槽位留空。
-3. 在「设定菜单 → 构图辅助 → 不透明度」选择 10%、25%、50%、75% 或 100%，默认为 50%。
+3. 在「设定菜单 → 构图辅助 → 不透明度」选择 10%～100%、每 10% 一档，另保留 25% 和 75%，共十二档，默认为 50%。列表可滚动，进入时聚焦当前档位；PNG 自带透明度与所选不透明度相乘，透明区域保留。
 4. 在照片模式的「自定义设定菜单 → f2 自定义控制」下选择 Fn1、Fn2、AF-ON、辅助选择器中央或录像键，进入「构图辅助」，选择「按一下切换」或「按住显示」。回到后屏取景后使用该按键。
 
 构图辅助同一时间绑定一个按键，分配会替换该按键的原厂功能或 AF 区域快捷切换。选择「无」或为该按键选择其他功能即可取消。参考图片槽位、不透明度和快捷键保存在加载模块的卡上的 `Z72APP.CFG` 中。
+
+「构图辅助 → 开机自动开启」使用原厂 ON/OFF 子菜单，默认 OFF。设为 ON 并确认保存后，每次开机进入照片后屏取景时自动显示所选参考图，无需绑定快捷键；本次开启后返回取景也会显示一次。仍可用快捷键隐藏；进入菜单、回放、视频、放大取景或切到取景器时沿用原来的取消显示规则，本次开机不会反复自动开启。进入子菜单直接返回或取消不修改设置，保存失败保留原状态。
+
+开机开关独立保存在 `EXTENSIONS/REFBOOT.CFG`，首次保存自动创建目录。按主插槽设置和卡的可访问状态选择 CFexpress／XQD（`A:`）或 SD（`B:`），已有配置保存回原卡，不依据 BIN 加载槽位。其余构图辅助设置及参考图沿用现有存储规则。
+
+旧配置的五档不透明度编号与效果保持不变，新增档位使用后续编号，CFG 格式与长度不变。回退旧模块前请恢复 CFG 备份，或先选择原来的五档之一。开机自动开启和十二档不透明度均已通过实机验证。
 
 ## English
 
@@ -17,14 +23,27 @@ Show a reference image over photo live view on the rear screen of the Nikon Z 7I
 
 1. Edit a JPG or PNG in the [browser gallery](browser-gallery.md#english) and save it to slot 1–6. You can also use the [offline converter](../releases/composition_reference.html) to download a `Z72REFn.RFG` file and place it at the root of the card that loads the module.
 2. Open **Setup Menu → Composition reference → Reference image**. Use the direction buttons and **OK**, or tap a thumbnail. Empty slots are left blank.
-3. Under **Composition reference → Opacity**, choose 10%, 25%, 50%, 75%, or 100%. The default is 50%.
+3. Under **Composition reference → Opacity**, choose from twelve levels: 10% to 100% in 10% steps, plus 25% and 75%. The default is 50%. The list scrolls and focuses the saved level. The selected opacity multiplies the PNG's own alpha, preserving transparent areas.
 4. In photo mode, open **Custom Settings Menu → f2 Custom controls**. Choose Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button. Select **Composition reference**, then **Press to toggle** or **Show while held**. Use the chosen button in rear-screen live view.
 
 The reference shortcut uses one button at a time and replaces that button's native function or AF-area shortcut. Assign **None** or another function to clear it. The slot, opacity, and shortcut are saved in `Z72APP.CFG` on the card that loads the module.
 
+**Composition reference → Enable at startup** uses the native ON/OFF submenu and defaults to OFF. After saving ON, the selected reference appears once on each startup when photo live view is ready on the rear screen, even without a shortcut. Enabling the option also shows it once on return to live view. Shortcuts can still hide it. Menus, playback, movie mode, magnified view, and switching to the viewfinder retain their existing hide behavior; the reference does not repeatedly turn itself back on. Canceling preserves the setting, as does a failed save.
+
+This switch uses `EXTENSIONS/REFBOOT.CFG`, creating the directory on first save. It selects CFexpress/XQD (`A:`) or SD (`B:`) by the primary-slot setting and card availability, then saves back to the card from which the setting was loaded. BIN loading location does not select this file's card. Other reference settings and image files keep their existing storage rules.
+
+The original five opacity indices and effects remain compatible, and the CFG size and format are unchanged. Before returning to an older module, restore a CFG backup or select one of the original five levels. Startup activation and all twelve opacity choices passed camera testing.
+
 Browser editing and upload, camera thumbnails, and the live-view overlay passed camera testing.
 
 ## 版本更新 / Version history
+
+### v0.28.2
+
+- 新增「开机自动开启」，默认 OFF。开启后每次开机自动在照片后屏取景中显示所选参考图，无需绑定快捷键，仍可手动隐藏。设置独立保存在 `EXTENSIONS/REFBOOT.CFG`。
+- 不透明度由五档细化为十二档：10%～100%、每 10% 一档，另保留 25% 和 75%。列表支持滚动并聚焦当前档位，旧配置保持原效果，PNG 透明区域继续保留。两项功能均已通过实机验证。
+- Added **Enable at startup**, defaulting to OFF. The selected reference appears automatically in photo rear-screen live view on each startup without assigning a shortcut, and can still be hidden manually. The switch is saved separately in `EXTENSIONS/REFBOOT.CFG`.
+- Expanded opacity from five to twelve levels: 10% to 100% in 10% steps, plus 25% and 75%. The list scrolls and focuses the saved level. Existing settings retain their original effect, and PNG transparency is preserved. Both features passed on-camera testing.
 
 ### v0.1.0-preview.43
 

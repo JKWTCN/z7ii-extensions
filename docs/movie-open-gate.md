@@ -1,0 +1,33 @@
+# Open Gate 视频
+
+Open Gate 在 Nikon Z 7II C 1.70 的 FX 视频模式下提供 **2070 × 1380、25p、3:2** 的机内录像。原厂菜单和取景画面以 **OG 25** 标识这个档位。
+
+## 选择 OG 25
+
+1. 切换到视频模式。在「视频拍摄菜单 → 选择影像区域」选 **FX**，将「视频文件类型」设为 **MP4**。
+2. 关闭扩展里的 RAW 视频和视频慢门。这两项功能与 Open Gate 共用视频处理资源，切换前先退出当前录像。
+3. 打开「视频拍摄菜单 → 画面尺寸／帧频」，选 **2070×1380；25p**。该项在原厂 1920×1080；25p 的下一行。按 **OK** 确认，返回取景。
+
+![视频拍摄菜单的画面尺寸／帧频显示 OG 25](images/movie-open-gate/video-menu.jpg)
+
+![画面尺寸／帧频列表高亮 2070×1380；25p](images/movie-open-gate/frame-size.jpg)
+
+## 取景与录制
+
+在后屏看到 **OG 25** 后，用机身录像键开始或停止录制。停录后可以在电脑播放器里查看实际输出的画面尺寸和帧率。
+
+![待机取景右上角显示 OG 25](images/movie-open-gate/live-view.jpg)
+
+![录制中同时显示 REC、红框与 OG 25](images/movie-open-gate/recording.jpg)
+
+## English
+
+Open Gate adds in-camera **2070 × 1380 at 25p** with a **3:2** aspect ratio on the Nikon Z 7II C 1.70. The camera identifies the mode as **OG 25**.
+
+1. Enter movie mode and select **FX** and **MP4** in the Movie Shooting Menu.
+2. Stop any recording and turn off the RAW video and extended shutter speed extensions before switching to Open Gate. They share movie processing resources.
+3. In **Movie Shooting Menu → Frame size/frame rate**, choose **2070×1380; 25p**, directly below the stock **1920×1080; 25p** option. Press **OK** and return to live view.
+
+For quick access, highlight **Frame size and rate/Image quality** in the **i** menu. Turn the command dial to **OG 25** and press **OK**, or open the settings page, move right once from **1080×5 24** on the last frame-rate page, and press **OK** on **OG 25**.
+
+Once **OG 25** appears in rear-screen live view, use the movie-record button as usual. Select a stock frame size and rate to return to standard movie recording.

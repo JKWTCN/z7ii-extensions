@@ -3,7 +3,7 @@ use crate::lens::LensCorrection;
 use crate::nef::{Ifd, Nef, WIDTH, slice};
 use anyhow::{Context, Result, ensure};
 use std::fs::File;
-use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const PREVIEW_WIDTH: usize = 640;
@@ -78,32 +78,57 @@ fn output_note(nef: &mut Nef, width: usize, height: usize, mode: u8) -> Result<V
     Ok(output)
 }
 
-fn header(
-    source: &Path,
-    mut nef: Nef,
+fn write_header(
+    output: &mut (impl Write + Seek),
+    source: Source<'_>,
     mode: u8,
     width: usize,
     height: usize,
-) -> Result<(Vec<u8>, usize)> {
-    let mut bytes = vec![0; nef.strip];
-    File::open(source)?.read_exact(&mut bytes)?;
-    let note = output_note(&mut nef, width, height, mode)?;
-    let note_at = bytes.len();
-    let preview_at = note_at + note.len();
+) -> Result<usize> {
+    let Source {
+        path,
+        metadata: mut nef,
+        lens,
+    } = source;
+    let maker = nef.exif.get(0x927c)?;
+    let tail = nef.strip.end..nef.file_size;
+    // When only the superseded MakerNote follows the RAW strip, use the compact layout.
+    let copy_tail = !tail.is_empty()
+        && (maker.value as usize != tail.start || maker.count as usize != tail.len());
+    let note_at = if copy_tail { tail.end } else { nef.strip.start }.next_multiple_of(2);
+    let mut bytes = output_note(&mut nef, width, height, mode)?;
+    let preview_at = note_at + bytes.len();
+    for (ifd, replaced) in [(&nef.root, 0x131), (&nef.raw, 0), (&nef.exif, 0x927c)] {
+        for (&tag, field) in &ifd.fields {
+            if tag == replaced {
+                continue;
+            }
+            let size = field.size()?;
+            ensure!(
+                size <= 4 || nef.contains_metadata(field.value as usize, size),
+                "TIFF field 0x{tag:04x} overlaps the RAW strip or is outside the file"
+            );
+        }
+    }
     nef.exif
-        .set(0x927c, 7, (note.len() + PREVIEW_BYTES) as u32, note_at);
-    bytes.extend_from_slice(&note);
-    bytes.resize(preview_at + PREVIEW_BYTES, 0);
+        .set(0x927c, 7, (bytes.len() + PREVIEW_BYTES) as u32, note_at);
+    bytes.resize(bytes.len() + PREVIEW_BYTES, 0);
 
-    let bits_at = bytes.len();
+    let bits_at = note_at + bytes.len();
     bytes.extend_from_slice(&[14, 0, 14, 0, 14, 0]);
     if nef.root.fields.contains_key(&0x131) {
         let software = b"Parsek NEFX\0";
-        nef.root.set(0x131, 2, software.len() as u32, bytes.len());
+        nef.root
+            .set(0x131, 2, software.len() as u32, note_at + bytes.len());
         bytes.extend_from_slice(software);
     }
-    let raw_at = bytes.len().next_multiple_of(64);
-    bytes.resize(raw_at, 0);
+    let raw_at = (note_at + bytes.len()).next_multiple_of(64);
+    bytes.resize(raw_at - note_at, 0);
+    let raw_size = width * height * 21 / 4;
+    ensure!(
+        u32::try_from(raw_at + raw_size).is_ok(),
+        "NEFX exceeds the TIFF size limit"
+    );
     for (tag, kind, count, value) in [
         (0x100, 4, 1, width),
         (0x101, 4, 1, height),
@@ -112,25 +137,41 @@ fn header(
         (0x111, 4, 1, raw_at),
         (0x115, 3, 1, 3),
         (0x116, 4, 1, height),
-        (0x117, 4, 1, width * height * 21 / 4),
+        (0x117, 4, 1, raw_size),
     ] {
         nef.raw.set(tag, kind, count, value);
     }
-    // Keep the reference JPEGs and other TIFF data at their original offsets.
+    // Keep absolute TIFF offsets valid on both sides of the old strip. Copy only metadata.
+    let mut input = File::open(path)?;
+    let mut copy_range = |at: usize, len: usize| -> Result<()> {
+        input.seek(SeekFrom::Start(at as u64))?;
+        output.seek(SeekFrom::Start(at as u64))?;
+        ensure!(
+            io::copy(&mut (&mut input).take(len as u64), output)? == len as u64,
+            "incomplete NEF metadata"
+        );
+        Ok(())
+    };
+    copy_range(0, nef.strip.start)?;
+    if copy_tail {
+        copy_range(tail.start, tail.len())?;
+    }
+
+    output.seek(SeekFrom::Start(note_at as u64))?;
+    output.write_all(&bytes)?;
     for (at, ifd) in [
         (nef.root_at, &nef.root),
         (nef.raw_at, &nef.raw),
         (nef.exif_at, &nef.exif),
     ] {
-        for field in ifd.fields.values() {
-            let size = field.size()?;
-            if size > 4 {
-                slice(&bytes, field.value as usize, size)?;
-            }
-        }
-        bytes[at..at + ifd.size()].copy_from_slice(&ifd.encode());
+        output.seek(SeekFrom::Start(at as u64))?;
+        output.write_all(&ifd.encode())?;
     }
-    Ok((bytes, preview_at))
+    if let Some(lens) = lens {
+        lens.update_profile(output)?;
+    }
+    output.seek(SeekFrom::Start(raw_at as u64))?;
+    Ok(preview_at)
 }
 
 pub struct Source<'a> {
@@ -150,10 +191,7 @@ pub fn write(
 ) -> Result<()> {
     let (width, height) = crate::mode_dimensions(mode);
     let scale = width / WIDTH;
-    let (mut header, preview_at) = header(source.path, source.metadata, mode, width, height)?;
-    if let Some(lens) = source.lens {
-        lens.update_profile(&mut header);
-    }
+    let lens = source.lens;
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -162,7 +200,7 @@ pub fn write(
         .prefix(".parsek-")
         .tempfile_in(parent)?;
     let mut file = BufWriter::with_capacity(1024 * 1024, temp.as_file_mut());
-    file.write_all(&header)?;
+    let preview_at = write_header(&mut file, source, mode, width, height)?;
     let mut preview = Vec::with_capacity(PREVIEW_BYTES);
     preview.extend_from_slice(b"0100");
     preview.extend_from_slice(&(PREVIEW_HEADER as u32).to_le_bytes());
@@ -171,9 +209,9 @@ pub fn write(
     preview.extend_from_slice(&[3, 14, 14, 14]);
     let mut preview_row = 0;
     let stride = width * 3;
-    let margin = source.lens.map_or(0, |lens| lens.margin(height, scale));
+    let margin = lens.map_or(0, |lens| lens.margin(height, scale));
     let mut raw = vec![0_u16; (BAND_ROWS + 2 * margin) * stride];
-    let mut corrected = vec![0_u16; usize::from(source.lens.is_some()) * BAND_ROWS * stride];
+    let mut corrected = vec![0_u16; usize::from(lens.is_some()) * BAND_ROWS * stride];
     let (mut raw_first, mut raw_end) = (0, 0);
     let mut packed = Vec::with_capacity(BAND_ROWS * width * 21 / 4);
     for y in (0..height).step_by(BAND_ROWS) {
@@ -194,7 +232,7 @@ pub fn write(
             first_frame_motion,
         );
         (raw_first, raw_end) = (first, end);
-        let band = if let Some(lens) = source.lens {
+        let band = if let Some(lens) = lens {
             let output = &mut corrected[..rows * stride];
             lens.correct(
                 &raw[..(end - first) * stride],

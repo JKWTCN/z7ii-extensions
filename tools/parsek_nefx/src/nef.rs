@@ -3,6 +3,7 @@ use rawler::RawImageData;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::Path;
 
 pub const RAW_WIDTH: usize = 8288;
@@ -127,7 +128,8 @@ pub struct Nef {
     pub raw_at: usize,
     pub exif: Ifd,
     pub exif_at: usize,
-    pub strip: usize,
+    pub strip: Range<usize>,
+    pub file_size: usize,
     pub note: Vec<u8>,
     pub note_ifd: Ifd,
     pub orientation: u32,
@@ -135,6 +137,10 @@ pub struct Nef {
 }
 
 impl Nef {
+    pub fn contains_metadata(&self, at: usize, size: usize) -> bool {
+        metadata_range(at, size, &self.strip, self.file_size)
+    }
+
     pub fn read(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let header = read_at(&mut file, 0, 8)?;
@@ -181,19 +187,23 @@ impl Nef {
                 "expected a full-size 14-bit RGGB NEF (tag 0x{tag:04x})"
             );
         }
-        let strip = raw.get(0x111)?.offset(4, 1)?;
+        let strip_at = raw.get(0x111)?.offset(4, 1)?;
         let strip_size = raw.get(0x117)?.offset(4, 1)?;
-        let file_size = file.metadata()?.len();
+        let file_size = usize::try_from(file.metadata()?.len())?;
+        let strip_end = strip_at
+            .checked_add(strip_size)
+            .context("invalid NEF strip")?;
         ensure!(
-            strip <= 32 * 1024 * 1024 && (strip + strip_size) as u64 <= file_size,
+            (8..=32 * 1024 * 1024).contains(&strip_at) && strip_size > 0 && strip_end <= file_size,
             "unsupported or incomplete NEF strip"
         );
+        let strip = strip_at..strip_end;
         let exif_at = root.get(0x8769)?.offset(4, 1)?;
         let exif = read_ifd(&mut file, exif_at)?;
         for (at, ifd) in [(root_at, &root), (raw_at, &raw), (exif_at, &exif)] {
             ensure!(
-                at >= 8 && at + ifd.size() <= strip,
-                "NEF directory outside metadata prefix"
+                metadata_range(at, ifd.size(), &strip, file_size),
+                "NEF directory overlaps the RAW strip or is outside the file"
             );
         }
         let maker = exif.get(0x927c)?;
@@ -238,12 +248,20 @@ impl Nef {
             exif,
             exif_at,
             strip,
+            file_size,
             note,
             note_ifd,
             orientation,
             exposure,
         })
     }
+}
+
+fn metadata_range(at: usize, size: usize, strip: &Range<usize>, file_size: usize) -> bool {
+    at >= 8
+        && at
+            .checked_add(size)
+            .is_some_and(|end| end <= strip.start || (at >= strip.end && end <= file_size))
 }
 
 pub fn decode(path: &Path) -> Result<Vec<u16>> {
