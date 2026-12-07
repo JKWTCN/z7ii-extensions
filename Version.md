@@ -21,6 +21,7 @@ Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu
 - 照片 AF-S／AF-C 新增飞机和车辆识别，均支持自动区域、宽区域、C1／C2 和 f2 快捷切换。鸟类 AF 改为整帧粗检加鸟头定位的两级模型。 [飞机 AF](docs/aircraft-af.md) · [车辆 AF](docs/vehicle-af.md) · [鸟类 AF](docs/bird-af.md)
 - 照片取景新增像素变化拍摄、预拍摄和陷阱对焦的状态图标。 [实机画面](docs/photo-capture-status.md)
 - 修复 i 菜单和拨轮选择 Open Gate 时的确认和刷新，以及与风味灵活颜色共用回调的问题。改进视频慢门的开录与录制切换，降低 FX 1080p 25p 一秒慢门录像的画面延迟。 [Open Gate 视频](docs/movie-open-gate.md) · [视频慢门](docs/movie-slow-shutter.md)
+- 修复 FX 4K 慢门 MP4 停录时丢失尾帧、视频轨过早结束的问题。FX 4K 30p、一秒快门和 AAC 音频实机录制 6 分 43 秒，音画齐尾。 [视频慢门](docs/movie-slow-shutter.md)
 - 扩大的宽区域 AF 以轮廓显示。像素变化拍摄在机身支持时临时启用防抖，自动标定支持 RAW／JPEG 分卡。 [自定义宽区域 AF](docs/custom-wide-area-af.md) · [位移标定](docs/IBIS-calibration.md)
 - 设定菜单新增「导出日志」，在加载卡保存编号日志，包含启动和录像诊断。 [导出日志](docs/firmware-version.md#导出日志--export-log)
 - The combined module now uses the refactored feature framework. Each feature stores its settings under `EXTENSIONS/` on the card that loaded `Z72APP.BIN`. After updating, reapply settings that existed only in `Z72APP.CFG`. Keep the old file for rollback. [Quick Start](docs/quick-start.md#copy-the-module)
@@ -28,6 +29,7 @@ Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu
 - Photo AF-S and AF-C add aircraft and vehicle detection in auto-area, wide-area, and C1/C2 modes, with f2 shortcuts. Bird AF now uses a full-frame search followed by bird-head localization. [Aircraft AF](docs/aircraft-af.md#english) · [Vehicle AF](docs/vehicle-af.md#english) · [Bird AF](docs/bird-af.md#english)
 - Photo live view shows status icons for pixel shift, pre-capture, and trap focus. [On-camera examples](docs/photo-capture-status.md)
 - Fixed Open Gate confirmation and refresh in the i menu and command-dial picker, including a callback conflict with Flexible Color. Improved slow-shutter recording transitions and reduced image latency at one second in FX 1080p at 25p. [Open Gate](docs/movie-open-gate.md#english) · [Movie slow shutter](docs/movie-slow-shutter.md#english)
+- Fixed dropped tail frames and shortened video playback after stopping FX 4K slow-shutter MP4 recording. An on-camera test at FX 4K 30p with a one-second shutter and AAC audio produced matching video and audio durations of 6 minutes 43 seconds. [Movie slow shutter](docs/movie-slow-shutter.md#english)
 - Enlarged wide-area AF frames use outlines. Pixel shift temporarily enables vibration reduction where supported, and automatic calibration supports RAW and JPEG routed to separate cards. [Custom wide-area AF](docs/custom-wide-area-af.md#english) · [Calibration](docs/IBIS-calibration.md#why-calibrate)
 - **Export log** in the Setup Menu saves numbered startup and movie diagnostics to the module card. [Export log](docs/firmware-version.md#导出日志--export-log)
 

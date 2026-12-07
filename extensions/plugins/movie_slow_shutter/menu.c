@@ -5,9 +5,7 @@
 #include "slow_shutter.h"
 
 typedef z72_u32 u32;
-#ifdef Z72_SLOW_SHUTTER_TRACE
 extern const struct z72_diagnostics_source z72_slow_shutter_diagnostics;
-#endif
 enum { ENABLE_ID=0x3249u };
 static struct setup_switch_menu choice;
 static z72_open_setup_choice open_page;
@@ -79,7 +77,5 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter=
     .setup=&slow_menu,
     .install_hooks=restore,
     .movie_timing=&z72_slow_timing,
-#ifdef Z72_SLOW_SHUTTER_TRACE
     .diagnostics=&z72_slow_shutter_diagnostics,
-#endif
 };

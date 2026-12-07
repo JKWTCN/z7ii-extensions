@@ -81,6 +81,15 @@ static int og_record_ready(void)
 
 static void og_record_task(u32 events)
 {
+    const int trace=(events&0x1f87u) && load(&og_record_trace[OG_REC_START_US]) &&
+        !load(&og_record_trace[OG_REC_FINISH_US]);
+    if (trace) {
+        __atomic_fetch_or(&og_record_trace[OG_REC_TASK_EVENTS],events,__ATOMIC_RELAXED);
+        if ((events&0x86u) && !load(&og_record_trace[OG_REC_FIRST_STOP_EVENTS])) {
+            store(&og_record_trace[OG_REC_FIRST_STOP_EVENTS],events);
+            og_trace_record_time(OG_REC_STOP_US);
+        }
+    }
     /* 0x104862aa copies these private arguments. 0x10485cb4 consumes
      * the same copy for both MOV_CDC configuration and recorder dispatch. */
     if ((events&7u)==1u && load(&state)==WIDE && load(&raw_kept) &&
@@ -93,6 +102,13 @@ static void og_record_task(u32 events)
         store(&og_record_mode_changed,1u);
     }
     CALL(OG_RECORD_TASK_NATIVE,void,u32)(events);
+    if (trace) {
+        /* 0x10485e76 latches the native reason in these two bytes. */
+        const u32 a=BYTE(RAW_ENCODER_PHASE+1u), b=BYTE(RAW_ENCODER_PHASE+2u);
+        if (a) store(&og_record_trace[OG_REC_ENCODER_DETAIL_A],a);
+        if (b) store(&og_record_trace[OG_REC_ENCODER_DETAIL_B],b);
+        if ((events&4u) && !BYTE(RAW_ENCODER_PHASE)) og_trace_record_time(OG_REC_FINISH_US);
+    }
 }
 
 static int og_record_try_lock(u32 mutex)
@@ -257,7 +273,10 @@ static int og_record_copy(u32 slot,u32 source)
     if (event==1u) event=raw_capture_active() ?
         og_record_plane(source+MIPU_PITCH*MIPU_HEIGHT,y+NATIVE_2K_UV,MIPU_HEIGHT/2u) : 2u;
     CALL(0x10360f13u,void,u32)(RASTER_LOCK);
-    if (!event) og_record_timeout=slot+1u;
+    if (!event) {
+        og_record_timeout=slot+1u;
+        store(&og_record_trace[OG_REC_COPY_TIMEOUT],1u);
+    }
     return event==1u;
 }
 
@@ -276,10 +295,17 @@ static u32 og_record_frame(u32 work,u32 request)
     }
     const u32 slot=og_record_slot();
     if (slot==OG_RECORD_NO_SLOT) {
+        __atomic_fetch_add(&og_record_trace[OG_REC_NO_SLOT],1u,__ATOMIC_RELAXED);
         return OG_RECORD_NO_SLOT;
     }
-    if (!og_record_copy(slot,source)) return OG_RECORD_NO_SLOT;
-    if (!og_band_correct(og_record_frames[slot].y)) return OG_RECORD_NO_SLOT;
+    if (!og_record_copy(slot,source)) {
+        __atomic_fetch_add(&og_record_trace[OG_REC_COPY_FAILED],1u,__ATOMIC_RELAXED);
+        return OG_RECORD_NO_SLOT;
+    }
+    if (!og_band_correct(og_record_frames[slot].y)) {
+        __atomic_fetch_add(&og_record_trace[OG_REC_BAND_TIMEOUT],1u,__ATOMIC_RELAXED);
+        return OG_RECORD_NO_SLOT;
+    }
     if (!raw_capture_active() || WORD(work+8u)!=request || WORD(work+0x94u)!=desc ||
         WORD(desc+0x2cu)!=source) {
         return OG_RECORD_NO_SLOT;
@@ -307,7 +333,10 @@ static void og_record_enqueue(u32 slot,int fresh)
                 if (!fresh) store(&og_record_frames[slot].repeated,1u);
                 __atomic_add_fetch(&og_record_frames[slot].pending,1u,__ATOMIC_RELEASE);
                 og_record_frames[slot].uses=1u;
+                __atomic_fetch_add(&og_record_trace[fresh ? OG_REC_FRESH : OG_REC_REPEAT],1u,__ATOMIC_RELAXED);
             } else {
+                __atomic_fetch_add(&og_record_trace[OG_REC_INPUT_QUEUE_FULL],1u,__ATOMIC_RELAXED);
+                og_trace_record_time(OG_REC_INPUT_QUEUE_FULL_US);
                 CALL(0x103606e5u,void,u32,u32)(OG_RECORD_EVENTS,0x400u);
             }
         }

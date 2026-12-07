@@ -5,7 +5,7 @@ enum {
     LIVE_CODEC_STATE=0xb1808d48u, LIVE_CODEC_CONFIG=LIVE_CODEC_STATE+0x2cu,
     LIVE_CODEC_CB=LIVE_CODEC_STATE+8u, LIVE_CODEC_CB_NATIVE=0x104861bbu,
     LIVE_CODEC_PARAMS=0xb1d41c4cu, LIVE_LAYOUT=0xb1d41c70u,
-    LIVE_OUTPUT_RING=0xb1d41f20u, LIVE_OUTPUT_BUNDLE=0xb1d4d71cu,
+    LIVE_OUTPUT_RING=0xb1d41f20u, LIVE_OUTPUT_BUNDLE=0xb1d4d71cu, LIVE_OUTPUT_REJECTED=0xb1f58f9cu,
     LIVE_MUX_WORK=0xb1f58dc8u, LIVE_MUX_OFFSET=0x800u,
     LIVE_W=2070u, LIVE_H=1380u, LIVE_PITCH=2080u, LIVE_ROWS=1392u,
     LIVE_CROP_LEFT=0u,
@@ -99,6 +99,8 @@ static int live_workspace_layout(u32 base,u32 stride)
 
 static void live_codec_task(u32 events)
 {
+    if ((events&6u) && load(&live_codec_active))
+        __atomic_fetch_or(&og_record_trace[OG_REC_CODEC_STOP_EVENTS],events,__ATOMIC_RELAXED);
     if (!(events&1u) || BYTE(LIVE_CODEC_STATE) ||
         load(&state)!=WIDE || live_codec_setup) {
         const u32 phase=BYTE(LIVE_CODEC_STATE);
@@ -136,6 +138,7 @@ static void live_codec_task(u32 events)
     live_gop_before=HALF(LIVE_CODEC_PARAMS+2u);
     HALF(LIVE_CODEC_PARAMS+2u)=1u;
     CALL((u32)live_config_code|1u,void,void)();
+    store(&og_record_trace[OG_REC_LAYOUT_APPLIED],load(&live_codec_configured));
     if (load(&live_codec_configured)) og_record_attach_notice();
     store(&live_codec_active,1u);
     BYTE(LIVE_CODEC_STATE)=BYTE(LIVE_CODEC_PARAMS+0x10u) ? 3u : 1u;
@@ -172,7 +175,14 @@ static int live_output_span(u32 address,u32 bytes)
 
 static void live_output(u32 event,u32 bundle)
 {
-    if (event==0x420c0003u && bundle==LIVE_OUTPUT_BUNDLE && load(&live_codec_active)) {
+    const int active=load(&live_codec_active);
+    const int output=active && event==0x420c0003u && bundle==LIVE_OUTPUT_BUNDLE;
+    u32 status=0,payload=0;
+    if (output) {
+        __atomic_fetch_add(&og_record_trace[OG_REC_OUTPUT_NOTICES],1u,__ATOMIC_RELAXED);
+        store(&og_record_trace[OG_REC_LAST_OUTPUT_US],clock_us());
+        status=WORD(bundle);
+        payload=WORD(bundle+0x3c8u);
         if (WORD(bundle+0x3ccu)==1u) {
             const u32 first=WORD(bundle+0x3d0u), bytes=WORD(bundle+0x3d4u);
             const u32 second=WORD(bundle+0x3d8u), rest=WORD(bundle+0x3dcu);
@@ -184,7 +194,15 @@ static void live_output(u32 event,u32 bundle)
             }
         }
     }
+    if (active && (event==0x420c0081u || event==0x420c0082u))
+        store(&og_record_trace[OG_REC_OUTPUT_FAILURE_EVENT],event);
     CALL(LIVE_CODEC_CB_NATIVE,void,u32,u32)(event,bundle);
+    /* 0x104861ba latches rejection for an invalid bundle or full output queue. */
+    if (output && WORD(LIVE_OUTPUT_REJECTED) && !load(&og_record_trace[OG_REC_OUTPUT_REJECTED_US])) {
+        store(&og_record_trace[OG_REC_OUTPUT_STATUS],status);
+        store(&og_record_trace[OG_REC_OUTPUT_PAYLOAD],payload);
+        og_trace_record_time(OG_REC_OUTPUT_REJECTED_US);
+    }
 }
 
 static int live_mux_sps(u32 entry,u32 capacity)
@@ -232,4 +250,5 @@ static void og_mux_header(u32 context)
     WORD(context+0x434u)=LIVE_H;
     live_set_be16(entry+0x20u,LIVE_W);
     live_set_be16(entry+0x22u,LIVE_H);
+    store(&og_record_trace[OG_REC_MUX_HEADER],1u);
 }

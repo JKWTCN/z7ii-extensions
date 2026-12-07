@@ -125,6 +125,8 @@ static u32 geometry(void)
     return OTHER;
 }
 
+#include "open_gate_diagnostics.h"
+
 /* Only used in the native stopped interval, before the sensor program. It
  * keeps the last programmed scaler and writer in agreement until prepare. */
 static void set_geometry(u32 input,u32 output)
@@ -327,11 +329,14 @@ static void dispatch_sensor(u32 handler,u32 events)
 
 static void sensor_task(u32 events)
 {
+    const u32 transition=events&(SENSOR_RESTART|SENSOR_REPLAY|SENSOR_STOP);
+    if (transition) og_trace_sample(OG_TRACE_SENSOR_BEGIN,events);
     if ((events&SENSOR_RESTART) && (load(&state)==STARTING || load(&wide_input))) {
         wait_ok=1;
         dispatch_sensor((u32)(sensor_code+2)|1u,events);
         release_sync_row();
         if (load(&state)==STARTING) store(&state,DECLINED);
+        og_trace_sample(OG_TRACE_SENSOR_END,events);
         return;
     }
     /* The command-8 continuation also reaches 0x102d9a2c(2) and reloads
@@ -347,14 +352,20 @@ static void sensor_task(u32 events)
         return;
     }
     dispatch_sensor(SENSOR_NATIVE,events);
+    if (transition) og_trace_sample(OG_TRACE_SENSOR_END,events);
 }
 
-static int recording_window_ready(u32 waited)
+static u32 recording_window_check(u32 waited)
 {
-    return waited && !load(&og_stock_requested) && load(&state)==WIDE &&
-        !load(&raw_attempt) && load(&recording_buffers_ready) && load(&view_frames)>=VIEW_FRAMES &&
-        !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) && !WORD(PENDING_STOP) &&
-        !(WORD(SUBMITTED)&~1u) && profile() && four_slots();
+    if (!waited) return OG_CHECK_WAIT;
+    if (load(&og_stock_requested) || load(&state)!=WIDE) return OG_CHECK_MODE;
+    if (load(&raw_attempt) || !load(&recording_buffers_ready)) return OG_CHECK_BUFFERS;
+    if (load(&view_frames)<VIEW_FRAMES) return OG_CHECK_FRAMES;
+    if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE)) return OG_CHECK_PHASE;
+    if (WORD(PENDING_STOP) || (WORD(SUBMITTED)&~1u)) return OG_CHECK_STOP;
+    if (!profile()) return OG_CHECK_PROFILE;
+    if (!four_slots()) return OG_CHECK_SLOTS;
+    return OG_CHECK_READY;
 }
 
 static u32 window_resource(u32 *packet)
@@ -402,10 +413,15 @@ static int replay_return_window(u32 waited)
  * opens its DMA writer. */
 static int keep_recording_window(u32 waited)
 {
-    if (!recording_window_ready(waited)) return 0;
+    const u32 check=recording_window_check(waited);
+    og_trace_sample(OG_TRACE_RECORD_CHECK,check);
+    if (check!=OG_CHECK_READY) return 0;
     u32 packet;
     const u32 resource=window_resource(&packet);
-    if (!resource || resource!=wide_resource) return 0;
+    if (!resource || resource!=wide_resource) {
+        og_trace_sample(OG_TRACE_RECORD_CHECK,OG_CHECK_RESOURCE);
+        return 0;
+    }
 
     store(&return_stopped,0u);
     store(&return_attempt,0u);
@@ -415,6 +431,7 @@ static int keep_recording_window(u32 waited)
     store(&raw_attempt,1u);
     store(&raw_kept,1u);
     const u32 result=replay_window(resource,packet);
+    og_trace_sample(OG_TRACE_REPLAY_RESULT,result);
 
     if (result || WORD(SYNC_HEIGHT)!=TEST_HEIGHT) {
         restore_input(!WORD(PENDING_STOP) && !(WORD(SUBMITTED)&~1u));
@@ -646,6 +663,8 @@ static int raw_capture_active(void)
 
 static void reset_recording_setup(void)
 {
+    for (u32 i=0;i<OG_REC_FIELDS;++i) store(&og_record_trace[i],0u);
+    store(&og_record_trace[OG_REC_START_US],clock_us());
     isp_prepared=0;
     store(&native_pool_ready,0u);
     live_codec_setup=0;
@@ -894,4 +913,5 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate={
     .update_live=og_before_live,
     .after_live=og_after_live,
     .before_mux_header=og_mux_header,
+    .diagnostics=&og_diagnostics,
 };

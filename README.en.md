@@ -45,12 +45,15 @@ A native C extension framework for the Nikon Z 7II running C 1.70. The camera lo
 
 ## Known issues
 
+- The module loads more slowly at startup from an SD card than from a CFexpress Type B (CFB) card. We recommend using a CFB card for the module.
 - Automatic video orientation is currently unavailable in the native playback menu. Players that support orientation metadata can display the video in its recorded orientation. [Automatic video orientation](docs/video-rotation.md#english)
 - The Z 7 II sensor lacks dual data paths, so live view may stutter or skip frames when pre-capture starts.
 - During playback, pre-capture photos may temporarily show “Cannot display this file” because the camera registers them before writing them to the card. They become viewable once writing finishes. Some pre-capture frames may be dropped if writes cannot keep up.
 - Measurements from user-submitted photos suggest that the Z 7II's in-body vibration reduction system may produce half-pixel shifts outside the target range of 0.5 ± 0.05 pixels. Run in-camera automatic calibration on your own camera before trying pixel shift, and ideally run it again before shooting. [Calibration guide](docs/IBIS-calibration.md#why-calibrate)
 - Pixel shift shooting records uncompressed 14-bit NEFs and merges them in-camera to TIF, NEFX, JPEG, or DNG. On a computer, you can merge the NEFs into NEFX with Parsek and export from NX Studio. [Pixel shift shooting](docs/pixel-shift.md#english) · [Camera measurements](docs/pixel-shift-measurements.md) · [Download Parsek NEFX for Windows x64](releases/parsek-nefx-gui.exe)
-- Enabling pre-capture switches the camera to H+ and silent photography. Enabling pixel shift switches it to single-frame release and silent photography. Turning either feature off restores the previous settings.
+- Enabling pre-capture switches the camera to H+ and silent photography. Enabling pixel shift switches the camera to single-frame release and enables silent photography and vibration reduction. Turning either feature off restores the previous settings.
+- The camera cannot play back 3:2 Open Gate videos. Play them on another device.
+- The camera plays 4K slow-shutter videos faster than recorded. Use an external player for correct playback. 1080p slow-shutter videos play at the intended speed in-camera.
 
 **Flash at your own risk. Modified firmware and native modules may cause crashes, data loss, hardware damage, or an unbootable camera (bricking), potentially requiring professional repair.** Successful testing does not guarantee safety on every camera or in every situation.
 

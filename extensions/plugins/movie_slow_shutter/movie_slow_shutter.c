@@ -193,6 +193,17 @@ static void encoder_task(u32 events)
         TRACE(carried,0u);
         TRACE(apply_recorded_ms,0xffffffffu);
         TRACE(result,0xffffffffu);
+        TRACE(mux_status,MUX_NOT_REACHED);
+        TRACE(mux_submitted,0u);
+        TRACE(mux_samples,0u);
+        TRACE(mux_first_frame,0u);
+        TRACE(mux_sample_flags,0u);
+        TRACE(mux_writer_events,0u);
+        TRACE(mux_audio_samples,0u);
+        TRACE(mux_elapsed_ms,0u);
+        TRACE(mux_video_ticks,0u);
+        TRACE(mux_frame,0u);
+        TRACE(mux_interval_ms,0u);
     }
     /* The native task dispatches event bits, including a coalesced start. */
     if ((events&1u) && !powering_off() && !BYTE(RAW_ENCODER_PHASE) && !WORD(PENDING_STOP) &&
@@ -648,9 +659,12 @@ static int encoder_ready(u32 retired,int variable)
 
 static int recording_graph_ready(u32 recorded,int variable)
 {
+    /* The audio writer can drain between sparse batches after it has sent
+     * the first video bundle to the muxer. Keep stock timing until then. */
     return __atomic_load_n(&output.graph_frames,__ATOMIC_ACQUIRE)>=(variable ? 3u : 1u) &&
            !__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE) && WORD(GRAPH_SLOT)==(u32)video_graph &&
-           owns_codec() && codec_accepts_input() && (!variable || WORD(RECORDED_MS)>recorded);
+           owns_codec() && codec_accepts_input() &&
+           (!variable || (WORD(RECORDED_MS)>recorded && WORD(VFR_AUDIO_VIDEO_COUNT)));
 }
 
 static int run_capture(void)
@@ -728,7 +742,8 @@ static int run_capture(void)
     TRACE(checkpoint,REC_CODEC);
 
     const u32 graph_start=tick();
-    while (!stopping() && !recording_graph_ready(recorded_before,variable) && tick()-graph_start<1000u) {
+    const u32 graph_budget=variable ? 3000u : 1000u;
+    while (!stopping() && !recording_graph_ready(recorded_before,variable) && tick()-graph_start<graph_budget) {
         if (wait_for_video(20u,0)!=VIDEO_OK) return stopping() ? CAPTURE_FINISHED : CAPTURE_FAILED;
     }
     if (stopping()) return CAPTURE_FINISHED;

@@ -24,11 +24,24 @@ struct vfr_tables {
 };
 static struct vfr_tables *vfr_tables;
 static u32 vfr_table_owner;
-static int vfr_prepared;
+static int vfr_prepared,vfr_aac_trim_installed;
 
 static int vfr_active(void)
 {
     return __atomic_load_n(&vfr.active,__ATOMIC_ACQUIRE)!=0;
+}
+
+static int vfr_input_closed(void)
+{
+    return __atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)!=0 || stopping();
+}
+
+static u32 vfr_aac_trim_notice(u32 task,u32 event)
+{
+    /* Reaching the AAC budget during stop must not abort the video drain. */
+    if (vfr_active() && vfr.audio_mode==2u &&
+        __atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)) return 0;
+    return CALL(0x103606e5u,u32,u32,u32)(task,event);
 }
 
 static void vfr_codec_task(u32 events)
@@ -45,6 +58,7 @@ static void vfr_codec_task(u32 events)
 
 static void vfr_audio_task(u32 events)
 {
+    __atomic_fetch_or(&trace.mux_writer_events,events&0x1800u,__ATOMIC_RELAXED);
     const u32 stop=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
     if (!vfr.audio_mode || !(events&0x120u) ||
         (!stop && !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE))) {
@@ -121,6 +135,7 @@ static u32 vfr_audio_samples(u32 context,u32 bytes)
 u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
 {
     if (!vfr_active()) return finish(context,flags);
+    TRACE(mux_status,MUX_CONTEXT);
     /* The recorder gives the muxer the type-4 work buffer after its 2 KiB
      * prefix. The context and its sample tables share that allocation. */
     const u32 work=WORD(VFR_MUX_WORK), work_size=WORD(VFR_MUX_WORK+4u);
@@ -129,6 +144,7 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
         return finish(context,flags);
     const u32 scale=WORD(context+0x43cu)>>(BYTE(context+0x443u)==1u);
     const u32 nominal_delta=WORD(context+0x448u);
+    TRACE(mux_status,MUX_FORMAT);
     if (WORD(context+0x430u)!=3840u || WORD(context+0x434u)!=2160u ||
         scale!=clip_rate->numerator || nominal_delta!=clip_rate->denominator)
         return finish(context,flags);
@@ -136,11 +152,21 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
     const u32 samples=WORD(context+0x464u);
     const u32 recorded=__atomic_load_n(&vfr.frames,__ATOMIC_ACQUIRE);
     const u32 first=vfr.first_frame;
-    const int stopped=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)!=0;
-    const u32 tail=stopped && !__atomic_load_n(&vfr.codec_fault,__ATOMIC_ACQUIRE) &&
-        !__atomic_load_n(&vfr.encoder_fault,__ATOMIC_ACQUIRE) ? 2u : 0u;
-    if (!samples || samples>recorded || recorded-samples>tail || first>=samples || vfr.failed ||
-        vfr_be32(context+0x268u)>1u) {
+    const u32 stop=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
+    const u32 codec_fault=__atomic_load_n(&vfr.codec_fault,__ATOMIC_ACQUIRE);
+    const u32 encoder_fault=__atomic_load_n(&vfr.encoder_fault,__ATOMIC_ACQUIRE);
+    const int clean_stop=stop && !codec_fault && !encoder_fault;
+    const u32 failed=vfr.failed;
+    const int reordered=vfr_be32(context+0x268u)>1u;
+    TRACE(mux_submitted,recorded);
+    TRACE(mux_samples,samples);
+    TRACE(mux_first_frame,first);
+    TRACE(mux_sample_flags,!!stop | (!!codec_fault<<1) | (!!encoder_fault<<2) |
+          (!!failed<<3) | (reordered<<4));
+    TRACE(mux_elapsed_ms,stop ? stop-vfr.start_ms : 0u);
+    TRACE(mux_status,MUX_SAMPLES);
+    if (!samples || samples>recorded || recorded>VFR_MAX_FRAMES || first>=samples || failed ||
+        reordered || (samples<recorded && !clean_stop)) {
         return finish(context,flags);
     }
 
@@ -148,29 +174,51 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
      * samples the recorder dropped at close. */
     const u32 unwritten_ms=vfr_tables->timestamps[recorded-1u]-vfr_tables->timestamps[samples-1u];
     if (unwritten_ms>1500u*(recorded-samples)) {
+        TRACE(mux_status,MUX_UNWRITTEN_TIME);
+        TRACE(mux_interval_ms,unwritten_ms);
         return finish(context,flags);
     }
 
     const u32 audio=vfr.audio_mode ? vfr_audio_samples(context,work_size-VFR_MUX_WORK_OFFSET) : 0u;
     /* Match the native movie header's conversion from the 48 kHz track. */
     const u32 ticks_per_ms=scale/1000u;
-    const u32 elapsed=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)-vfr.start_ms;
+    const u32 elapsed=stop-vfr.start_ms;
     const u32 total=vfr.audio_mode ? audio/48u*ticks_per_ms+audio%48u*ticks_per_ms/48u :
-        stopped && elapsed<=VFR_MAX_MS ? elapsed*ticks_per_ms : 0u;
-    if (!total) {
+        stop && elapsed<=VFR_MAX_MS ? elapsed*ticks_per_ms : 0u;
+    TRACE(mux_audio_samples,audio);
+    if (total<samples) {
+        TRACE(mux_status,MUX_AUDIO);
         return finish(context,flags);
     }
 
     u32 ticks=0, runs=0, run_count=0, run_delta=0;
     for (u32 i=0;i<samples;++i) {
+        const u32 remaining=samples-1u-i;
         u32 delta=nominal_delta;
-        if (i+1u==samples) {
+        if (!remaining) {
             delta=total>ticks ? total-ticks : 0u;
-            if (!delta || delta>(1500u+unwritten_ms)*ticks_per_ms) return finish(context,flags);
+            if (!delta || delta>(1500u+unwritten_ms)*ticks_per_ms) {
+                TRACE(mux_status,MUX_TAIL);
+                TRACE(mux_video_ticks,ticks);
+                TRACE(mux_interval_ms,unwritten_ms);
+                return finish(context,flags);
+            }
         } else if (i>=first) {
             const u32 interval=vfr_tables->timestamps[i+1u]-vfr_tables->timestamps[i];
-            if (interval>1500u) return finish(context,flags);
+            if (interval>1500u) {
+                TRACE(mux_status,MUX_FRAME_INTERVAL);
+                TRACE(mux_frame,i);
+                TRACE(mux_interval_ms,interval);
+                return finish(context,flags);
+            }
             if (interval>2u*clip_rate->period_us/1000u) delta=ticks_per_ms*interval;
+        }
+        /* A frame already in flight at stop can arrive after the audio
+         * endpoint. Keep earlier durations and leave each late sample a
+         * positive duration inside the clip. */
+        if (clean_stop && remaining) {
+            const u32 available=total-ticks-remaining;
+            if (delta>available) delta=available;
         }
         if (run_count && delta!=run_delta) {
             vfr_tables->stts[2u*runs]=__builtin_bswap32(run_count);
@@ -196,6 +244,8 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
     WORD(context+0x46cu)=old_count;
     WORD(context+0x470u)=old_delta;
     __atomic_store_n(&vfr.mux_written,!result,__ATOMIC_RELEASE);
+    TRACE(mux_video_ticks,ticks);
+    TRACE(mux_status,result ? MUX_NATIVE_FAILED : MUX_WRITTEN);
     return result;
 }
 
@@ -204,10 +254,17 @@ static int vfr_owns_hooks(void)
     return WORD(VFR_CODEC_SLOT)==(u32)vfr_codec_task && z72_movie_record_owned() && z72_movie_mux_owned();
 }
 
-static int vfr_prepare(void)
+static int vfr_prepare(u32 audio_mode)
 {
     if (WORD(VFR_CODEC_SLOT)!=VFR_CODEC_NATIVE || !z72_movie_record_owned() || !z72_movie_mux_owned())
         return 0;
+    if (audio_mode==2u && !vfr_aac_trim_installed) {
+        static const struct z72_inline_site site={
+            .site=0x104a5128u,.original=0xfadcf6bbu,.continuation=0x9030f8c8u,.island=0x100fffb0u
+        };
+        if (z72_inline_call_install(&site,(u32)vfr_aac_trim_notice)!=Z72_INLINE_READY) return 0;
+        vfr_aac_trim_installed=1;
+    }
     if (!vfr_prepared) {
         if (!vfr_build_dispatch((u32)vfr_rec_clock)) return 0;
         vfr_prepared=1;
@@ -225,7 +282,7 @@ static void vfr_release_tables(void)
 
 static int vfr_arm(u32 audio_mode)
 {
-    if (BYTE(CODEC_STATE) || vfr_table_owner || !vfr_prepare()) return 0;
+    if (BYTE(CODEC_STATE) || vfr_table_owner || !vfr_prepare(audio_mode)) return 0;
     const u32 owner=CALL(0x1034fe31u,u32,u32,u32)(sizeof(*vfr_tables)+63u,0u);
     if (!owner) {
         vfr_release_tables();
@@ -249,12 +306,12 @@ static int vfr_arm(u32 audio_mode)
 static int vfr_submit(const u32 *request,u32 entries,u32 now)
 {
     if (!CALL(0x10360f19u,int,u32)(VIDEO_MUTEX)) {
-        vfr.failed=1;
+        if (!vfr_input_closed()) vfr.failed=1;
         return 0;
     }
     int result=0;
     const u32 ordinal=WORD(VFR_VIDEO_SUBMITTED)+CALL(0x10550d43u,u32,u32,u32)(VIDEO_QUEUE,0u);
-    if (ordinal<VFR_MAX_FRAMES && (!vfr.frames || vfr.frames==ordinal) && recording() &&
+    if (!vfr_input_closed() && ordinal<VFR_MAX_FRAMES && (!vfr.frames || vfr.frames==ordinal) && recording() &&
         queue_matches(entries) && room_for_frames(1u)) {
         u32 copy[8];
         for (u32 i=0;i<7u;++i) copy[i]=WORD(request[0]+4u*i);
@@ -267,7 +324,7 @@ static int vfr_submit(const u32 *request,u32 entries,u32 now)
         }
     }
     CALL(0x10360f13u,void,u32)(VIDEO_MUTEX);
-    if (!result) vfr.failed=1;
+    if (!result && !vfr_input_closed()) vfr.failed=1;
     return result;
 }
 

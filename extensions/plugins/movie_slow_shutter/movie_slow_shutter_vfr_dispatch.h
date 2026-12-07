@@ -84,6 +84,11 @@ static int vfr_build_dispatch(u32 clock)
     for (u32 i=0;i<sizeof(edits)/sizeof(*edits);++i)
         *(unsigned short *)(codec+edits[i].address-VFR_CODEC_BASE)=edits[i].insn;
 
+    /* Use the elapsed recording time published by vfr_rec_clock for the
+     * one-second drain gate. The per-file count assumes nominal cadence. */
+    unsigned short *drain_clock=(unsigned short *)(vfr_rec_code+0x104857bau-VFR_REC_BASE);
+    drain_clock[0]=0xf8d1u;
+    drain_clock[1]=0xc00cu; /* ldr.w ip,[r1,#0xc] */
     /* The drain still checks produced versus submitted samples before this branch. */
     *(unsigned short *)(vfr_rec_code+0x104857dcu-VFR_REC_BASE)=0xe00bu;
     vfr_relocate((u32)codec,(u32)codec+VFR_CODEC_BYTES,vfr_codec_calls,

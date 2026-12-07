@@ -306,6 +306,7 @@ static u32 submit_frames(u32 desc,u32 entries,u32 repeats,u32 period)
 }
 
 static int vfr_submit(const u32 *request,u32 entries,u32 now);
+static int vfr_input_closed(void);
 
 static u32 live_repeats(u32 elapsed,u32 period)
 {
@@ -326,6 +327,7 @@ static u32 live_repeats(u32 elapsed,u32 period)
 static void graph_upload(const u32 *request)
 {
     const int variable=vfr_active();
+    if (variable && vfr_input_closed()) return;
     if (!variable && stopping() && (!codec_accepts_input() || !owns_codec())) {
         CALL(NATIVE_UPLOAD,void,const u32 *)(request);
         return;
@@ -364,12 +366,15 @@ static void graph_upload(const u32 *request)
             valid_input=1;
             if (variable) {
                 submitted=vfr_submit(request,entries,now);
-                if (!submitted && !WORD(PENDING_STOP)) __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
+                if (!submitted && !vfr_input_closed()) __atomic_store_n(&output.failed,1u,__ATOMIC_RELEASE);
             }
             else if (due) submitted=submit_frames(request[0],entries,due,period);
         }
     }
-    if (!submitted) CALL(NATIVE_UPLOAD,void,const u32 *)(request);
+    if (!submitted) {
+        if (variable && vfr_input_closed()) return;
+        CALL(NATIVE_UPLOAD,void,const u32 *)(request);
+    }
     if (valid_input) __atomic_add_fetch(&output.graph_frames,1u,__ATOMIC_RELEASE);
     /* Wake the native recorder after publishing input. Its event task owns codec submission. */
     if ((slow || due || (variable && submitted)) && recording() && (int)WORD(RECORDER_EVENTS+0x20u)>0)
@@ -386,14 +391,17 @@ static void graph_upload(const u32 *request)
 
 static u32 video_graph(u32 ctx)
 {
-    if (!__atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) || (powering_off() && !vfr_active()) ||
-        !recording() || !target_sensor() ||
+    const int variable=vfr_active(), closing=variable && vfr_input_closed();
+    /* Keep the upload interception through stop even as native capture
+     * changes phase. The rest of the graph callback still runs. */
+    if (!__atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) ||
+        (!closing && ((powering_off() && !variable) || !recording() || !target_sensor())) ||
         !video_ram(ctx,0x78u)) return CALL(GRAPH_NATIVE,u32,u32)(ctx);
     const u32 task=WORD(ctx+0x0cu);
     if (!video_ram(task,0xacu) || BYTE(task+0xdu)!=clip_rate->format->raw_type ||
         __atomic_exchange_n(&output.active,1u,__ATOMIC_ACQUIRE)) return CALL(GRAPH_NATIVE,u32,u32)(ctx);
     const u32 entry=__atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) &&
-        !__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE) ? (u32)graph_dispatch|1u : GRAPH_NATIVE;
+        (closing || !__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE)) ? (u32)graph_dispatch|1u : GRAPH_NATIVE;
     const u32 result=CALL(entry,u32,u32)(ctx);
     __atomic_store_n(&output.active,0u,__ATOMIC_RELEASE);
     return result;
