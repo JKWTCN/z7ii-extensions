@@ -9,8 +9,8 @@
 struct cloud_catalog_storage *cloud_catalog;
 u32 cloud_profile_count,cloud_catalog_pending;
 static unsigned char *cloud_file_data;
-static union z72_np3_calibration_block *cloud_calibration;
-static u32 cloud_calibration_count;
+static struct z72_np3_calibration_file *cloud_calibration;
+static void *cloud_calibration_owner;
 
 enum { CLOUD_SELECTION_WORDS=31 };
 union cloud_selection_record {
@@ -58,12 +58,39 @@ static u32 cloud_read_file(const char *path,void *buffer,u32 capacity)
     return card_close(file) && read ? bytes : 0;
 }
 
+static void cloud_read_calibration(char drive)
+{
+    char path[]="?:\\Z72NPCAL.BIN";
+    path[0]=drive;
+    u32 file[10];
+    if(!card_open(file,path)) return;
+
+    u32 bytes=file[6];
+    void *owner=0;
+    struct z72_np3_calibration_file *data=0;
+    int read=0;
+    if(!file[7] && bytes<=UINT32_MAX-127u && z72_cal_size_valid(bytes)) {
+        /* Include the EOF probe and alignment padding for the native read. */
+        u32 capacity=(bytes+64u)&~63u;
+        owner=FN(0x1034fe31u,void *,u32,u32)(capacity+63u,0);
+        if(owner) {
+            data=(void *)(((u32)owner+63u)&~63u);
+            read=card_read(file,data,capacity,bytes,1);
+        }
+    }
+    if(card_close(file) && read && z72_cal_count(data,bytes)) {
+        cloud_calibration_owner=owner;
+        cloud_calibration=data;
+    } else if(owner) {
+        FN(0x1034fe7fu,void,void *)(owner);
+    }
+}
+
 void *cloud_allocate_storage(void)
 {
     /* Use the same native heap and 64-byte alignment as the SD loader. */
     struct cloud_storage {
         _Alignas(64) unsigned char file_data[CLOUD_NP3_CAPACITY];
-        union z72_np3_calibration_block calibration;
         struct cloud_style_storage style;
         struct cloud_catalog_storage catalog;
     };
@@ -76,7 +103,6 @@ void *cloud_allocate_storage(void)
     unsigned char *states=(void *)storage->style.states;
     for(u32 i=0;i<sizeof(storage->style.states);++i) states[i]=0;
     cloud_file_data=storage->file_data;
-    cloud_calibration=&storage->calibration;
     cloud_style=&storage->style;
     cloud_catalog=&storage->catalog;
     cloud_filenames=storage->catalog.filenames;
@@ -86,6 +112,9 @@ void *cloud_allocate_storage(void)
 void cloud_discard_storage(void *owner)
 {
     FN(0x1034fe7fu,void,void *)(owner);
+    if(cloud_calibration_owner)
+        FN(0x1034fe7fu,void,void *)(cloud_calibration_owner);
+    cloud_calibration_owner=0;
     cloud_style=0;
     cloud_catalog=0;
     cloud_file_data=0;
@@ -104,11 +133,12 @@ u32 cloud_prepare_style(u32 index)
     if(!cloud_catalog->style_prepared[slot]) {
         failed=z72_cloud_prepare(&cloud_catalog->profiles[slot].profile,&cloud_catalog->profiles[slot].style);
         if(!failed) {
-            const struct z72_np3_calibration *record=z72_cal_find(&cloud_calibration->file,
-                cloud_calibration_count,cloud_catalog->profiles[slot].file_bytes,
-                cloud_catalog->profiles[slot].file_hash);
-            if(record)
-                z72_cal_apply(&cloud_catalog->profiles[slot].style,record);
+            if(cloud_calibration) {
+                const struct z72_np3_calibration *record=z72_cal_find(cloud_calibration,
+                    cloud_catalog->profiles[slot].file_bytes,cloud_catalog->profiles[slot].file_hash);
+                if(record)
+                    z72_cal_apply(&cloud_catalog->profiles[slot].style,record);
+            }
             __atomic_store_n(&cloud_catalog->style_prepared[slot],1,__ATOMIC_RELEASE);
         }
     }
@@ -226,10 +256,7 @@ u32 cloud_scan_profiles(void)
     if(!directory_exists(cloud_directory) && make_directory(cloud_directory,0x10u)!=FS_OK)
         return 0;
 
-    char calibration_path[]="?:\\Z72NPCAL.BIN";
-    calibration_path[0]=drive;
-    u32 bytes=cloud_read_file(calibration_path,cloud_calibration->data,sizeof(cloud_calibration->data));
-    cloud_calibration_count=z72_cal_count(cloud_calibration,bytes);
+    cloud_read_calibration(drive);
     extension_settings_load_record(&color_settings,saved.words,CLOUD_SELECTION_WORDS,cloud_valid_selection);
     if(saved.item.bytes) {
         char path[sizeof(cloud_directory)+CLOUD_FILENAME-1u];

@@ -28,8 +28,9 @@ def fingerprint(data):
 
 
 def pack(records):
-    if len(records) > 99:
-        raise ValueError("At most 99 NP3 records fit in one calibration file")
+    file_bytes = HEADER.size + len(records) * ENTRY.size + 4
+    if file_bytes > 0xFFFFFFFF - 127:
+        raise ValueError("NP3 calibration file is too large for the camera reader")
     body = bytearray(HEADER.pack(b"NPC1", len(records)))
     seen = set()
     for record in records:
@@ -66,11 +67,8 @@ __declspec(dllexport) void correct(const struct z72_style_fixed *base,
     *out=*base;
     z72_cal_apply(out,record);
 }
-__declspec(dllexport) unsigned verify(const unsigned char *data,unsigned bytes) {
-    union z72_np3_calibration_block block;
-    if(bytes>=sizeof(block.data)) return 0;
-    z72_style_copy(block.data,data,bytes);
-    return z72_cal_count(&block,bytes);
+__declspec(dllexport) unsigned verify(void *data,unsigned bytes) {
+    return z72_cal_count(data,bytes);
 }
 """
 
@@ -276,7 +274,8 @@ def fit(args):
         if not records:
             raise ValueError("No Flexible Color NP3s matched the supplied exposures")
         packed = pack(records)
-        if model.library.verify(bytes(packed), len(packed)) != len(records):
+        verification = C.create_string_buffer(bytes(packed))
+        if model.library.verify(verification, len(packed)) != len(records):
             raise ValueError("The camera calibration reader rejected the fitted data")
     with args.report.open("x", encoding="utf-8") as report:
         json.dump(dict(records=records, native_profiles=skipped,

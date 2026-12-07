@@ -4,7 +4,7 @@
 
 在照片 i 菜单的「设定优化校准」中，可直接选用模块加载卡上的兼容 NP3。B 插槽从 B‑1 开始编号，与机内 C 插槽独立，最多显示 99 份预设。模块从加载卡根目录的 `CUSTOMPC` 读取预设，目录缺失时会自动创建。支持使用英文文件名和预设名称的 0310 灵活色彩配方，以及无自定义曲线的 0310 创意优化校准 Red 文件。Red 沿用相机的原厂处理路径。
 
-用方向键、触摸或波轮浏览时可直接预览。确认后，照片 i 菜单显示当前 B 编号，选择保存在 `CUSTOMPC/Z72BSEL.CFG`。开机优先通过 `CUSTOMPC/Z72BSEL.IDX` 读取并核对上次的 NP3，在取景条件就绪时提前恢复。索引无法使用时重新扫描目录。
+用方向键、触摸或波轮浏览时可直接预览。确认后，照片 i 菜单显示当前 B 编号，选择保存在模块加载卡上的 `EXTENSIONS/COLORDEV.CFG`。开机优先读取并核对上次的 NP3，在取景条件就绪时提前恢复。保存的预设找不到时会重新扫描目录。
 
 ## 实拍对比
 
@@ -26,6 +26,8 @@ ARM 模拟验证了启动直读、提前恢复和补发表的重试条件。六�
 
 [模块](../releases/latest/Z72APP.BIN) · [校准文件](../releases/latest/Z72NPCAL.BIN) · [SHA-256 校验](../releases/latest/SHA256SUMS)
 
+包含 112 条记录的校准文件和实拍对照见 [v0.30.0 批量校准](#np3-batch-v0300)。
+
 每条记录在通用 RGB 曲线和配对色度表上叠加该预设的修正，应用于取景和机内 JPEG。校准文件缺失、校验失败或没有对应记录时，相机采用该预设的常规渲染。Kodachrome 继续使用原厂 Red。更新校准只需替换 `Z72NPCAL.BIN` 并重新开机。
 
 `tools/np3_calibrate.py fit` 使用本地 NX Studio、NP3 研究工具和 Z 7II 模型样本，将同次曝光的 JPEG 与显影结果拟合为 JSON 和校准文件。`tools/np3_calibrate.py pack calibration.json Z72NPCAL.BIN` 可将调整后的 JSON 重新打包。JSON 中按原始文件内容记录校准，`rgb` 为三通道各九个 RGB 修正节点，`cpxs` 为六行各四个循环色度修正节点。
@@ -34,20 +36,20 @@ ARM 模拟验证了启动直读、提前恢复和补发表的重试条件。六�
 
 表中的 NX Studio 指对同次曝光 NEF 应用完整灵活色彩配方的桌面显影路径。[尼康 NX Studio 灵活色彩说明](https://nikonimglib.com/nxstdo/onlinehelp/en/the_picture_controls_flexible_color_23.html)
 
-| 环节 | 风味灵活颜色（Z 7II 扩展） | NX Studio 灵活色彩 |
-| --- | --- | --- |
-| 处理路径 | 以机身 Auto 优化校准为底色，按 NP3 生成 RGB 曲线和配对色度系数，交由原厂 ISP 处理取景和照片 JPEG。取景与成片的 RGB 曲线各用 65 点和 129 点。 | 用尼康桌面 RAW 显影管线处理 NEF，在同一显影流程内执行完整配方。 |
-| 基础调整 | 用响应表近似反差、高光、阴影、白色、黑色和饱和度。锐化与清晰度沿用机内底色的设置。 | 原生执行配方的基础调整，锐化、中等锐化和清晰度分别参与显影。 |
-| 八色混色 | 按像素色相近似八个色域的色相、饱和度和亮度调整。相邻色域共用色度表，强调整的作用范围和幅度可能偏离参考。 | 按八个色域执行原生的色相、色度和亮度映射，输出随像素颜色改变。 |
-| 三段调色 | 把暗部、中间调、高光的色相、饱和度和亮度，以及混合与平衡，折算到早期 RGB 曲线。按亮度加权，低色度区域的强染色仍可能偏黄、偏红或偏蓝。 | 在原生调色阶段分配三个亮度区间的染色和亮度，混合控制区间重叠，平衡调整暗部和高光的占比。 |
-| 自定义曲线 | 把配方的 257 个单调采样点映射到早期 RGB 表，保留配方黑位和高光端点，再用中性灰阶近似补偿亮度。强色偏时，亮度和饱和度仍可能一起变化。 | 对照实验显示，自定义曲线通过混色之后的亮度曲线作用于显影结果。 |
-| 配方与输出 | 同一套通用算法处理兼容的灵活色彩配方。原始 NEF 传感器数据保留，软件效果随取景和 JPEG 输出，NX Studio 显影 NEF 时可手动套用原始 NP3。 | 可在显影时重新选择和编辑完整配方，并输出显影后的图像。 |
+| 环节       | 风味灵活颜色（Z 7II 扩展）                                                                                                                   | NX Studio 灵活色彩                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 处理路径   | 以机身 Auto 优化校准为底色，按 NP3 生成 RGB 曲线和配对色度系数，交由原厂 ISP 处理取景和照片 JPEG。取景与成片的 RGB 曲线各用 65 点和 129 点。 | 用尼康桌面 RAW 显影管线处理 NEF，在同一显影流程内执行完整配方。                          |
+| 基础调整   | 用响应表近似反差、高光、阴影、白色、黑色和饱和度。锐化与清晰度沿用机内底色的设置。                                                           | 原生执行配方的基础调整，锐化、中等锐化和清晰度分别参与显影。                             |
+| 八色混色   | 按像素色相近似八个色域的色相、饱和度和亮度调整。相邻色域共用色度表，强调整的作用范围和幅度可能偏离参考。                                     | 按八个色域执行原生的色相、色度和亮度映射，输出随像素颜色改变。                           |
+| 三段调色   | 把暗部、中间调、高光的色相、饱和度和亮度，以及混合与平衡，折算到早期 RGB 曲线。按亮度加权，低色度区域的强染色仍可能偏黄、偏红或偏蓝。        | 在原生调色阶段分配三个亮度区间的染色和亮度，混合控制区间重叠，平衡调整暗部和高光的占比。 |
+| 自定义曲线 | 把配方的 257 个单调采样点映射到早期 RGB 表，保留配方黑位和高光端点，再用中性灰阶近似补偿亮度。强色偏时，亮度和饱和度仍可能一起变化。         | 对照实验显示，自定义曲线通过混色之后的亮度曲线作用于显影结果。                           |
+| 配方与输出 | 同一套通用算法处理兼容的灵活色彩配方。原始 NEF 传感器数据保留，软件效果随取景和 JPEG 输出，NX Studio 显影 NEF 时可手动套用原始 NP3。         | 可在显影时重新选择和编辑完整配方，并输出显影后的图像。                                   |
 
 ## English
 
 Photo **i → Set Picture Control** displays compatible presets from the module’s card as B slots, numbered independently of the camera’s C slots. The module supports up to 99 presets. Use ASCII filenames and preset names under `CUSTOMPC` at the root of the card that loads the module. The module creates the folder if it is missing. It accepts Flexible Color NP3 version 0310 and version 0310 Creative Picture Control Red files with no custom curve. Red uses the camera’s native processing.
 
-Browse with the multi selector, touch screen, or command dial to preview presets. On startup the module uses `CUSTOMPC/Z72BSEL.IDX` to read and verify the last NP3 selected in `CUSTOMPC/Z72BSEL.CFG`. It restores the preset once live view is ready and scans the directory if it cannot use the index.
+Browse with the multi selector, touch screen, or command dial to preview presets. The module saves your choice in `EXTENSIONS/COLORDEV.CFG` on the card that loaded it. On startup it checks the last selected NP3 and restores it once live view is ready. If it cannot find the saved preset, it rescans the directory.
 
 ### Camera JPEG and NX Studio comparison
 
@@ -65,22 +67,161 @@ Put `Z72NPCAL.BIN` beside `Z72APP.BIN` at the root of the card that loads the mo
 
 [Module](../releases/latest/Z72APP.BIN) · [Calibration file](../releases/latest/Z72NPCAL.BIN) · [SHA-256 checksums](../releases/latest/SHA256SUMS)
 
+The 112-record file and the camera comparisons are available under [v0.30.0 batch calibration](#np3-batch-v0300).
+
 Each record adjusts the preset's standard RGB and paired chroma tables for live view and camera JPEGs. The module uses the standard rendering if the calibration file is missing or fails validation or if the preset has no matching record. Kodachrome uses the camera's native Red processing. To update the calibration, replace `Z72NPCAL.BIN` and power-cycle the camera.
 
 Use `tools/np3_calibrate.py fit` with a local NX Studio installation, the NP3 research tools, and Z 7II model fixtures to generate a JSON report and calibration file from matched captures. Use `tools/np3_calibrate.py pack calibration.json Z72NPCAL.BIN` to rebuild the calibration file from an edited report.
 
 ### Algorithm differences
 
-| Stage | Z 7II Flexible Color extension | NX Studio Flexible Color |
-| --- | --- | --- |
-| Rendering | Generates RGB curves and paired chroma coefficients from each NP3 and applies them through the camera ISP over the Auto Picture Control base. Uses 65 RGB nodes for preview and 129 for JPEG. | Develops the NEF with Nikon’s desktop RAW pipeline and applies the complete preset during development. |
-| Basic adjustments | Approximates contrast, highlights, shadows, whites, blacks, and saturation with response tables. Sharpening and clarity follow the camera base settings. | Applies the preset’s native basic adjustments, including separate sharpening, mid-range sharpening, and clarity. |
-| Eight-color mixing | Approximates hue, saturation, and brightness by pixel hue using shared chroma tables. Strong changes may differ in range and strength. | Applies native hue, chroma, and brightness mapping across eight color ranges. |
-| Three-way grading | Maps shadow, midtone, and highlight adjustments into luminance-weighted early RGB curves. Strong tints can differ, especially in low-chroma areas. | Grades shadows, midtones, and highlights in its native grading stage. Blending controls overlap, and balance shifts the ranges. |
-| Custom curve | Maps 257 monotone samples into the early RGB tables, preserves the preset endpoints, and approximates brightness using a neutral ramp. | Controlled comparisons indicate that the custom curve operates on luminance after color mixing. |
-| Output | Uses a shared algorithm for compatible presets. The effect appears in preview and camera JPEGs. The original NEF sensor data is retained. | Reapplies and permits editing the full preset when developing the NEF. |
+| Stage              | Z 7II Flexible Color extension                                                                                                                                                                | NX Studio Flexible Color                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Rendering          | Generates RGB curves and paired chroma coefficients from each NP3 and applies them through the camera ISP over the Auto Picture Control base. Uses 65 RGB nodes for preview and 129 for JPEG. | Develops the NEF with Nikon’s desktop RAW pipeline and applies the complete preset during development.                         |
+| Basic adjustments  | Approximates contrast, highlights, shadows, whites, blacks, and saturation with response tables. Sharpening and clarity follow the camera base settings.                                      | Applies the preset’s native basic adjustments, including separate sharpening, mid-range sharpening, and clarity.               |
+| Eight-color mixing | Approximates hue, saturation, and brightness by pixel hue using shared chroma tables. Strong changes may differ in range and strength.                                                        | Applies native hue, chroma, and brightness mapping across eight color ranges.                                                   |
+| Three-way grading  | Maps shadow, midtone, and highlight adjustments into luminance-weighted early RGB curves. Strong tints can differ, especially in low-chroma areas.                                            | Grades shadows, midtones, and highlights in its native grading stage. Blending controls overlap, and balance shifts the ranges. |
+| Custom curve       | Maps 257 monotone samples into the early RGB tables, preserves the preset endpoints, and approximates brightness using a neutral ramp.                                                        | Controlled comparisons indicate that the custom curve operates on luminance after color mixing.                                 |
+| Output             | Uses a shared algorithm for compatible presets. The effect appears in preview and camera JPEGs. The original NEF sensor data is retained.                                                     | Reapplies and permits editing the full preset when developing the NEF.                                                          |
 
 ## 版本更新 / Version history
+
+<a id="np3-batch-v0300"></a>
+
+### v0.30.0 · NP3 批量校准 / NP3 batch calibration
+
+本次新增 101 份 NP3 校准，保留原有 11 条，共 112 条。校准文件按实际大小读取。照片 i 菜单的 B 槽一次最多显示 99 个预设，可在 `CUSTOMPC` 中轮换预设并继续使用同一份校准文件。
+
+This update adds 101 NP3 calibrations and retains the previous 11, for 112 records in one file. The reader uses the file size to load the records. The photo i menu displays up to 99 B slots at a time. Keep the same calibration file when rotating presets in `CUSTOMPC`.
+
+将支持 112 条记录的 v0.30.0 模块和本批校准文件放到加载卡根目录，然后完整关机再开机。 / Copy the updated v0.30.0 module and this calibration file to the root of the module’s card, then fully power the camera off and on. [校准文件 / Calibration file](../extensions/plugins/flexible_color/calibration/Z72NPCAL.BIN) · [校准参数 / Calibration coefficients](../extensions/plugins/flexible_color/calibration/calibration.json)
+
+#### Z 7 II 校准后实拍 / Z 7 II camera retest
+
+2026-12-07 的复拍覆盖全部 101 份新增校准。两轮拍摄均使用 28 mm、1/30 秒、f/2.8、ISO 64。每张机内 JPEG 与同次曝光的 NEF 按快门计数和优化校准名称配对，再用尼康工坊（NX Studio）将对应的原始 NP3 应用于 NEF。两轮分别与各自的显影结果对照，在 720 × 480 图像的平坦留出区域测量 ΔE76，各预设等权平均。
+
+本场景的实拍平均 ΔE76 从 **6.80 降到 3.20**，降幅约 **53%**，101 份预设均有改善。额外拍摄的 AUTO 对照为 **2.49**。
+
+The December 7, 2026 retest covers all 101 newly calibrated presets. Both rounds used 28 mm, 1/30 s, f/2.8, and ISO 64. Each camera JPEG was paired with its NEF by Nikon exposure count and Picture Control name. NX Studio developed each NEF with its original NP3. For each round, we measured ΔE76 against that round’s NX Studio renders in flat held-out areas at 720 × 480 and weighted presets equally.
+
+In this scene, the measured mean fell from **6.80 to 3.20**, about **53%**, with lower error for all 101 presets. The additional AUTO control measured **2.49**.
+
+![101 份 NP3 校准前后实拍色差 / Measured color error before and after calibration for 101 presets](images/z7ii-flexible-color-v0300-delta-e76.png)
+
+下图左侧是校准后机内 JPEG，右侧是同次曝光的尼康工坊显影。图中箭头为各预设校准前后的实测平均 ΔE76。 / Each row shows the calibrated camera JPEG at left and the NX Studio render from the same exposure at right. The arrows show measured mean ΔE76 before and after calibration.
+
+![校准后实拍对照，左为机内 JPEG，右为尼康工坊 / Calibrated camera JPEG versus NX Studio](images/z7ii-flexible-color-v0300-comparison-05.jpg)
+
+全部实拍对照 / All comparison sheets · [DSC_2905–DSC_2916](images/z7ii-flexible-color-v0300-comparison-01.jpg) · [DSC_2917–DSC_2928](images/z7ii-flexible-color-v0300-comparison-02.jpg) · [DSC_2929–DSC_2940](images/z7ii-flexible-color-v0300-comparison-03.jpg) · [DSC_2941–DSC_2952](images/z7ii-flexible-color-v0300-comparison-04.jpg) · [DSC_2953–DSC_2965](images/z7ii-flexible-color-v0300-comparison-05.jpg) · [DSC_2966–DSC_2977](images/z7ii-flexible-color-v0300-comparison-06.jpg) · [DSC_2978–DSC_2989](images/z7ii-flexible-color-v0300-comparison-07.jpg) · [DSC_2990–DSC_3001](images/z7ii-flexible-color-v0300-comparison-08.jpg) · [DSC_3002–DSC_3007](images/z7ii-flexible-color-v0300-comparison-09.jpg)
+
+<details>
+<summary>101 份新增校准的 NP3 与实测结果 / All 101 newly calibrated presets and measurements</summary>
+
+| NP3 文件 / File             | 校准前 / Before | 校准后 / After | 平均 ΔE76 / Mean ΔE76 |
+| --------------------------- | --------------- | -------------- | ----------------------: |
+| `AirDay.NP3`              | DSC_2804        | DSC_2957       |            6.95 → 4.28 |
+| `AirGreen Gunji.NP3`      | DSC_2821        | DSC_2958       |           14.16 → 5.62 |
+| `At Dusk Woo.NP3`         | DSC_2822        | DSC_2905       |            6.97 → 2.47 |
+| `BleachBlue Aparupa.NP3`  | DSC_2823        | DSC_2906       |           10.52 → 5.50 |
+| `BleachBypass 01a.NP3`    | DSC_2811        | DSC_2907       |            7.49 → 2.73 |
+| `BlueHour Luna.NP3`       | DSC_2824        | DSC_2908       |            4.93 → 4.14 |
+| `BlueM LUIZCLAS.NP3`      | DSC_2825        | DSC_2909       |            7.40 → 3.05 |
+| `BohoLook EmilieH.NP3`    | DSC_2826        | DSC_2910       |            9.29 → 4.57 |
+| `BritFilmBW Vincent.NP3`  | DSC_2827        | DSC_2911       |           16.19 → 7.98 |
+| `CalmBreeze Dondre.NP3`   | DSC_2828        | DSC_2912       |            7.35 → 2.59 |
+| `Cineblue BrandonW.NP3`   | DSC_2830        | DSC_2913       |            7.86 → 3.81 |
+| `CineM LUIZCLAS.NP3`      | DSC_2829        | DSC_2914       |            5.26 → 2.65 |
+| `CloudyForest Y2.NP3`     | DSC_2831        | DSC_2915       |            4.57 → 3.05 |
+| `ClrMode Bu 01a.NP3`      | DSC_2812        | DSC_2916       |           10.29 → 3.90 |
+| `ClrMode Bu 01b.NP3`      | DSC_2813        | DSC_2917       |           10.20 → 4.46 |
+| `ClrMode Gn 01a.NP3`      | DSC_2814        | DSC_2918       |            4.01 → 2.55 |
+| `ClrMode Gn 01b.NP3`      | DSC_2815        | DSC_2919       |            3.06 → 2.46 |
+| `ClrMode TealOr 01a.NP3`  | DSC_2816        | DSC_2920       |            4.71 → 2.44 |
+| `ClrMode TealOr 01b.NP3`  | DSC_2817        | DSC_2921       |            4.84 → 3.35 |
+| `ClrMode Ye 01a.NP3`      | DSC_2818        | DSC_2922       |            3.28 → 2.81 |
+| `ClrMode Ye 01b.NP3`      | DSC_2819        | DSC_2923       |            6.35 → 2.84 |
+| `ClrPortrait Tsakai.NP3`  | DSC_2832        | DSC_2924       |            7.99 → 3.64 |
+| `ColorSplash Gilmar.NP3`  | DSC_2833        | DSC_2925       |            6.35 → 2.94 |
+| `CozyAutumn Leno.NP3`     | DSC_2834        | DSC_2926       |            7.35 → 3.15 |
+| `DawnHues Leno.NP3`       | DSC_2836        | DSC_2927       |            7.29 → 3.64 |
+| `DGFilmLook DannyG.NP3`   | DSC_2835        | DSC_2928       |            4.39 → 2.44 |
+| `EmotionalB&W Wazika.NP3` | DSC_2837        | DSC_2929       |            7.98 → 3.49 |
+| `EuroFilmBW Vincent.NP3`  | DSC_2838        | DSC_2930       |            5.41 → 3.33 |
+| `Fern IanHanland.NP3`     | DSC_2839        | DSC_2931       |            7.17 → 3.54 |
+| `FilmPop Leno.NP3`        | DSC_2840        | DSC_2932       |           11.39 → 3.98 |
+| `FUJI-CC.NP3`             | DSC_2805        | DSC_2933       |            5.35 → 3.13 |
+| `FUJI-NC.NP3`             | DSC_2806        | DSC_2934       |            3.62 → 2.84 |
+| `Glow IanHarland.NP3`     | DSC_2841        | DSC_2935       |            8.29 → 3.47 |
+| `GlowUp Preston.NP3`      | DSC_2842        | DSC_2936       |            4.66 → 2.33 |
+| `GoldenDusk EmilieH.NP3`  | DSC_2843        | DSC_2937       |            6.17 → 3.04 |
+| `GoldenHourGlow DAnn.NP3` | DSC_2844        | DSC_2938       |            9.18 → 3.73 |
+| `GR-Nega.NP3`             | DSC_2807        | DSC_2939       |            4.48 → 2.81 |
+| `Hassy X5.NP3`            | DSC_2808        | DSC_2940       |            8.40 → 4.43 |
+| `HazyMemories Julia.NP3`  | DSC_2846        | DSC_2941       |            4.68 → 2.44 |
+| `Hidamari Haruka.NP3`     | DSC_2847        | DSC_2942       |            8.17 → 3.50 |
+| `Honey IanHarland.NP3`    | DSC_2848        | DSC_2943       |           10.18 → 3.66 |
+| `HT Harmony HanaaT.NP3`   | DSC_2845        | DSC_2944       |            6.53 → 2.91 |
+| `IndoorHarmony Julia.NP3` | DSC_2849        | DSC_2945       |            5.45 → 2.74 |
+| `Kodak 5207.NP3`          | DSC_2809        | DSC_2946       |            5.86 → 3.88 |
+| `Kota Green TAKASU.NP3`   | DSC_2850        | DSC_2947       |            7.36 → 2.81 |
+| `Leica M.NP3`             | DSC_2810        | DSC_2948       |            9.32 → 3.16 |
+| `MatteBlueGray tanco.NP3` | DSC_2853        | DSC_2949       |            4.90 → 2.83 |
+| `MNightBlush Preston.NP3` | DSC_2851        | DSC_2950       |            6.04 → 3.86 |
+| `MoistureGn HirokiN.NP3`  | DSC_2854        | DSC_2951       |            7.55 → 4.18 |
+| `MoodyGr BrittanyK.NP3`   | DSC_2855        | DSC_2952       |            5.31 → 3.56 |
+| `MoodyShadows Gilmar.NP3` | DSC_2856        | DSC_2953       |            6.02 → 2.36 |
+| `MV Green Orange Woo.NP3` | DSC_2852        | DSC_2954       |            6.12 → 3.56 |
+| `Nature Links.NP3`        | DSC_2857        | DSC_2955       |            7.41 → 3.76 |
+| `Negative Bu 01a.NP3`     | DSC_2820        | DSC_2956       |            3.64 → 2.60 |
+| `Negative Bu 01b.NP3`     | DSC_2893        | DSC_3004       |            3.85 → 2.44 |
+| `Negative Cy 01a.NP3`     | DSC_2894        | DSC_3005       |            3.59 → 2.44 |
+| `Negative CyBu 01a.NP3`   | DSC_2895        | DSC_3006       |            3.62 → 2.53 |
+| `Negative CyBu 01b.NP3`   | DSC_2896        | DSC_2960       |            4.04 → 2.27 |
+| `Negative GnCy 01a.NP3`   | DSC_2897        | DSC_2961       |            5.19 → 2.48 |
+| `Negative GncY 01b.NP3`   | DSC_2898        | DSC_2962       |            6.69 → 2.52 |
+| `Negative RdCy 01a.NP3`   | DSC_2899        | DSC_2963       |            4.94 → 2.83 |
+| `Negative RdCy 01b.NP3`   | DSC_2900        | DSC_2964       |            6.43 → 2.54 |
+| `Negative T 01a.NP3`      | DSC_2901        | DSC_2965       |            7.41 → 2.81 |
+| `Negative T 01b.NP3`      | DSC_2902        | DSC_2966       |            5.58 → 2.46 |
+| `Negative Ye 01a.NP3`     | DSC_2903        | DSC_2967       |            3.62 → 2.70 |
+| `Negative Ye 01b.NP3`     | DSC_2904        | DSC_2968       |            3.72 → 3.16 |
+| `Negative Ye 02a.NP3`     | DSC_2858        | DSC_2969       |            4.74 → 2.21 |
+| `Negative Ye 02b.NP3`     | DSC_2859        | DSC_2970       |            3.94 → 2.61 |
+| `Negative Ye 03a.NP3`     | DSC_2860        | DSC_2971       |            5.37 → 2.45 |
+| `Negative Ye 03b.NP3`     | DSC_2861        | DSC_2972       |            3.99 → 2.68 |
+| `Negative YeCy 01a.NP3`   | DSC_2862        | DSC_2973       |            6.82 → 3.20 |
+| `Negative YeCy 02a.NP3`   | DSC_2863        | DSC_2974       |            6.76 → 2.79 |
+| `Negative YeGn 01a.NP3`   | DSC_2864        | DSC_2975       |            6.06 → 2.92 |
+| `Negative YeGn 01b.NP3`   | DSC_2865        | DSC_2976       |            5.76 → 2.92 |
+| `NeonGlow  BrandonW.NP3`  | DSC_2866        | DSC_2977       |            8.91 → 5.52 |
+| `NightsLike Dondre .NP3`  | DSC_2867        | DSC_2978       |            5.89 → 2.57 |
+| `PainterlyLight DAnn.NP3` | DSC_2868        | DSC_2979       |            6.91 → 3.52 |
+| `PastelNos TSakai.NP3`    | DSC_2869        | DSC_2980       |           13.73 → 2.38 |
+| `PrimaryPop Gilmar.NP3`   | DSC_2870        | DSC_2981       |            5.20 → 3.02 |
+| `PurpleM LUIZCLAS.NP3`    | DSC_2871        | DSC_2982       |            7.92 → 2.79 |
+| `RedM LUIZCLAS.NP3`       | DSC_2872        | DSC_2983       |           14.03 → 2.90 |
+| `SetouchiBlue Noci.NP3`   | DSC_2873        | DSC_2984       |            8.94 → 4.41 |
+| `ShadeFall BrittanyK.NP3` | DSC_2874        | DSC_2985       |            5.73 → 2.91 |
+| `SoftFilm Leno.NP3`       | DSC_2875        | DSC_2986       |            5.82 → 3.84 |
+| `SunFilm.NP3`             | DSC_2876        | DSC_2987       |            5.32 → 3.10 |
+| `SunkissedCool Julia.NP3` | DSC_2877        | DSC_2988       |            7.53 → 2.44 |
+| `SunkissedWarm Julia.NP3` | DSC_2878        | DSC_2989       |            6.08 → 2.54 |
+| `SunlightHappy DAnn.NP3`  | DSC_2879        | DSC_2990       |            6.47 → 2.95 |
+| `SunmerShine Dondre.NP3`  | DSC_2880        | DSC_2991       |           11.74 → 4.16 |
+| `SunsetGlow Mikan.NP3`    | DSC_2881        | DSC_2992       |           12.69 → 4.35 |
+| `SunsetReset Baek.NP3`    | DSC_2882        | DSC_2993       |            6.76 → 2.67 |
+| `T&O BrandonW.NP3`        | DSC_2883        | DSC_2994       |            6.88 → 2.57 |
+| `TexturedDocmntry MS.NP3` | DSC_2884        | DSC_2995       |            3.45 → 2.38 |
+| `Turquoise Blue Yuki.NP3` | DSC_2885        | DSC_2996       |            6.59 → 2.93 |
+| `USAFilmBW Vincent.NP3`   | DSC_2886        | DSC_2997       |           10.56 → 3.40 |
+| `VintageA BrittanyK.NP3`  | DSC_2887        | DSC_2998       |            6.07 → 2.91 |
+| `VintageM TSakai.NP3`     | DSC_2888        | DSC_2999       |            8.89 → 2.72 |
+| `VintageVibe Preston.NP3` | DSC_2889        | DSC_3000       |            3.70 → 2.33 |
+| `WarmDimLight Luna.NP3`   | DSC_2890        | DSC_3001       |            9.21 → 3.97 |
+| `WarmPortrait Y2.NP3`     | DSC_2891        | DSC_3002       |            7.79 → 3.01 |
+| `WarmtonedPtt Wazika.NP3` | DSC_2892        | DSC_3003       |            5.95 → 3.01 |
+
+</details>
 
 ### v0.1.0-preview.50
 
