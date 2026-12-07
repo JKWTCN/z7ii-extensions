@@ -12,9 +12,9 @@ The tester confirmed the 2×2 grid and the five-option menu order on the combine
 
 ## Usage / 使用
 
-In d12, choose Off, 2×2, 3×3, 4×4, or Golden ratio. The 2×2 option draws one horizontal and one vertical line through the center. The selected type is saved to `Z72APP.CFG` and restored after restart.
+In d12, choose Off, 2×2, 3×3, 4×4, or Golden ratio. The 2×2 option draws one horizontal and one vertical line through the center. The selected type is saved to `EXTENSIONS/GRIDDEV.CFG` and restored after restart.
 
-在原厂 d12「取景网格显示」中选择关闭、2×2、3×3、4×4 或黄金分割。2×2 在取景画面中央绘制一横一竖。所选类型保存到 `Z72APP.CFG`，重启后恢复。
+在原厂 d12「取景网格显示」中选择关闭、2×2、3×3、4×4 或黄金分割。2×2 在取景画面中央绘制一横一竖。所选类型保存到 `EXTENSIONS/GRIDDEV.CFG`，重启后恢复。
 
 ## d12 menu / d12 五项菜单
 

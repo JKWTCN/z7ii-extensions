@@ -17,8 +17,8 @@
 #### 机内自动标定
 
 1. 把相机固定在稳固的三脚架上。选一张平整的哑光印刷图，让文字、线条和图案均匀覆盖画面，横竖都有细节。使用稳定光源，避开反光、大片空白和密集重复纹理。
-2. 用 M 档，固定快门、光圈、ISO 和焦距，手动对焦。开启机身防抖，使用单卡记录，选择 FX 和 L，关闭闪光和包围。标定原片会留在 `DCIM`，32 张档最多拍 132 张 14 位未压缩 NEF，建议预留约 12 GB。
-3. 在 **设定菜单 → 像素变化拍摄 → 拍摄张数** 选 4、8、16 或 32 张，再选 **位移标定 → 自动标定当前张数**。回到取景，全按并松开快门一次。首轮沿用 **开始拍摄延迟**（默认 10 秒）。等待屏幕显示结果，标定中保持相机和目标静止。
+2. 用 M 档，固定快门、光圈、ISO 和焦距，手动对焦。选择 FX 和 L，关闭闪光和包围。使用单卡记录，或将机身设为 RAW／JPEG 分卡。使用分卡时，标定读取 NEF 所在的卡。由镜头控制防抖的组合请手动开启防抖。标定原片会留在 `DCIM`，32 张档最多拍 132 张 14 位未压缩 NEF，建议预留约 12 GB。
+3. 在 **照片拍摄菜单 → 像素变化拍摄 → 拍摄张数** 选 4、8、16 或 32 张，再选 **位移标定 → 自动标定当前张数**。回到取景，全按并松开快门一次。首轮沿用 **开始拍摄延迟**（默认 10 秒）。等待屏幕显示结果，标定中保持相机和目标静止。
 4. 看到 **网格标定已保存** 后，选 **开启（单组）** 或 **开启（连续）**，用同一张数、同一构图、0 秒拍摄间隔拍一组普通摇摇乐复核。后续同档拍摄会自动读取保存的标定表。其他档位需分别标定。标定表和 CSV 保存到加载模块的卡。已有的 16 张 `Z72PCAL0.DAT` 可继续使用。
 
 每轮最后会多拍一张中心用于估计组内漂移。机内最多拍 4 轮，从第二轮起，只有一整轮的位移帧全部取得可信测量且每轴误差绝对值都在 **0.125 RAW 像素**以内才会保存。遇到 `no_fit` 时，先检查对焦、光线和画面纹理。末尾中心为 `drift_unusable` 时，先检查机身、三脚架和被摄体是否移动。
@@ -78,8 +78,8 @@ Use SD module `v0.1.0-preview.53` or later to calibrate each shot count you use.
 #### In-camera automatic calibration
 
 1. Use a sturdy tripod and a flat, matte printed target with horizontal and vertical detail across the frame. Use steady lighting and avoid reflections, large blank areas, and dense repeating patterns.
-2. Use manual exposure and focus. Keep the shutter speed, aperture, ISO, and focal length fixed. Enable in-body vibration reduction, use single-card recording, select FX/L, and turn off flash and bracketing. The originals stay in `DCIM`. Allow about 12 GB for the maximum 132 uncompressed 14-bit NEFs in a 32-shot calibration.
-3. Go to **Setup Menu → Pixel shift shooting**, choose 4, 8, 16, or 32 shots, then select **Shift calibration → Calibrate current shot count**. Return to live view, fully press and release the shutter once, and wait for the result without moving the camera or target. The first round uses **Start delay** (10 seconds by default).
+2. Use manual exposure and focus. Keep the shutter speed, aperture, ISO, and focal length fixed. Select FX/L and turn off flash and bracketing. Use single-card recording or RAW/JPEG split recording. Calibration reads the NEF card in split mode. Turn on vibration reduction manually if the lens controls it. The originals stay in `DCIM`. Allow about 12 GB for the maximum 132 uncompressed 14-bit NEFs in a 32-shot calibration.
+3. Go to **Photo Shooting Menu → Pixel shift shooting**, choose 4, 8, 16, or 32 shots, then select **Shift calibration → Calibrate current shot count**. Return to live view, fully press and release the shutter once, and wait for the result without moving the camera or target. The first round uses **Start delay** (10 seconds by default).
 4. Once **Grid calibration saved** appears, select **On (single set)** or **On (continuous)** and capture a regular series with the same shot count and composition and a zero-second shot interval. Later series of that count load the profile automatically. Calibrate other counts separately. Calibration profiles and CSV files are saved to the card that loads the module. Existing 16-shot `Z72PCAL0.DAT` files remain compatible.
 
 Each round adds a closing center frame to estimate drift. The camera runs up to four rounds and can save from round two onward. Saving requires reliable measurements from every displacement frame in a single round, with an absolute error of **0.125 RAW pixels or less on each axis**. If the log shows `no_fit`, check focus, lighting, and texture. If the center frame shows `drift_unusable`, check for movement of the camera, tripod, or target.

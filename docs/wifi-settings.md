@@ -1,8 +1,8 @@
 # WiFi 设置 / Wi-Fi settings
 
-**Setup menu → Wi-Fi settings** contains two controls: **Wi-Fi region** and **Enable 80 MHz WiFi**. The region control offers Mainland China, United States, and Follow camera; Follow camera is the default. The 80 MHz switch defaults to off. Existing `Z72APP.CFG` preferences are preserved.
+**Setup menu → Wi-Fi settings** contains two controls: **Wi-Fi region** and **Enable 80 MHz WiFi**. The region control offers Mainland China, United States, and Follow camera; Follow camera is the default. The 80 MHz switch defaults to off.
 
-**设定菜单 → Wi-Fi 设置**统一包含「Wi-Fi 地区」和「开启 80 MHz WiFi」两个子设置。新配置默认跟随机身、80 MHz关闭；已有 `Z72APP.CFG` 的地区、开关和其他扩展设置继续保留。
+**设定菜单 → Wi-Fi 设置**统一包含「Wi-Fi 地区」和「开启 80 MHz WiFi」两个子设置。新配置默认跟随机身、80 MHz关闭。
 
 ```text
 设定菜单 / Setup menu
@@ -62,9 +62,9 @@ AP 为相机热点，包括原厂手机／LSWifi 入口。STA 通过原厂「连
 2. 退出已有连接，再新建相机热点或原厂 **连接到PC → 网络设定** 基础结构连接；若仍复用旧初始化，关闭Wi-Fi再开启，必要时关机重启。
 3. SSID、密码、配置与传输继续按原厂流程操作。使用实际连接状态核对频段／协议／速率。
 
-Preferences are saved in `Z72APP.CFG` and apply to the next wireless connection. Changing a setting does not restart an active connection. Existing configurations and other extension preferences are preserved; older configurations default the new switch to off. These settings are separate from the camera's native user-settings backup.
+Preferences are saved in `EXTENSIONS/WIFIDEV.CFG` on the module card and apply to the next wireless connection. Changing a setting does not restart an active connection. These settings are separate from the camera's native user-settings backup.
 
-设置保存在 `Z72APP.CFG`，用于下一次无线连接，修改选项不会强行重启已有连接。继续兼容旧配置，旧配置的新开关默认关闭，其他扩展偏好保持不变。此设置独立于原厂用户设置备份。
+设置保存在加载卡的 `EXTENSIONS/WIFIDEV.CFG`，用于下一次无线连接，修改选项不会强行重启已有连接。此设置独立于原厂用户设置备份。
 
 ## Transfer performance / 传输性能实测
 

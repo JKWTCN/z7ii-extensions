@@ -8,9 +8,9 @@ In movie mode, the L/R audio meters and microphone indicators, including **WIDE*
 
 视频竖拍时，L/R 音频电平条及 **WIDE** 等麦克风指示在左侧转正，避开电池、存储卡和 ISO 信息。跟踪对焦的 **OK／退出** 提示栏及行内图标与文字一起转正，背景和清除区域跟随同一布局。
 
-In the Setup Menu, open **Auto rotate info** and choose Enable or Disable. The current state appears on the right. The setting is enabled by default and saved to `Z72APP.CFG`. The physical MENU screens, playback interface, and electronic viewfinder use the camera’s standard orientation.
+In the Setup Menu, open **Auto rotate info** and choose Enable or Disable. The current state appears on the right. The setting is enabled by default and saved to `EXTENSIONS/ROTDEV.CFG`. The physical MENU screens, playback interface, and electronic viewfinder use the camera’s standard orientation.
 
-在「设定菜单」中打开 **自动旋转信息显示**，选择「启用」或「禁用」。列表右侧显示当前状态。此项默认开启，并保存到 `Z72APP.CFG`。实体 MENU、回放界面和电子取景器使用相机原有朝向。
+在「设定菜单」中打开 **自动旋转信息显示**，选择「启用」或「禁用」。列表右侧显示当前状态。此项默认开启，并保存到 `EXTENSIONS/ROTDEV.CFG`。实体 MENU、回放界面和电子取景器使用相机原有朝向。
 
 The photo AF-area i-menu picker, its command-dial strip, and the live-view status icon support [Wide-area AF (C1/C2)](custom-wide-area-af.md) in portrait orientation.
 

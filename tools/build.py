@@ -76,7 +76,7 @@ def build_host(stock):
                         '-mfloat-abi=soft', '-Os', '-ffreestanding', '-fno-builtin',
                         '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
                         '-fno-stack-protector', '-Wall', '-Wextra', '-Werror',
-                        '-I', ROOT / 'sdk', '-c', ROOT / 'host/host.c', '-o', obj], check=True)
+                        '-I', ROOT / 'extensions/sdk/abi', '-c', ROOT / 'host/host.c', '-o', obj], check=True)
         subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld',
                         '-T', ROOT / 'host/host.ld', '--no-undefined', entry, obj, '-o', elf], check=True)
         subprocess.run(['llvm-objcopy', '-O', 'binary', '--only-section=.extension', elf, binary], check=True)

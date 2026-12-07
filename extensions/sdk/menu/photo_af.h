@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef Z72_PHOTO_AF_H
+#define Z72_PHOTO_AF_H
+#include "features.h"
+enum { Z72_AF_NATIVE=10, Z72_AF_AIRCRAFT=16, Z72_AF_VEHICLE_AUTO=17, Z72_AF_VEHICLE_WIDE=18,
+       Z72_AF_AIRCRAFT_WIDE=19, Z72_AF_MAX=Z72_AF_AIRCRAFT_WIDE };
+struct z72_photo_af_area {
+    z72_u32 target,base_row,label,icon; /* Stable target ID; base_row is a native menu row. */
+    int (*available)(void);
+    int (*selected)(void);
+    int (*select)(void);
+    /* Also cancels a pending restore. Presets sharing this callback switch
+     * within their family via select(), which owns the whole transition. */
+    int (*leave)(void);
+    z72_u32 (*backing_row)(void); /* Actual checked native row, including subject subtype. */
+    z72_u32 outline; /* Optional second mask for the live HUD. */
+};
+int z72_photo_af_prepare(void);
+void z72_photo_af_publish(void);
+z72_u32 z72_photo_af_count(void);
+z72_u32 z72_photo_af_target(z72_u32 row);
+z72_u32 z72_photo_af_source_row(z72_u32 row);
+z72_u32 z72_photo_af_name(z72_u32 target);
+z72_u32 z72_photo_af_icon(z72_u32 target);
+z72_u32 z72_photo_af_outline(z72_u32 foreground);
+/* The i menu filters the added targets for the current photo focus mode. */
+z72_u32 z72_photo_af_available_targets(z72_u32 *ids);
+z72_u32 z72_photo_af_selected_target(void);
+z72_u32 z72_photo_af_sync_icon(void);
+int z72_photo_af_hud_ready(void);
+void z72_photo_af_hud_before(void);
+void z72_photo_af_hud_after(void);
+void z72_photo_af_dial_update(void);
+int z72_photo_af_leave_extensions(void);
+int z72_photo_af_select(z72_u32 target);
+#endif

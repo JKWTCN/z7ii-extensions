@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-Nikon Z 7II C 1.70 安装加载宿主后，可通过设定菜单的「FTP 上传」将 CFexpress／XQD 或 SD 卡上的 JPEG、NEF、MOV 和 MP4 传到 FTP 服务器。更换组合模块时，加载卡根目录已有的 `Z72APP.CFG` 和 FTP 配置可以保留。
+Nikon Z 7II C 1.70 安装加载宿主后，可通过设定菜单的「FTP 上传」将 CFexpress／XQD 或 SD 卡上的 JPEG、NEF、MOV 和 MP4 传到 FTP 服务器。v0.30.0 仍可读取加载卡根目录已有的 FTP 服务器配置。新保存的服务器配置写入该卡的 `EXTENSIONS/`。
 
 FTP 上传、触屏双击选图和 4 MiB TCP 发送缓冲均已在 Z 7II C 1.70 上实机验证。
 
@@ -65,7 +65,7 @@ FTP 上传使用存储卡中的 `DCIM` 拍摄目录，单个文件须小于 4 Gi
 
 ## 4 MiB TCP 发送缓冲
 
-在「设定菜单 → FTP 上传 → 选项 → 使用 4 MiB 内存」选择开启。此选项默认关闭，保存在 `Z72APP.CFG` 中。相机进入热点（AP）或接入路由器（STA）后会申请这块内存，多张影像连续上传时可以复用。关闭该选项或断开 Wi‑Fi 后，模块会在 TCP 连接释放缓冲后归还内存。内存不足时会使用普通缓冲继续上传，可在「传输状态」选择「更新状态」查看实际的「TCP 发送容量」。
+在「设定菜单 → FTP 上传 → 选项 → 使用 4 MiB 内存」选择开启。此选项默认关闭，保存在 `EXTENSIONS/FTPDEV.CFG` 中。相机进入热点（AP）或接入路由器（STA）后会申请这块内存，多张影像连续上传时可以复用。关闭该选项或断开 Wi‑Fi 后，模块会在 TCP 连接释放缓冲后归还内存。内存不足时会使用普通缓冲继续上传，可在「传输状态」选择「更新状态」查看实际的「TCP 发送容量」。
 
 在本次实机测试中，开启 4 MiB TCP 发送缓冲后，FTP 平均上传速度从约 **2.5 MiB/s** 提升到约 **4.5 MiB/s**，约为原来的 1.8 倍。下方 FileZilla Server 截图中，一次 NEF 传输的平均速度为 **4.63 MiB/s**。实际吞吐会随 Wi‑Fi 信号、存储卡和服务器环境变化。
 
@@ -94,7 +94,7 @@ FTP upload, touchscreen double-tap selection, and the 4 MiB TCP send buffer were
 5. In **Select photos**, you can select images from both card slots in the same grid. **Double-tap a thumbnail to quickly select or deselect it**. Use W (Q) to mark a file with the buttons and X (+) to zoom in. Marks are retained when you leave and reopen the picker. Press OK to add the selection to the upload queue. The playback i menu also offers **Mark/unmark for FTP**.
 6. Choose **Start upload**. **Transfer status** shows progress and lets you cancel or send queued files. **Options** lets you send an entire folder from either card, clear pending selections, choose whether to replace files with the same name, and send newly saved photos automatically. **JPEG only** omits the NEF from a RAW+JPEG pair and still allows standalone NEFs.
 
-To use the larger TCP send buffer, open **FTP upload → Options → Use 4 MiB buffer**. The option defaults to off and is saved in `Z72APP.CFG`. The module reuses the allocation across uploads while Wi-Fi is active and falls back to the ordinary buffer when memory is unavailable. Check **TCP send capacity** in **Transfer status** for the capacity in use.
+To use the larger TCP send buffer, open **FTP upload → Options → Use 4 MiB buffer**. The option defaults to off and is saved in `EXTENSIONS/FTPDEV.CFG`. The module reuses the allocation across uploads while Wi-Fi is active and falls back to the ordinary buffer when memory is unavailable. Check **TCP send capacity** in **Transfer status** for the capacity in use.
 
 In the hardware test, average FTP upload speed rose from about **2.5 MiB/s** to **4.5 MiB/s** with the 4 MiB buffer. The [FileZilla screenshot](images/z7ii-ftp-filezilla-4mib-speed.png) shows one NEF transfer averaging **4.63 MiB/s**. Throughput varies with the Wi-Fi signal, SD card, and server setup.
 

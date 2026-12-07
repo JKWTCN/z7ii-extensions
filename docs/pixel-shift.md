@@ -6,9 +6,9 @@
 
 ### 相机设置
 
-1. 使用三脚架和静止主体。开启机身防抖，选择单卡记录。
+1. 使用三脚架和静止主体。选择单卡记录。若机身允许通过菜单控制防抖，模块会在拍摄组内临时打开已关闭的防抖，并在拍摄结束后恢复。
 2. 将照片影像区域设为 FX，NEF（RAW）尺寸设为 L。每组拍摄期间，模块会启用静音拍摄并固定输出 14 位未压缩 NEF，拍摄结束后恢复原来的设置。
-3. 在 **设定菜单 → 像素变化拍摄** 选择模式与张数，然后返回取景。全按一次快门后松开，等待相机完成整组拍摄、传感器回中和存卡。
+3. 在照片拍摄菜单底部的「静音拍摄」之后打开「像素变化拍摄」，选择模式与张数，然后返回取景。全按一次快门后松开，等待相机完成整组拍摄、传感器回中和存卡。
 
 | 设置             | 选项                                      | 默认 |
 | ---------------- | ----------------------------------------- | ---- |
@@ -17,11 +17,13 @@
 | 开始拍摄延迟     | 关闭、1 秒、2 秒、3 秒、5 秒、10 秒       | 10 秒 |
 | 拍摄间隔         | 0 秒、1 秒、2 秒、3 秒、5 秒、10 秒、关闭 | 0 秒 |
 
-「开启（连续）」下，每次全按快门启动一组。「开启（单组）」仅启动一组，结束后自动关闭。拍摄间隔设为「0 秒」或「关闭」时，等上一张写卡完成并且传感器移到下一位置后立即拍摄。连续模式开关、张数、延迟和间隔保存在加载模块的卡上的 `Z72APP.CFG` 中，开机时恢复。单组模式每次开机后可重新启用。
+「开启（连续）」下，每次全按快门启动一组。「开启（单组）」仅启动一组，结束后自动关闭。拍摄间隔设为「0 秒」或「关闭」时，等上一张写卡完成并且传感器移到下一位置后立即拍摄。连续模式开关、张数、延迟和间隔保存在加载模块的卡上的 `EXTENSIONS/PIXELDEV.CFG` 中，开机时恢复。单组模式每次开机后可重新启用。
+
+启用后，取景会显示当前张数。 [照片拍摄状态图标](photo-capture-status.md)
 
 ### 机内合成
 
-在 **设定菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。每组的原片须完整存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG 或 DNG**。
+在 **照片拍摄菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。每组的原片须完整存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG 或 DNG**。
 
 | 输出格式 | 原片要求 | 结果 |
 | --- | --- | --- |
@@ -36,7 +38,7 @@
 
 2026-12-01 的 16 张实机测试中，输出 JPEG 约 **4 分钟**，输出 DNG 约 **8 分钟**。
 
-「半格位移校准」可单独设定 X 和 Y，默认值分别为 11 和 9，设置保存在加载模块的卡上的 `Z72APP.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
+在「照片拍摄菜单 → 像素变化拍摄 → 位移标定」中可分别设置「X 半格位移」和「Y 半格位移」，默认值分别为 11 和 9，设置保存在加载模块的卡上的 `EXTENSIONS/PIXELDEV.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
 
 从 `v0.1.0-preview.53` 起，**位移标定**可为 4、8、16、32 张分别自动标定。每次拍摄优先读取当前档位的有效标定表。[机内自动标定和 CSV 核对](IBIS-calibration.md#机内自动标定)
 
@@ -55,9 +57,9 @@ Pixel shift shooting on the Nikon Z 7II C 1.70 moves the sensor between exposure
 
 ### Camera setup
 
-1. Use a tripod and a static subject. Enable in-body vibration reduction and select single-card recording.
+1. Use a tripod and a static subject. Select single-card recording. On bodies with menu-controlled vibration reduction, the module temporarily enables it for the series if it was off and restores it afterward.
 2. Select FX image area and L NEF (RAW) size. The module enables silent photography and records uncompressed 14-bit NEFs during each series. It restores your settings after capture.
-3. Choose the mode and number of shots under **Setup Menu → Pixel shift shooting**. Return to live view, press the shutter-release button fully once, and release it. Wait for the camera to finish the series, recenter the sensor and write the files.
+3. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Pixel shift shooting**, then choose the mode and shot count. Return to live view, press the shutter-release button fully once, and release it. Wait for the camera to finish the series, recenter the sensor and write the files.
 
 | Setting          | Choices                               | Default |
 | ---------------- | ------------------------------------- | ------- |
@@ -66,11 +68,11 @@ Pixel shift shooting on the Nikon Z 7II C 1.70 moves the sensor between exposure
 | Start delay      | Off, 1 s, 2 s, 3 s, 5 s, 10 s         | 10 s    |
 | Shot interval    | 0 s, 1 s, 2 s, 3 s, 5 s, 10 s, Off    | 0 s     |
 
-In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `Z72APP.CFG` on the card that loads the module. Single-set mode can be armed again after power-up.
+In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `EXTENSIONS/PIXELDEV.CFG` on the card that loads the module. Single-set mode can be armed again after power-up.
 
 ### In-camera merge
 
-Go to **Setup Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All originals for one series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, or DNG**.
+Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All originals for one series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, or DNG**.
 
 | Output | Source NEFs | Result |
 | --- | --- | --- |
@@ -85,7 +87,7 @@ On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.0
 
 In the December 1, 2026 camera test, merging 16 shots took about **4 minutes** for JPEG and **8 minutes** for DNG.
 
-**Half-step calibration** lets you set X and Y separately. The defaults are 11 and 9. The module card's `Z72APP.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
+In **Photo Shooting Menu → Pixel shift shooting → Shift calibration**, set **X half-step** and **Y half-step** separately. The defaults are 11 and 9. The module card's `EXTENSIONS/PIXELDEV.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
 
 From `v0.1.0-preview.53`, **Shift calibration** can automatically calibrate each of the four shot counts. Each series uses the active profile for its shot count when available. [In-camera calibration and CSV review](IBIS-calibration.md#in-camera-automatic-calibration)
 

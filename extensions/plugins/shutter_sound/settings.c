@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: MIT */
+#include "sound.h"
+#include "diagnostics.h"
+#include "extension_settings.h"
+
+static z72_u32 settings;
+static z72_u32 startup_clip,startup_ready_clip;
+static struct sound_preload_timing startup_wav;
+static int valid(z72_u32 v)
+{
+    return (v&15u)<=SOUND_CLIP_COUNT && ((v>>4)&15u)<SOUND_BURST_MODE_COUNT &&
+           (v>>8)>=1 && (v>>8)<=SOUND_VOLUME_MAX;
+}
+static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("SOUNDDEV",0x31444e53u,valid);
+
+void sound_load_settings(void)
+{
+    int saved=extension_settings_select(&file);
+    z72_u32 value=saved<0 ? (SOUND_VOLUME_MAX<<8)|(SOUND_BURST_RESTART<<4) : (z72_u32)saved;
+    startup_clip=value&15u;
+    if (startup_clip && sound_load_clip(file.path[0],startup_clip,&startup_wav))
+        startup_ready_clip=startup_clip;
+    __atomic_store_n(&settings,value,__ATOMIC_RELEASE);
+}
+
+z72_u32 sound_setting(enum sound_setting field)
+{
+    z72_u32 value=(__atomic_load_n(&settings,__ATOMIC_ACQUIRE)>>(4u*field))&15u;
+    return field==SOUND_FILE && !sound_available(value) ? 0 : value;
+}
+
+int sound_save(enum sound_setting field,z72_u32 value)
+{
+    if (value>15u || (field==SOUND_FILE && value && !sound_load_clip(file.path[0],value,0))) return 0;
+    z72_u32 current=__atomic_load_n(&settings,__ATOMIC_ACQUIRE),shift=4u*field;
+    z72_u32 updated=(current&~(15u<<shift))|(value<<shift);
+    if (updated==current) return 1;
+    if (!extension_settings_save(&file,updated)) return 0;
+    __atomic_store_n(&settings,updated,__ATOMIC_RELEASE);
+    return 1;
+}
+
+static void collect_startup(struct z72_diagnostic_log *log)
+{
+    z72_diagnostics_u32(log,"configured_clip",startup_clip);
+    z72_diagnostics_u32(log,"preloaded_clip",startup_ready_clip);
+    z72_diagnostics_u32(log,"wav_open_attempts",startup_wav.attempts);
+    z72_diagnostics_u32(log,"wav_read_ms",startup_wav.read_ms);
+}
+
+const struct z72_diagnostics_source sound_diagnostics={"shutter_sound_startup",collect_startup};

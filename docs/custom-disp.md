@@ -16,9 +16,9 @@ In photo mode on the rear LCD, choose which pages participate in the DISP cycle 
 
 「自定义页面」是总开关，关闭后恢复原厂 DISP 循环。每套预设分别设置「页面启用」「拍摄信息」「取景网格」「直方图」「水平仪」「照片加亮」。「恢复预设」恢复该页默认组件，保留页面启用状态。「参数信息页」有独立开关，也可作为唯一启用的页面，内容和方向沿用原厂界面。
 
-Immediately after Information display, the root menu includes a global **Battery percentage display** switch, **off by default**. It shows ON/OFF and opens Enable/Disable. This setting is independent of the four presets and the Custom pages master switch; it does not participate in the page cycle or change when a preset is reset. See [Battery percentage display](battery-percent.md).
+Use **Setup Menu → Battery percentage display** to control battery percentage for photo and movie live view. The global switch defaults to off and operates independently of the DISP presets. [Battery percentage display](battery-percent.md)
 
-主菜单的「参数信息页」下方新增全局「电量百分比显示」，**默认关闭**，右侧显示 ON／OFF，点开选择启用／禁用。此项独立于四套预设和「自定义页面」总开关，不参加 DISP 循环，「恢复预设」也不改变此项。见[电量百分比显示](battery-percent.md)。
+在「设定菜单 → 电量百分比显示」可统一控制照片和视频取景的电量显示。此全局开关默认关闭，独立于 DISP 预设。 [电量百分比显示](battery-percent.md)
 
 The global battery percentage setting also applies to movie LCD standby and recording. Recording-time display was hardware verified on November 15, 2026; custom DISP page selection and components remain photo-LCD features.
 
@@ -39,7 +39,7 @@ The global battery percentage setting also applies to movie LCD standby and reco
 | Release mode / 释放模式 | Single-frame, continuous, and related release information / 单张、连拍等释放模式信息 |
 | Focus information / 对焦信息 | Native focus-mode information / 原厂对焦模式信息 |
 | Other information / 其他信息 | Shutter type, white balance, vibration reduction, remaining shot count, and other status widgets / 快门类型、白平衡、防抖、剩余可拍摄张数及其余状态控件 |
-| Focal length display / 焦距显示 | Live focal length reported by an electronic lens / 电子镜头报告的实时焦距，独立于「其他信息」 |
+| Focal length display / 焦距显示 | Live focal length reported by an electronic lens, when enabled under **Setup Menu → Focal length display** / 电子镜头报告的实时焦距，需开启「设定菜单 → 焦距显示」 |
 
 In **Framing grid**, choose Off, Follow d12, 2×2, 3×3, 4×4, or Golden ratio for each preset. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when d12 is off. A grid enabled in an older configuration becomes Follow d12. Highlight pattern and threshold come from Photo shooting highlights.
 
@@ -53,9 +53,9 @@ Rear-LCD live-view presets follow Auto rotate info. The viewfinder, movie mode, 
 
 后屏取景预设遵循「自动旋转信息显示」。取景器、视频、实体 MENU、回放及放大取景沿用原有显示规则。普通取景和已观察到的对焦操作所用的两组 LCD 显示掩码都遵循信息组选项；直方图布局临时扩展对应掩码，完成后恢复。
 
-Preferences share `Z72APP.CFG` with the other extensions. Existing v1–v7 records retain their previous display behavior; v7's focal-length choice inherits Other information during migration. Detailed information groups use the 80-byte v8 format when no newer fields are needed. Explicit grid styles use v27. Saving another extension’s preferences preserves these selections. DISP presses do not write the current page to the card. The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
+Preferences are stored in `EXTENSIONS/DISPDEV.CFG` on the module card. DISP presses do not write the current page to the card. The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
 
-设置与其他扩展共用 `Z72APP.CFG`。v1–v7 旧配置保留原有显示效果；v7 的焦距开关迁移时继承原「其他信息」状态。仅在无需保存更新字段时，细分信息组使用 80 字节的 v8 配置。每页指定网格样式使用 v27，修改其他扩展设置时也会保留这些选择。按 DISP 切页不会写卡保存当前页面。「水平仪／水平儀」使用小型补充字库，避免缺字方框。
+设置保存在加载卡的 `EXTENSIONS/DISPDEV.CFG`。按 DISP 切页不会写卡保存当前页面。「水平仪／水平儀」使用小型补充字库，避免缺字方框。
 
 ## Verification / 验证
 

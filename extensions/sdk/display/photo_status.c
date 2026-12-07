@@ -1,0 +1,152 @@
+/* SPDX-License-Identifier: MIT */
+#include "photo_status.h"
+#include "features.h"
+#include "photo_capture_state.h"
+
+#define WORD Z72_DISPLAY_WORD
+#define BYTE Z72_DISPLAY_BYTE
+#define HALF(a) (*(volatile unsigned short *)(a))
+#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
+
+enum {
+    LIVE_POOL=0xb202ce20u, LCD_ROOT=0xb202ce28u, EVF_ROOT=0xb202cfb8u,
+    STATUS_SLOT=1189, STATUS_WIDGET_ID=0x2f24, /* 1189–1197, before calibration and battery. */
+    EVF_X=1084, EVF_Y=228, SPRITE_PAINTER=0x10650bd1u
+};
+enum { STATUS_LCD, STATUS_LCD_FALLBACK, STATUS_EVF, STATUS_LAYOUTS };
+static const struct { z72_u32 root,x,y; } layouts[STATUS_LAYOUTS]={
+    {LCD_ROOT,Z72_PHOTO_STATUS_LCD_X,Z72_PHOTO_STATUS_LCD_Y},
+    {LCD_ROOT,Z72_PHOTO_STATUS_LCD_FALLBACK_X,Z72_PHOTO_STATUS_LCD_Y},
+    {EVF_ROOT,EVF_X,EVF_Y}
+};
+
+/* The native live GUI owns and frees these objects. Revalidate each slot
+ * against the current pool before using an object across GUI rebuilds. */
+static z72_u32 objects[STATUS_LAYOUTS][Z72_PHOTO_STATUS_COUNT];
+static z72_u32 last_output,last_orientation;
+
+static z72_u32 live_status_output(void)
+{
+    z72_u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),op=BYTE(0xb202be70u);
+    if (z72_photo_powering_off() || BYTE(0xb1821b18u) || WORD(0xb202f728u)!=0xb1821b1cu ||
+        WORD(0xb181dabcu) || (menu>=1 && menu<=3) || (playback>=1 && playback<=3) ||
+        (op!=0 && op!=2 && op!=5)) return 0;
+    return z72_active_live_output();
+}
+
+static int ram_range(z72_u32 address,z72_u32 bytes)
+{
+    return !(address&3u) && address>=0xb1800000u && address<=0xb5f00000u-bytes;
+}
+
+static int stock_status_visible(void)
+{
+    /* These are the only C 1.70 LCD controls that can occupy the row under i.
+     * A descriptor may allocate several objects for alternate stock states. */
+    static const struct { z72_u32 controls,count; } rows[]={
+        {0xb181e59cu,5}, {0xb181f8dcu,2}, {0xb1820894u,3}
+    };
+    for (z72_u32 i=0;i<sizeof(rows)/sizeof(rows[0]);++i)
+        for (z72_u32 j=0;j<rows[i].count;++j) {
+            z72_u32 control=rows[i].controls+48*j;
+            if (!BYTE(control+1)) continue;
+            z72_u32 object=WORD(control+0x24);
+            if (ram_range(object,0x4c) && WORD(object+0x48)==LCD_ROOT && WORD(object+0x28)) return 1;
+        }
+    return 0;
+}
+
+static z72_u32 create_sprite(z72_u32 pool,z72_u32 root,z72_u32 slot,z72_u32 icon,
+                             z72_u32 x,z72_u32 y)
+{
+    z72_u32 object=CALL(0x10634623u,z72_u32,z72_u32,z72_u32,z72_u32)(pool,0,slot);
+    if (!object) return 0;
+    WORD(object)=STATUS_WIDGET_ID+slot-STATUS_SLOT;
+    HALF(object+4)=2;
+    WORD(object+8)=icon;
+    WORD(object+0xc)=0; /* Native atlas bitmap. */
+    WORD(object+0x98)=WORD(object+0x10)=x|(y<<16);
+    WORD(object+0x9c)=WORD(object+0x14)=(x+Z72_PHOTO_STATUS_SIZE)|((y+Z72_PHOTO_STATUS_SIZE)<<16);
+    WORD(object+0x34)=WORD(object+0x3c)=2; /* Direct RGBA foreground and backdrop. */
+    WORD(object+0x38)=0xffffffffu;
+    WORD(object+0x40)=0; /* Clear the old bitmap before drawing its RGBA asset. */
+    WORD(object+0x48)=root;
+    CALL(0x1065101bu,void,z72_u32)(object);
+    CALL(0x10635cebu,void,z72_u32,z72_u32)(root,object);
+    return object;
+}
+
+static int update_row(z72_u32 layout,z72_u32 pool,z72_u32 slots,const z72_u32 *icons,int repaint)
+{
+    z72_u32 root=layouts[layout].root;
+    int dirty=0;
+    for (z72_u32 i=0;i<Z72_PHOTO_STATUS_COUNT;++i) {
+        z72_u32 slot=STATUS_SLOT+layout*Z72_PHOTO_STATUS_COUNT+i;
+        z72_u32 object=WORD(slots+4*slot),icon=icons ? icons[i] : 0;
+        if (object && (object!=objects[layout][i] || !ram_range(object,0x140) ||
+                       WORD(object)!=STATUS_WIDGET_ID+slot-STATUS_SLOT ||
+                       WORD(object+0x48)!=root || WORD(object+0x4c)!=SPRITE_PAINTER)) continue;
+        if (!object && icon) {
+            z72_u32 x=layouts[layout].x+(Z72_PHOTO_STATUS_COUNT-1-i)*Z72_PHOTO_STATUS_STEP;
+            objects[layout][i]=object=create_sprite(pool,root,slot,icon,x,layouts[layout].y);
+        }
+        if (!object) continue;
+        if (icon && WORD(object+8)!=icon)
+            CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(object,icon,0);
+        if (!!WORD(object+0x28)!=!!icon) CALL(0x106361b7u,void,z72_u32,z72_u32)(object,icon!=0);
+        if (icon && repaint) {
+            WORD(object+0x44)=1;
+            WORD(root+0x44)=1;
+        }
+        dirty|=WORD(object+0x44)!=0;
+    }
+    return dirty;
+}
+
+void z72_photo_status_update(z72_u32 output_before)
+{
+    z72_u32 output=live_status_output();
+    if (!output || output_before!=output || (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)!=output) {
+        last_output=0;
+        return;
+    }
+    z72_u32 icons[Z72_PHOTO_STATUS_COUNT]={0};
+    z72_u32 count=0;
+    if (!WORD(0xb25519b8u) && !HALF(0xb202c016u)) {
+        for (z72_u32 i=0;i<Z72_FEATURE_COUNT && count<Z72_PHOTO_STATUS_COUNT;++i) {
+            const struct z72_feature *feature=z72_feature_registry[i];
+            if (!feature->photo_status_icon) continue;
+            z72_u32 icon=feature->photo_status_icon();
+            if (icon) icons[count++]=icon;
+        }
+    }
+
+    z72_u32 pool=WORD(LIVE_POOL);
+    if (!ram_range(pool,12) || HALF(pool+4)<STATUS_SLOT+STATUS_LAYOUTS*Z72_PHOTO_STATUS_COUNT) return;
+    z72_u32 slots=WORD(pool+8);
+    if (!ram_range(slots,4*(STATUS_SLOT+STATUS_LAYOUTS*Z72_PHOTO_STATUS_COUNT))) return;
+    int evf=output==Z72_EVF_OUTPUT;
+    z72_u32 orientation=evf ? 0 : z72_lcd_live_orientation();
+    if (z72_display_work_pending() || !CALL(0x1052336bu,z72_u32,void)()) return;
+    int repaint=last_output!=output || last_orientation!=orientation;
+    int dirty,restore_stock=0;
+    if (evf) {
+        dirty=update_row(STATUS_EVF,pool,slots,icons,repaint);
+    } else {
+        int landscape=orientation==Z72_LCD_LANDSCAPE || orientation==Z72_LCD_INVERTED;
+        if (landscape && stock_status_visible()) {
+            restore_stock=update_row(STATUS_LCD,pool,slots,0,0);
+            dirty=update_row(STATUS_LCD_FALLBACK,pool,slots,icons,repaint) || restore_stock;
+        } else {
+            dirty=update_row(STATUS_LCD_FALLBACK,pool,slots,0,0);
+            dirty|=update_row(STATUS_LCD,pool,slots,icons,repaint);
+        }
+    }
+    last_output=output;
+    last_orientation=orientation;
+    if (dirty && !z72_display_work_pending() && CALL(0x1052273fu,z72_u32,void)() &&
+        !z72_display_work_pending() && live_status_output()==output) {
+        CALL(0x105218bbu,void,void)();
+        if (restore_stock) CALL(0x10554cf9u,void,void)();
+    }
+}

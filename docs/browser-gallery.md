@@ -4,7 +4,7 @@
 
 | 设置 | 操作 |
 | --- | --- |
-| 浏览器相册 | 首次使用默认为关闭。关闭或开启会保存到 SD 模块设置，重启后恢复 |
+| 浏览器相册 | 首次使用默认为关闭。开关保存在加载卡的 `EXTENSIONS/GALLERY.CFG`，重启后恢复 |
 | 刷新当前状态 | 菜单下方会自动更新服务状态和最近一次原图下载的 TCP 发送缓冲信息，也可用此项手动刷新 |
 
 向下滑动时，相册会继续加载 CFexpress／XQD 和 SD 卡上的照片，每批最多 24 张。条目会标注存储卡来源。点开照片后会先显示已加载的缩略图，再读取内嵌预览。JPG 可点「查看全尺寸 JPG」。同一卡同一目录内同名的 JPG 和 NEF 共用一个条目，标注「JPG + NEF」，并分别提供原文件下载。单格式照片显示原文件名和对应的下载按钮。
@@ -28,7 +28,7 @@
 
 ## 上传构图参考图
 
-点相册首页的「构图参考图」选择手机或电脑上的 JPG 或 PNG，也可以在相机照片详情选择「用作构图参考」。在预览框拖动图片或双指缩放，用滑块调整缩放和角度。选 1 至 6 号槽位并保存，已有图片会被替换。上传后可在相机的「设定菜单 → 构图辅助 → 参考图片」查看缩略图。 [构图辅助用法](composition-reference.md)
+点相册首页的「构图参考图」选择手机或电脑上的 JPG 或 PNG，也可以在相机照片详情选择「用作构图参考」。在预览框拖动图片或双指缩放，用滑块调整缩放和角度。选 1 至 6 号槽位并保存，已有图片会被替换。上传后可在相机的「照片拍摄菜单 → 构图辅助 → 参考图片」查看缩略图。 [构图辅助用法](composition-reference.md)
 
 独立 SD 模块已在实机验证滚动浏览、预览、多选逐个下载，以及星级、保护状态和拍摄日期的组合筛选。用户已确认双卡组合测试版通过实机验证。
 
@@ -48,7 +48,7 @@ In multi-select mode, selected photos stay selected as you scroll. Choose **JPG 
 
 Original and ZIP downloads of at least 4 MiB can use a 4 MiB TCP send buffer when memory is available. The gallery defers the Wi-Fi idle timer while it is on. Choosing **Off** restores the camera's usual timer. You can also turn off the hotspot manually.
 
-Choose **构图参考图** on the gallery home page to edit and upload a JPG or PNG, or choose **用作构图参考** on a photo's detail page to use the camera preview. Drag or pinch in the preview, or use the zoom and rotation controls. Save to a slot from 1 to 6 and select its thumbnail on the camera. [Composition reference instructions](composition-reference.md#english)
+Choose **构图参考图** on the gallery home page to edit and upload a JPG or PNG, or choose **用作构图参考** on a photo's detail page to use the camera preview. Drag or pinch in the preview, or use the zoom and rotation controls. Save to a slot from 1 to 6, then select its thumbnail under **Photo Shooting Menu → Composition reference → Reference image**. [Composition reference instructions](composition-reference.md#english)
 
 Scrolling, previews, sequential batch downloads, and the combined rating, protection, and capture-date filters were tested on camera with the standalone SD module. The dual-card combined test build also passed user testing on camera.
 
@@ -78,8 +78,8 @@ Scrolling, previews, sequential batch downloads, and the combined rating, protec
 ### v0.1.0-preview.33
 
 - 相册首页新增「构图参考图」入口，照片详情新增「用作构图参考」。支持拖动、缩放和旋转，并上传到 1 至 6 号槽位。
-- 浏览器相册开关随 SD 设置保存，重启后恢复。从相册返回设定菜单后可直接进入构图辅助。
-- Added an editor for uploading composition references from the gallery home page or photo details. The editor can position, scale, and rotate the image and save it to one of six slots. The gallery setting is restored at startup, and Composition reference is accessible after returning to the Setup Menu.
+- 浏览器相册开关随 SD 设置保存，重启后恢复。该版本的构图辅助入口位于设定菜单。
+- Added an editor for uploading composition references from the gallery home page or photo details. The editor can position, scale, and rotate the image and save it to one of six slots. The gallery setting was restored at startup. In that version, Composition reference was in the Setup Menu.
 
 **手机端相册入口**
 

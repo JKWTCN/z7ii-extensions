@@ -4,31 +4,31 @@ Show the camera-reported battery percentage inside the battery outline on the re
 
 照片模式及视频待机、录制期间，后屏 LCD 均支持在电池框内显示机身报告的真实电量百分比。数字以小字号居中，替换原厂电量填充条，背景透明，可透出取景画面。读数来自原厂「电池信息」使用的同一电量快照，不按图标格数估算。
 
-- **Custom DISP pages → Battery percentage display** is a global switch, placed immediately after **Information display**. It is **off by default**. The row shows ON/OFF and opens an Enable/Disable choice.
+- **Setup Menu → Battery percentage display** is a global switch. It is **off by default**. The row shows ON/OFF and opens an Enable/Disable choice.
 - The choice is independent of the four presets and the Custom pages master switch. It does not add a page to the DISP cycle. Turning it off restores the native battery icon.
 - The percentage follows the native icon's visibility and the existing Auto rotate info layout. Native battery redraws, including focus-related redraws, refresh the percentage in the same pass. Old digits are cleared before painting; there is no solid background.
 - Battery data is sampled once per second. Values outside 0–100 are hidden. Reporting depends on the battery supplying valid information to the camera.
 - Photo and movie modes share the same global switch. Starting a recording keeps the percentage visible instead of restoring the native charge bars.
 - The native information display, menus, playback, and viewfinder retain their existing battery presentation.
 
-- 「自定义DISP页面」主菜单的「参数信息页」下方提供全局「电量百分比显示」，**默认关闭**。右侧显示 ON／OFF，点开选择启用／禁用。
+- 在「设定菜单 → 电量百分比显示」打开全局开关，**默认关闭**。右侧显示 ON／OFF，点开选择启用／禁用。
 - 此项独立于四套预设和「自定义页面」总开关，不参与 DISP 页面循环；关闭后恢复原厂电量图标。
 - 随原厂电池图标显示或隐藏，并支持现有「自动旋转信息显示」布局。对焦等操作触发原厂电池重绘时，百分比在同一轮绘制中刷新。先清除旧数字再重画，保持透明底。
 - 每秒检查一次读数，仅接受 0–100。能否获取有效读数取决于电池是否向机身报告电量。
 - 照片和视频共用同一全局开关；开始录制后仍保持百分比，不再恢复原厂电量填充条。
 - 原厂参数信息页、菜单、回放及取景器保留各自的电量显示方式。
 
-The setting is saved with the other preferences in `Z72APP.CFG`. Enabling it uses the 80-byte v9 format when no AF-area shortcut is assigned and Wi-Fi region is Follow camera; shortcut assignments use v10. An explicit Wi-Fi region uses 128-byte v12. All preserve this setting. v1–v8 records remain readable and leave this option off. Other page and component selections are preserved. Labels are available in English, Simplified Chinese, and Traditional Chinese; a small supplemental font supplies missing Chinese glyphs.
+The setting is saved in `EXTENSIONS/BATTDEV.CFG` on the module card. Labels are available in English, Simplified Chinese, and Traditional Chinese; a small supplemental font supplies missing Chinese glyphs.
 
-设置与其他扩展共用 `Z72APP.CFG`。未分配 AF 区域快捷功能且 Wi-Fi 地区为「跟随机身」时，启用后采用 80 字节 v9；存在快捷分配时采用 v10；选择显式 Wi-Fi 地区时采用 128 字节 v12，均保留本开关。兼容读取 v1–v8 旧配置，该选项默认关闭，原页面及组件选择保留。菜单支持简体中文、繁体中文和英文，缺少的中文字形由模块的小型补充字库提供。
+设置独立保存在加载卡的 `EXTENSIONS/BATTDEV.CFG`。菜单支持简体中文、繁体中文和英文，缺少的中文字形由模块的小型补充字库提供。
 
 ## Verification / 验证
 
 ### Movie recording / 视频录制
 
-**Hardware verified.** On November 15, 2026, the user confirmed the 58,452-byte complete combined module keeps the percentage visible while recording. The supplied images show `90%` both in movie standby and during active recording, with the REC indicator, red recording border, and native audio meters visible. The public build is byte-for-byte identical to this tested module.
+**Hardware verified.** On November 15, 2026, the user confirmed the 58,452-byte complete combined module keeps the percentage visible while recording. The supplied images show `90%` both in movie standby and during active recording, with the REC indicator, red recording border, and native audio meters visible.
 
-**已实机验证。** 2026-11-15，用户确认 58,452 字节完整组合模块在录制期间也能保持百分比。提供的照片中，视频待机与实际录制时均显示 `90%`；录制画面同时显示 REC 标记、红色录制边框及原厂双声道电平条。发布模块与本次实机测试包逐字节一致。
+**已实机验证。** 2026-11-15，用户确认 58,452 字节完整组合模块在录制期间也能保持百分比。提供的照片中，视频待机与实际录制时均显示 `90%`；录制画面同时显示 REC 标记、红色录制边框及原厂双声道电平条。
 
 ![Hardware-verified battery percentage during active movie recording / 已实机验证的录制中电量百分比](images/z7ii-battery-percentage-movie-recording.jpg)
 
@@ -40,9 +40,9 @@ Local checks reproduce the earlier rejection of nonzero movie display states, th
 
 ### Photo mode and menus / 照片模式与菜单
 
-**Hardware verified.** On November 13, 2026, the user confirmed the 47,708-byte complete combined module passed camera testing. The photos show the Chinese and English global setting with its OFF indicator, and `82%` inside the transparent battery frame alongside the focal length, histogram, and virtual horizon.
+**Hardware verified.** On November 13, 2026, the user confirmed the 47,708-byte complete combined module passed camera testing. The menu photos show the earlier placement under **Custom DISP pages** with the OFF indicator. The live-view photo shows `82%` alongside the focal length, histogram, and virtual horizon.
 
-**已实机验证。** 2026-11-13，用户确认 47,708 字节完整组合模块通过实机验证。照片展示中英文全局设置及 OFF 状态，以及透明电池框内的 `82%` 与焦距、直方图、水平仪同时显示。
+**已实机验证。** 2026-11-13，用户确认 47,708 字节完整组合模块通过实机验证。菜单照片拍摄于开关仍位于「自定义DISP页面」的旧版，显示中英文标签及 OFF 状态。取景照片中，电量 `82%` 与焦距、直方图、水平仪同时显示。
 
 ![Hardware-verified Chinese global battery percentage setting / 已实机验证的中文电量百分比全局设置](images/z7ii-battery-percentage-menu-zh-cn.png)
 
@@ -50,9 +50,9 @@ Local checks reproduce the earlier rejection of nonzero movie display states, th
 
 ![Hardware-verified transparent battery percentage in photo live view / 已实机验证的照片取景透明底电量百分比](images/z7ii-battery-percentage-live-view.png)
 
-Local checks cover default-off behavior, menu selection and cancellation, persistence and legacy configuration migration, independence from the DISP master, native icon restoration, transparent clearing, focus redraws, rotation geometry, and native glyph decoding. The public module is byte-for-byte identical to the hardware-tested build.
+Local checks cover default-off behavior, menu selection and cancellation, persistence and legacy configuration migration, independence from the DISP master, native icon restoration, transparent clearing, focus redraws, rotation geometry, and native glyph decoding.
 
-本地检查覆盖默认关闭、菜单选择与取消、保存及旧配置迁移、独立于 DISP 总开关、恢复原厂图标、透明清除、对焦重绘、旋转位置及原厂字形解码。发布模块与实机测试版本逐字节一致。
+本地检查覆盖默认关闭、菜单选择与取消、保存及旧配置迁移、独立于 DISP 总开关、恢复原厂图标、透明清除、对焦重绘、旋转位置及原厂字形解码。
 
 ## 版本更新 / Version history
 

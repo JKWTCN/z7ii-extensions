@@ -1,10 +1,16 @@
 # 自定义固件版本 / Custom firmware version
 
-在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4` 时，下一行显示 `Host: 1.70-r4 | BIN: SD` 或 `Host: 1.70-r4 | BIN: CFB`，表示本次实际加载模块的卡。`Z72APP.CFG` 和模块配套文件也读写这张卡。
+在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4` 时，下一行显示 `Host: 1.70-r4 | BIN: SD` 或 `Host: 1.70-r4 | BIN: CFB`，表示本次实际加载模块的卡。v0.30.0 的功能设置保存在这张卡的 `EXTENSIONS/` 中。
 
-Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4`, the line below the module version shows `Host: 1.70-r4 | BIN: SD` or `Host: 1.70-r4 | BIN: CFB`. Both `Z72APP.CFG` and the module’s companion files use the card shown on that line.
+Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4`, the line below the module version shows `Host: 1.70-r4 | BIN: SD` or `Host: 1.70-r4 | BIN: CFB`. v0.30.0 stores feature settings under `EXTENSIONS/` on the card shown on that line.
 
 ![相机显示 SD 模块版本和宿主固件版本 / Camera menu showing the SD module version and host firmware revision](images/host-firmware-version.jpg)
+
+## 导出日志 / Export log
+
+在设定菜单「自定义固件版本」下方选择「导出日志」。右侧显示保存结果。每次成功导出会在加载卡的 `EXTENSIONS/` 新建一份 `Z72DGnnn.LOG`，其中包括版本、启动计时和可用的录像诊断。
+
+In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` under `EXTENSIONS/` on the module card with version, startup timing, and available movie diagnostics.
 
 ## 版本更新 / Version history
 

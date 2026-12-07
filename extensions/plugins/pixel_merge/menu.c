@@ -1,0 +1,561 @@
+/* SPDX-License-Identifier: MIT */
+#include "entry.h"
+#include "features.h"
+#include "gallery.h"
+#include "menu_input.h"
+#include "pixel_merge.h"
+#include "setup_switch.h"
+
+enum {
+    MERGE_MENU_GROUPS, MERGE_MENU_FORMAT, MERGE_MENU_PROGRESS, MERGE_MENU_PAGES,
+    MERGE_MENU_CANVAS=0x2ef0, MERGE_MENU_LABEL=0x2ef1, MERGE_MENU_STATUS=0x2ef7,
+    MERGE_MENU_PREV=0x2ef8, MERGE_MENU_NEXT=0x2ef9, MERGE_MENU_PERCENT=0x2efa,
+    MERGE_MENU_ROW=0x2efb, MERGE_MENU_STAY=0x2eff,
+    MERGE_MENU_FORMAT_ROWS=MERGE_FORMAT_END-MERGE_TIFF,
+    MERGE_MENU_EVENTS=16, MERGE_TEXT_FIRST_SLOT=270, MERGE_PERCENT_SLOT=MERGE_TEXT_FIRST_SLOT+MERGE_GALLERY_TILES
+};
+
+enum merge_label {
+    MERGE_TITLE, MERGE_SCAN, MERGE_NO_GROUPS, MERGE_FORMAT_TITLE,
+    MERGE_TIF_LABEL, MERGE_NEFX_LABEL, MERGE_NEFX_UNAVAILABLE, MERGE_READ,
+    MERGE_ALIGN, MERGE_RENDER, MERGE_SAVE, MERGE_CANCELLING,
+    MERGE_SAVED, MERGE_NO_CA, MERGE_FAILED, MERGE_CANCELLED_LABEL,
+    MERGE_PREVIOUS, MERGE_NEXT, MERGE_BLANK, MERGE_JPEG_LABEL,
+    MERGE_DNG_LABEL, MERGE_STAY,
+    MERGE_LABEL_COUNT
+};
+
+static unsigned first_label;
+static struct merge_gallery gallery;
+static struct z72_menu_page parent;
+static struct {
+    z72_u32 header[6],title[13][8],rows[MERGE_MENU_FORMAT_ROWS][7],maps[MERGE_MENU_FORMAT_ROWS];
+    z72_u32 events[MERGE_MENU_FORMAT_ROWS][MERGE_MENU_EVENTS][4];
+} merge_menus[MERGE_MENU_PAGES];
+static z72_u32 merge_menu_callbacks[5],merge_menu_view,merge_menu_seen,merge_menu_focus;
+static z72_u32 merge_menu_refresh_pending;
+static unsigned selected_group;
+
+#define LOAD(value) __atomic_load_n(&(value),__ATOMIC_ACQUIRE)
+#define STORE(value,next) __atomic_store_n(&(value),(next),__ATOMIC_RELEASE)
+
+static unsigned text(unsigned label) { return first_label+label; }
+
+z72_u32 z72_pixel_merge_label(void) { return text(MERGE_TITLE); }
+
+static const unsigned short *label(z72_u32 language,z72_u32 index)
+{
+    static const unsigned short *const labels[][MERGE_LABEL_COUNT]={
+        {
+            u"In-camera merge",u"Reading photo sets",u"No complete photo sets",u"Output format",
+            u"TIF",u"NEFX",u"NEFX needs uncompressed",u"Checking originals",
+            u"Aligning frames",u"Merging and writing",u"Saving file",u"Cancelling",
+            u"Saved to memory card",u"Saved without lens CA",u"Merge failed",u"Cancelled",
+            u"Previous page",u"Next page",u"",u"JPEG",
+            u"DNG",u"Please stay on this screen",
+        },
+        {
+            u"机内合成",u"正在读取照片组",u"没有完整的照片组",u"输出格式",
+            u"TIF",u"NEFX",u"NEFX 需要未压缩原片",u"正在检查原片",
+            u"正在对齐照片",u"正在合成和写卡",u"正在保存文件",u"正在取消",
+            u"已保存到存储卡",u"已保存，未校正镜头色差",u"合成失败",u"已取消",
+            u"上一页",u"下一页",u"",u"JPEG",
+            u"DNG",u"请不要退出此页",
+        },
+        {
+            u"機內合成",u"正在讀取相片組",u"沒有完整的相片組",u"輸出格式",
+            u"TIF",u"NEFX",u"NEFX 需要未壓縮原始檔",u"正在檢查原始檔",
+            u"相片對位中",u"正在合成和寫卡",u"正在儲存檔案",u"正在取消",
+            u"已儲存到記憶卡",u"已儲存，未校正鏡頭色差",u"合成失敗",u"已取消",
+            u"上一頁",u"下一頁",u"",u"JPEG",
+            u"DNG",u"請不要離開此畫面",
+        }
+    };
+    return labels[language][index];
+}
+
+static void bind_labels(z72_u32 first,z72_u32 icon)
+{
+    (void)icon;
+    first_label=first;
+}
+
+const struct z72_menu_resources pixel_merge_resources={
+    .labels=MERGE_LABEL_COUNT,.label=label,.bind=bind_labels
+};
+
+static int merge_menu_header(z72_u32 header)
+{
+    for (unsigned i=0;i<MERGE_MENU_PAGES;++i)
+        if (header==(z72_u32)merge_menus[i].header) return 1;
+    return 0;
+}
+
+int merge_menu_current(void)
+{
+    return BYTE(0xb1824f0cu)-1u<3u && merge_menu_header(WORD(ROTATION_PAGE+0x28));
+}
+
+int merge_menu_holds_shutter(void)
+{
+    return merge_menu_current() && WORD(ROTATION_PAGE+0x28)==(z72_u32)merge_menus[MERGE_MENU_PROGRESS].header;
+}
+
+static int merge_menu_active(unsigned view)
+{
+    return merge_menu_current() && WORD(ROTATION_PAGE+0x28)==(z72_u32)merge_menus[view].header &&
+        CALL(0x1063c2b3u,z72_u32,void)()==ROTATION_PAGE;
+}
+
+static z72_u32 merge_menu_xy(unsigned x,unsigned y) { return x|(y<<16); }
+
+static void merge_menu_fill(unsigned x,unsigned y,unsigned w,unsigned h,z72_u32 color,z72_u32 origin)
+{
+    z72_u32 rect[]={merge_menu_xy(x,y),merge_menu_xy(x+w,y+h)},paint[]={2,color};
+    CALL(0x1074c3cdu,void,const z72_u32 *,const z72_u32 *,const z72_u32 *,z72_u32)(
+        rect,&origin,paint,0);
+}
+
+static void merge_menu_thumbnail(const unsigned char *pixels,unsigned x,unsigned y)
+{
+    z72_u32 image[23];
+    CALL(0x10361035u,void,void *,z72_u32)(image,sizeof(image));
+    image[1]=1;
+    image[2]=(z72_u32)pixels;
+    image[5]=merge_menu_xy(MERGE_THUMB_W,MERGE_THUMB_H);
+    image[6]=merge_menu_xy(x,y);
+    image[7]=merge_menu_xy(x+160,y+120);
+    image[16]=360;
+    image[19]=MERGE_THUMB_W;
+    image[20]=MERGE_THUMB_H;
+    CALL(0x10739985u,void,void)();
+    CALL(0x105aa2dbu,void,const z72_u32 *)(image);
+    CALL(0x105a8b47u,void,void)();
+    CALL(0x10739989u,void,void)();
+}
+
+static void merge_menu_draw(z72_u32 widget)
+{
+    CALL(0x10739c3bu,void,z72_u32)(widget);
+    if (!WORD(widget+0x44)) return;
+    z72_u32 origin=CALL(0x10739c47u,z72_u32,z72_u32)(widget);
+    CALL(0x1074c549u,void,const z72_u32 *,const z72_u32 *,z72_u32)(
+        (const z72_u32 *)(widget+0x10),&origin,0);
+    if (merge_menu_view==MERGE_MENU_PROGRESS) {
+        unsigned percent=merge_get_status().percent;
+        merge_menu_fill(132,203,504,30,0xa8a8a8ffu,origin);
+        merge_menu_fill(134,205,500,26,0x262626ffu,origin);
+        if (percent) merge_menu_fill(134,205,5*percent,26,0xf4c95affu,origin);
+    } else if (merge_get_status().state==MERGE_IDLE) {
+        for (unsigned i=0;i<gallery.count;++i) {
+            unsigned x=92+i%Z72_PHOTO_GRID_COLUMNS*200,y=88+i/Z72_PHOTO_GRID_COLUMNS*154;
+            merge_menu_fill(x,y,184,126,i==merge_menu_focus ? 0xf4c95affu : 0x656565ffu,origin);
+            merge_menu_fill(x+2,y+2,180,122,0x222222ffu,origin);
+            if (gallery.groups[i].thumbnail)
+                merge_menu_thumbnail(gallery.pixels[i],x+12,y+3);
+        }
+    }
+}
+
+static z72_u32 merge_menu_widget(z72_u32 scene,unsigned id)
+{
+    return scene ? CALL(0x10635cefu,z72_u32,z72_u32,z72_u32)(id,scene) : 0;
+}
+
+static void merge_menu_touch_widget(z72_u32 widget,z72_u32 value) { (void)widget; (void)value; }
+
+static void merge_menu_init(const z72_u32 *page)
+{
+    merge_menu_seen=~0u;
+    if (merge_menu_view==MERGE_MENU_FORMAT) {
+        z72_u32 id=MERGE_MENU_ROW;
+        if (CALL(0x1063bf77u,z72_u32,void)()!=1)
+            CALL(0x10638983u,void,const z72_u32 *,z72_u32)(page,id);
+        CALL(0x1063ac0du,void,const z72_u32 *,z72_u32,z72_u32)(page,id,1);
+        return;
+    }
+    z72_u32 canvas=merge_menu_widget(page[3],MERGE_MENU_CANVAS);
+    if (!canvas || *(const volatile unsigned short *)(canvas+4)!=6 ||
+        WORD(canvas+0x4c)!=0x106eefb3u) return;
+    if (merge_menu_view==MERGE_MENU_GROUPS) {
+        CALL(0x1062262fu,void,z72_u32,void (*)(z72_u32,z72_u32))(canvas,merge_menu_touch_widget);
+        CALL(0x106232efu,void,z72_u32,z72_u32,z72_u32,z72_u32)(canvas,0x05cb02cbu,0,0);
+        *(volatile z72_u32 *)(canvas+0xcc)=0;
+    }
+    *(volatile z72_u32 *)(canvas+0x4c)=(z72_u32)merge_menu_draw;
+}
+
+static int merge_menu_show(unsigned view)
+{
+    const z72_u32 *previous=(const z72_u32 *)WORD(ROTATION_PAGE+0x28);
+    if (previous!=parent.header && !merge_menu_header((z72_u32)previous)) return 0;
+    unsigned old_view=merge_menu_view;
+    if (view==MERGE_MENU_GROUPS && old_view==MERGE_MENU_PROGRESS) merge_refresh_timers();
+    merge_menu_view=view;
+    merge_menu_seen=~0u;
+    if (!z72_setup_menu_try_child(previous,merge_menus[view].header,merge_menu_callbacks)) return 1;
+    merge_menu_view=old_view;
+    return 0;
+}
+
+static void merge_menu_text(z72_u32 scene,unsigned widget,unsigned text,unsigned kind)
+{
+    z72_u32 object=merge_menu_widget(scene,widget);
+    if (object) {
+        CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(object,text,kind);
+        CALL(0x1063618bu,void,z72_u32,z72_u32)(object,1);
+    }
+}
+
+static void merge_menu_text_ascii(z72_u32 scene,unsigned widget,unsigned slot,const char *value)
+{
+    if (!WORD(0xb20287b8u+12u*slot)) {
+        merge_menu_text(scene,widget,text(MERGE_BLANK),1);
+        return;
+    }
+    CALL(0x10636a07u,void,const char *,z72_u32,z72_u32)(value,slot,2);
+    merge_menu_text(scene,widget,slot,2);
+}
+
+static void merge_menu_redraw(z72_u32 canvas)
+{
+    CALL(0x1063618bu,void,z72_u32,z72_u32)(canvas,1);
+    CALL(0x1063618bu,void,z72_u32,z72_u32)(WORD(canvas+0x48),1);
+    CALL(0x1061db49u,void,z72_u32)(ROTATION_PAGE);
+    CALL(0x10635a8bu,void,z72_u32,z72_u32,z72_u32)(0x106355a1u,3,7);
+}
+
+static void merge_menu_update(void)
+{
+    unsigned view=merge_menu_view;
+    if (!merge_menu_active(view)) {
+        STORE(merge_menu_refresh_pending,0);
+        merge_set_cancel(1);
+        return;
+    }
+    if (view==MERGE_MENU_FORMAT) return;
+    struct merge_status state=merge_get_status();
+    if (view==MERGE_MENU_PROGRESS && state.cancel && state.state==MERGE_IDLE) {
+        if (!merge_menu_show(MERGE_MENU_GROUPS)) return;
+        merge_set_cancel(0);
+        view=MERGE_MENU_GROUPS;
+    }
+    z72_u32 key=view==MERGE_MENU_GROUPS ? (state.state<<16)|merge_menu_focus :
+        (state.state<<16)|(state.cancel<<8)|state.percent;
+    if (key==merge_menu_seen || CALL(0x106355a1u,z72_u32,void)()) return;
+    z72_u32 scene=WORD(ROTATION_PAGE+0x0c),canvas=merge_menu_widget(scene,MERGE_MENU_CANVAS);
+    if (!canvas || WORD(canvas+0x4c)!=(z72_u32)merge_menu_draw) return;
+    if (view==MERGE_MENU_PROGRESS && state.state==MERGE_IDLE) merge_refresh_timers();
+    unsigned status=MERGE_BLANK;
+    if (view==MERGE_MENU_GROUPS) {
+        int scanning=state.state==MERGE_SCANNING || state.state==MERGE_STARTING;
+        if (scanning) status=MERGE_SCAN;
+        else if (!gallery.count) status=MERGE_NO_GROUPS;
+        for (unsigned i=0;i<MERGE_GALLERY_TILES;++i)
+            merge_menu_text_ascii(scene,MERGE_MENU_LABEL+i,MERGE_TEXT_FIRST_SLOT+i,
+                                  !scanning && i<gallery.count ? gallery.groups[i].label : "");
+        merge_menu_text(scene,MERGE_MENU_PREV,text(!scanning && gallery.page->previous ?
+            MERGE_PREVIOUS : MERGE_BLANK),1);
+        merge_menu_text(scene,MERGE_MENU_NEXT,text(!scanning && gallery.count==MERGE_GALLERY_TILES ?
+            MERGE_NEXT : MERGE_BLANK),1);
+    } else {
+        int merging=state.state==MERGE_WRITING || state.state==MERGE_STARTING;
+        merge_menu_text(scene,MERGE_MENU_STAY,text(merging ? MERGE_STAY : MERGE_BLANK),1);
+        if (state.cancel) status=MERGE_CANCELLING;
+        else if (merging)
+            status=state.percent<5 ? MERGE_READ : state.percent<25 ? MERGE_ALIGN :
+                state.percent<98 ? MERGE_RENDER : MERGE_SAVE;
+        else if (state.result==MERGE_CANCELLED) status=MERGE_CANCELLED_LABEL;
+        else if (state.result) status=MERGE_FAILED;
+        else status=state.ca==MERGE_CA_APPLIED ? MERGE_SAVED : MERGE_NO_CA;
+        char percentage[5],*end=percentage;
+        if (state.percent>=100) *end++='1';
+        if (state.percent>=10) *end++=(char)('0'+(state.percent/10)%10);
+        *end++=(char)('0'+state.percent%10);
+        *end++='%';
+        *end=0;
+        merge_menu_text_ascii(scene,MERGE_MENU_PERCENT,MERGE_PERCENT_SLOT,percentage);
+    }
+    merge_menu_text(scene,MERGE_MENU_STATUS,text(status),1);
+    merge_menu_seen=key;
+    merge_menu_redraw(canvas);
+    if (state.state==MERGE_IDLE) STORE(merge_menu_refresh_pending,0);
+}
+
+void merge_menu_wake(void)
+{
+    if (LOAD(merge_menu_refresh_pending) && BYTE(0xb1824f0cu)==1 && merge_menu_current()) {
+        /* Wake GuiMnu event 3. Widget updates remain on the native menu task. */
+        z72_u32 event=CALL(0x10634031u,z72_u32,void)();
+        CALL(0x10634089u,void,z72_u32,z72_u32)(event,2);
+    }
+}
+
+static int merge_menu_consume(z72_u32 event,z72_u32 message)
+{
+    if (event!=3 || !message || WORD(message) || !merge_menu_active(MERGE_MENU_PROGRESS)) return 0;
+    z72_u32 packet[17];
+    z72_u32 input=CALL(0x1053c3f3u,z72_u32,z72_u32,z72_u32,z72_u32 *)(0,0,packet);
+    /* Let MENU and the native touch-to-back path reach the stock menu. */
+    if (input==0xb4 || input==0x50 || input==0x1c) return 0;
+    CALL(0x1053c285u,z72_u32,z72_u32,z72_u32,z72_u32 *)(message,0,packet);
+    CALL(0x10633e3fu,void,z72_u32)(0);
+    WORD(message)=0;
+    return 1;
+}
+
+static void merge_menu_after_input(void)
+{
+    if (!merge_menu_current()) {
+        STORE(merge_menu_refresh_pending,0);
+        merge_set_cancel(1);
+    } else if (LOAD(merge_menu_refresh_pending) || merge_menu_holds_shutter()) {
+        merge_menu_update();
+    }
+}
+
+const struct z72_menu_input_client pixel_merge_input={
+    .active=merge_menu_current,.consume=merge_menu_consume,.after=merge_menu_after_input
+};
+
+static void merge_menu_scan_page(int step)
+{
+    if (!merge_reserve()) return;
+    struct merge_gallery_page *target=step<0 ? gallery.page->previous : gallery.page->next;
+    if (!target && step>0 && gallery.count==MERGE_GALLERY_TILES) {
+        target=CALL(0x1034fe31u,void *,z72_u32,z72_u32)(sizeof(*target),0);
+        if (target) {
+            __aeabi_memcpy4(&target->start,&gallery.next,sizeof(target->start));
+            target->previous=gallery.page;
+            target->next=0;
+            gallery.page->next=target;
+        }
+    }
+    if (!target) {
+        merge_unreserve();
+        return;
+    }
+    gallery.page=target;
+    merge_menu_focus=0;
+    merge_scan(&gallery);
+    STORE(merge_menu_refresh_pending,1);
+    merge_menu_update();
+}
+
+z72_u32 z72_pixel_merge_open(const z72_u32 *header,const z72_u32 *callbacks)
+{
+    if (!merge_reserve()) return 1;
+    parent=(struct z72_menu_page){header,callbacks};
+    merge_gallery_reset(&gallery);
+    merge_menu_focus=0;
+    if (!merge_menu_show(MERGE_MENU_GROUPS)) {
+        merge_unreserve();
+        return 1;
+    }
+    merge_scan(&gallery);
+    STORE(merge_menu_refresh_pending,1);
+    merge_menu_update();
+    return 0;
+}
+
+static void merge_menu_move(int shift)
+{
+    if (!merge_menu_active(MERGE_MENU_GROUPS) || merge_get_status().state!=MERGE_IDLE) return;
+    int target=(int)merge_menu_focus+shift;
+    if (target<0 && shift==-1) merge_menu_scan_page(-1);
+    else if (target>=(int)gallery.count && shift==1) merge_menu_scan_page(1);
+    else if (target>=0 && target<(int)gallery.count) {
+        merge_menu_focus=(unsigned)target;
+        merge_menu_update();
+    }
+}
+
+static z72_u32 merge_menu_choose_group(void)
+{
+    if (!merge_menu_active(MERGE_MENU_GROUPS) || merge_get_status().state!=MERGE_IDLE ||
+        merge_menu_focus>=gallery.count) return 1;
+    selected_group=merge_menu_focus;
+    merge_menus[MERGE_MENU_FORMAT].rows[1][0]=gallery.groups[merge_menu_focus].packed ?
+        text(MERGE_NEFX_LABEL) : text(MERGE_NEFX_UNAVAILABLE);
+    return !merge_menu_show(MERGE_MENU_FORMAT);
+}
+
+static void merge_menu_touch(void)
+{
+    z72_u32 touch=0,widget=0;
+    CALL(0x10623521u,void,z72_u32 *,z72_u32 *)(&touch,&widget);
+    if (merge_get_status().state!=MERGE_IDLE || !touch || BYTE(touch+8)!=1 ||
+        widget!=merge_menu_widget(WORD(ROTATION_PAGE+0x0c),MERGE_MENU_CANVAS)) return;
+    unsigned x=*(const volatile unsigned short *)(touch+0x12),y=*(const volatile unsigned short *)(touch+0x14);
+    if (y>=427) {
+        if (x<230) merge_menu_scan_page(-1);
+        else if (x>=520) merge_menu_scan_page(1);
+        return;
+    }
+    if (x<92 || x>=676 || y<88 || y>=368) return;
+    unsigned i=(y-88)/154*Z72_PHOTO_GRID_COLUMNS+(x-92)/200;
+    if ((x-92)%200>=184 || (y-88)%154>=150 || i>=gallery.count) return;
+    merge_menu_focus=i;
+    merge_menu_choose_group();
+}
+
+static z72_u32 merge_menu_start(unsigned format)
+{
+    const struct merge_group *group=&gallery.groups[selected_group];
+    if (!merge_menu_active(MERGE_MENU_FORMAT) || (format==MERGE_NEFX && !group->packed) ||
+        !merge_reserve()) return 1;
+    if (!merge_menu_show(MERGE_MENU_PROGRESS)) {
+        merge_unreserve();
+        return 1;
+    }
+    merge_output(group,format);
+    STORE(merge_menu_refresh_pending,1);
+    merge_menu_update();
+    return 0;
+}
+
+static z72_u32 merge_menu_return(void)
+{
+    if (merge_menu_view==MERGE_MENU_GROUPS) {
+        z72_u32 result=z72_setup_menu_try_child(merge_menus[MERGE_MENU_GROUPS].header,
+                                               parent.header,parent.callbacks);
+        if (!result) {
+            merge_set_cancel(1);
+            STORE(merge_menu_refresh_pending,0);
+        }
+        return result;
+    }
+    if (merge_menu_view==MERGE_MENU_PROGRESS && merge_get_status().state==MERGE_WRITING) {
+        merge_set_cancel(1);
+        merge_menu_update();
+        return 0;
+    }
+    merge_set_cancel(0);
+    return !merge_menu_show(MERGE_MENU_GROUPS);
+}
+
+#define MERGE_ACTION(name,action) \
+    static z72_u32 name(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d) \
+    { (void)a; (void)b; (void)c; (void)d; action; }
+MERGE_ACTION(merge_menu_left,merge_menu_move(-1); return 0)
+MERGE_ACTION(merge_menu_right,merge_menu_move(1); return 0)
+MERGE_ACTION(merge_menu_up,merge_menu_move(-3); return 0)
+MERGE_ACTION(merge_menu_down,merge_menu_move(3); return 0)
+MERGE_ACTION(merge_menu_pick,return merge_menu_choose_group())
+MERGE_ACTION(merge_menu_tap,merge_menu_touch(); return 0)
+MERGE_ACTION(merge_menu_tif,return merge_menu_start(MERGE_TIFF))
+MERGE_ACTION(merge_menu_nefx,return merge_menu_start(MERGE_NEFX))
+MERGE_ACTION(merge_menu_jpeg,return merge_menu_start(MERGE_JPEG))
+MERGE_ACTION(merge_menu_dng,return merge_menu_start(MERGE_DNG))
+MERGE_ACTION(merge_menu_back,return merge_menu_return())
+#undef MERGE_ACTION
+
+static void merge_menu_title(z72_u32 *widget,unsigned id,unsigned text,unsigned type,
+                             z72_u32 begin,z72_u32 end)
+{
+    __aeabi_memcpy4(widget,(const void *)Z72_PHOTO_GRID_WIDGETS,8*sizeof(*widget));
+    widget[0]=text;
+    widget[1]=type;
+    widget[4]=begin;
+    widget[5]=end;
+    widget[7]=id<<16;
+}
+
+int merge_menu_prepare(void)
+{
+    const z72_u32 *modal=(const z72_u32 *)0xb1853fb4u,*choice=(const z72_u32 *)0xb18545fcu;
+    if (modal[5]!=0x10001 || !modal[1] || !modal[3] || !choice[1]) return 0;
+    const z72_u32 *back=(const z72_u32 *)(Z72_PHOTO_PREVIEW_WIDGETS+6*32);
+    static const z72_u32 gallery_events[][4]={
+        {0x24f,(z72_u32)merge_menu_back,0,0x430},
+        {0x252,(z72_u32)merge_menu_back,0,0x430},
+        {0x254,(z72_u32)merge_menu_up,0,0x430}, {0x255,(z72_u32)merge_menu_down,0,0x430},
+        {0x256,(z72_u32)merge_menu_left,0,0x430}, {0x257,(z72_u32)merge_menu_right,0,0x430},
+        {0x25c,(z72_u32)merge_menu_pick,0,0x430}, {0x26e,(z72_u32)merge_menu_up,0,0x430},
+        {0x26f,(z72_u32)merge_menu_down,0,0x430}, {0x270,(z72_u32)merge_menu_right,0,0x430},
+        {0x271,(z72_u32)merge_menu_left,0,0x430}, {0x27d,(z72_u32)merge_menu_pick,0,0x430},
+        {0x2cb,(z72_u32)merge_menu_tap,0,0x430}, {0x2cf,(z72_u32)merge_menu_back,0,0x430},
+        {0x31a,0,0,0x430}
+    };
+    static const z72_u32 progress_events[][4]={
+        {0x24f,(z72_u32)merge_menu_back,0,0x430},
+        {0x2cf,(z72_u32)merge_menu_back,0,0x430}, {0x31a,0,0,0x430}
+    };
+    static const unsigned formats[]={MERGE_TIF_LABEL,MERGE_NEFX_LABEL,MERGE_JPEG_LABEL,MERGE_DNG_LABEL};
+    static const z72_menu_callback actions[]={merge_menu_tif,merge_menu_nefx,merge_menu_jpeg,merge_menu_dng};
+    for (unsigned view=0;view<MERGE_MENU_PAGES;++view) {
+        int format=view==MERGE_MENU_FORMAT;
+        const z72_u32 *source=format ? choice : modal;
+        z72_u32 *header=merge_menus[view].header;
+        z72_u32 (*title)[8]=merge_menus[view].title;
+        __aeabi_memcpy4(header,source,6*sizeof(*header));
+        header[2]=(z72_u32)title;
+        header[3]=(z72_u32)merge_menus[view].rows;
+        header[4]=(z72_u32)merge_menus[view].maps;
+        for (unsigned row=0;row<(format ? MERGE_MENU_FORMAT_ROWS : 1u);++row) {
+            z72_u32 *item=merge_menus[view].rows[row];
+            __aeabi_memcpy4(item,(const void *)source[3],7*sizeof(*item));
+            item[6]=MERGE_MENU_ROW+row;
+            merge_menus[view].maps[row]=(z72_u32)merge_menus[view].events[row];
+            if (!format) continue;
+            item[0]=text(formats[row]);
+            item[1]=item[2]=item[5]=0xffff;
+            item[3]=0;
+            item[4]=0x1000;
+            z72_u32 (*events)[4]=merge_menus[view].events[row];
+            __aeabi_memcpy4(events,(const void *)WORD(choice[4]),MERGE_MENU_EVENTS*16u);
+            for (unsigned i=0;i<MERGE_MENU_EVENTS;++i) {
+                unsigned event=events[i][0];
+                if (event==0x257 || event==0x25c || event==0x27d || event==0x270) {
+                    events[i][1]=(z72_u32)actions[row];
+                    events[i][2]=0; events[i][3]=0x430;
+                } else if (event==0x24f || event==0x252 || event==0x256 ||
+                           event==0x271 || event==0x27f || event==0x2cf) {
+                    events[i][1]=(z72_u32)merge_menu_back;
+                    events[i][2]=0; events[i][3]=0x430;
+                }
+            }
+        }
+        if (format) {
+            header[1]=0x1187c530u;
+            header[5]=(MERGE_MENU_FORMAT_ROWS<<16)|MERGE_MENU_FORMAT_ROWS;
+            __aeabi_memcpy4(title,(const void *)choice[2],24*sizeof(z72_u32));
+            title[0][0]=text(MERGE_FORMAT_TITLE);
+            continue;
+        }
+        merge_menu_title(title[0],0x0a25,text(MERGE_TITLE),1,merge_menu_xy(78,8),merge_menu_xy(625,48));
+        title[1][1]=6;
+        title[1][4]=view==MERGE_MENU_GROUPS ? merge_menu_xy(72,78) : merge_menu_xy(72,190);
+        title[1][5]=view==MERGE_MENU_GROUPS ? merge_menu_xy(694,475) : merge_menu_xy(694,249);
+        title[1][6]=1;
+        title[1][7]=(MERGE_MENU_CANVAS<<16)|1;
+        unsigned index=2;
+        if (view==MERGE_MENU_GROUPS) {
+            __aeabi_memcpy4(merge_menus[view].events[0],gallery_events,sizeof(gallery_events));
+            for (unsigned i=0;i<MERGE_GALLERY_TILES;++i) {
+                unsigned x=92+i%Z72_PHOTO_GRID_COLUMNS*200,y=214+i/Z72_PHOTO_GRID_COLUMNS*154;
+                merge_menu_title(title[index++],MERGE_MENU_LABEL+i,text(MERGE_BLANK),
+                                 1,merge_menu_xy(x+4,y),merge_menu_xy(x+184,y+27));
+            }
+            merge_menu_title(title[index++],MERGE_MENU_STATUS,text(MERGE_SCAN),1,
+                             merge_menu_xy(120,396),merge_menu_xy(650,426));
+            merge_menu_title(title[index++],MERGE_MENU_PREV,text(MERGE_BLANK),1,
+                             merge_menu_xy(84,427),merge_menu_xy(242,471));
+            merge_menu_title(title[index++],MERGE_MENU_NEXT,text(MERGE_BLANK),1,
+                             merge_menu_xy(528,427),merge_menu_xy(689,471));
+        } else {
+            __aeabi_memcpy4(merge_menus[view].events[0],progress_events,sizeof(progress_events));
+            merge_menu_title(title[index++],MERGE_MENU_STATUS,text(MERGE_READ),1,
+                             merge_menu_xy(132,138),merge_menu_xy(639,182));
+            merge_menu_title(title[index++],MERGE_MENU_PERCENT,text(MERGE_BLANK),1,
+                             merge_menu_xy(132,255),merge_menu_xy(639,299));
+            merge_menu_title(title[index++],MERGE_MENU_STAY,text(MERGE_STAY),1,
+                             merge_menu_xy(132,315),merge_menu_xy(639,359));
+        }
+        __aeabi_memcpy4(title[index++],back,8*sizeof(z72_u32));
+        title[index][6]=title[index][7]=1;
+    }
+    __aeabi_memcpy4(merge_menu_callbacks,(const void *)0x10969c14u,sizeof(merge_menu_callbacks));
+    merge_menu_callbacks[0]=(z72_u32)merge_menu_init;
+    return 1;
+}

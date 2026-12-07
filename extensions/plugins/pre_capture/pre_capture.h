@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef Z72_PRE_CAPTURE_H
+#define Z72_PRE_CAPTURE_H
+
+#include "features.h"
+
+enum { PRE_TYPE_RAW_JPEG, PRE_TYPE_JPEG };
+enum { PRE_TYPE_SHIFT=4, PRE_SWITCH_ON=1u<<5 };
+enum { PRE_DEFAULT_OPTIONS=3u|(2u<<2)|(PRE_TYPE_JPEG<<PRE_TYPE_SHIFT) };
+
+extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_pre_capture_menu;
+
+void pre_capture_load(void);
+int pre_capture_saved_on(void);
+void pre_capture_refresh_menu(void);
+z72_u32 pre_capture_switch_on(void);
+int pre_capture_can_enable(void);
+void pre_capture_request_switch(int on);
+int pre_capture_config_busy(void);
+void pre_capture_apply_options(z72_u32 options);
+
+#endif

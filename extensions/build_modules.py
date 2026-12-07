@@ -1,0 +1,163 @@
+"""Build the cumulative camera acceptance image from the migrated features."""
+
+import argparse
+from pathlib import Path
+import tempfile
+
+if __package__:
+    from .tools import module, wifi_aux
+else:
+    from tools import module, wifi_aux
+
+EXTENSIONS = Path(__file__).resolve().parent
+SDK = EXTENSIONS / "sdk"
+SDK_INCLUDE_DIRS = (SDK / "abi", SDK / "core", SDK / "menu", SDK / "movie", SDK / "settings",
+                    SDK / "playback", SDK / "display", SDK / "network", SDK / "storage")
+CORE = (
+    "core/startup.c",
+    "core/features.c",
+    "core/card_peer.c",
+    "core/photo_capture_hooks.c",
+    "core/subject_af.c",
+    "core/nef_file.c",
+    "core/reference_files.c",
+    "core/inline_call.c",
+    "core/shutter_input.c",
+    "display/display_packets.c",
+    "display/frame_producers.c",
+    "display/graphics.c",
+    "display/lcd_orientation.c",
+    "menu/playback_menu.c",
+    "menu/playback_i.c",
+    "playback/playback.c",
+    "menu/feature_labels.c",
+    "menu/menu_input.c",
+    "menu/menu_font.c",
+    "menu/movie_menu.c",
+    "menu/photo_menu.c",
+    "menu/photo_af.c",
+    "menu/photo_af_dial.c",
+    "display/photo_af_hud.c",
+    "display/photo_status.c",
+    "display/lcd_presets.c",
+    "menu/i_menu.c",
+    "menu/photo_af_i.c",
+    "menu/f2_menu.c",
+    "menu/movie_options.c",
+    "movie/movie_ui.c",
+    "movie/movie_capture.c",
+    "settings/extension_settings.c",
+    "network/wireless.c",
+    "network/wifi_idle.c",
+    "core/runtime.c",
+)
+# Keep accepted features here and add only the group currently under camera test.
+FEATURES = {
+    "z72_iso_double_click": ("iso_double_click/iso.c", "iso_double_click/menu.c"),
+    "z72_movie_limit": ("movie_limit/movie_limit.c",),
+    "z72_movie_rotation": ("movie_rotation/movie_rotation.c",),
+    "z72_movie_raw": ("movie_raw/record.c", "movie_raw/menu.c", "movie_raw/settings.c"),
+    "z72_slow_shutter": (
+        "movie_slow_shutter/movie_slow_shutter.c",
+        "movie_slow_shutter/menu.c",
+        "movie_slow_shutter/settings.c",
+    ),
+    "z72_open_gate": ("movie_open_gate/movie_open_gate.c",),
+    "z72_inverted_playback": ("inverted_playback/rotation.c", "inverted_playback/menu.c", "inverted_playback/draw.c"),
+    "z72_filtered_playback": ("filtered_playback/catalog.c", "filtered_playback/menu.c", "filtered_playback/settings.c"),
+    "z72_portrait_display": ("portrait_display/layout.c", "portrait_display/draw.c",
+                             "portrait_display/input.c", "portrait_display/menu.c"),
+    "z72_flexible_color": ("flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c"),
+    "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c"),
+    "z72_pixel_shift": ("pixel_shift/capture.c", "pixel_shift/menu.c", "pixel_shift/nef.c", "pixel_shift/settings.c"),
+    "z72_pre_capture": ("pre_capture/capture.c", "pre_capture/menu.c"),
+    "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/settings.c"),
+    "z72_photo_highlights": ("photo_highlights/display.c", "photo_highlights/menu.c", "photo_highlights/settings.c"),
+    "z72_focal_length": ("focal_length/display.c", "focal_length/menu.c"),
+    "z72_framing_grid": ("framing_grid/grid.c", "framing_grid/menu.c"),
+    "z72_histogram_horizon": ("histogram_horizon/histogram.c", "histogram_horizon/rotation.c"),
+    "z72_firmware_info": ("firmware_info/menu.c",),
+    "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
+    "z72_shutter_sound": ("shutter_sound/audio.c", "shutter_sound/settings.c", "shutter_sound/menu.c"),
+    "z72_trap_focus": ("trap_focus/capture.c", "trap_focus/settings.c", "trap_focus/menu.c"),
+    "z72_af_area_shortcut": ("af_area_shortcut/input.c", "af_area_shortcut/menu.c", "af_area_shortcut/settings.c"),
+    "z72_composition_reference": (
+        "composition_reference/overlay.c", "composition_reference/menu.c",
+        "composition_reference/picker.c", "composition_reference/settings.c",
+    ),
+    "z72_wifi_settings": ("wifi_settings/radio.c", "wifi_settings/menu.c", "wifi_settings/settings.c"),
+    "z72_ftp_upload": ("ftp_upload/service.c", "ftp_upload/settings.c", "ftp_upload/menu.c",
+                      "ftp_upload/grid.c", "ftp_upload/grid_catalog.c", "ftp_upload/keyboard.c"),
+    "z72_browser_gallery": ("browser_gallery/service.c", "browser_gallery/preview.c",
+                            "browser_gallery/settings.c", "browser_gallery/menu.c"),
+    "z72_subject_tracking": ("subject_tracking/tracking.c",),
+    # Reacquisition consumes the live session published by subject_tracking.
+    "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
+    "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
+                           "custom_wide_af/display.c", "custom_wide_af/menu.c"),
+    # Bird AF also supplies a subject option for the custom wide-area presets.
+    "z72_bird_af": ("bird_af/areas.c", "bird_af/bird_af.c"),
+    "z72_aircraft_af": ("aircraft_af/areas.c", "aircraft_af/detector.c"),
+    "z72_vehicle_af": ("vehicle_af/areas.c", "vehicle_af/detect.c"),
+    "z72_battery_percent": ("battery_percent/menu.c", "battery_percent/display.c"),
+    "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
+}
+AUXILIARY = {
+    "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),
+    "z72_ftp_upload": ("ftp_upload/auxiliary.c", "z72_aux_ftp", ("ftp_request", "ftp_result", "ftp_payload")),
+    "z72_browser_gallery": ("browser_gallery/auxiliary.c", "z72_aux_browser_gallery",
+                            ("gallery_control", "gallery_request", "gallery_response", "gallery_state",
+                             "gallery_data", "gallery_upload")),
+}
+
+def build_wireless(directory):
+    plugins = EXTENSIONS / "plugins"
+    units = [unit for name, unit in AUXILIARY.items() if name in FEATURES]
+    clients = [client for _, client, _ in units if client]
+    registry = directory / "aux_registry.c"
+    declarations = "".join(
+        f'extern const struct z72_aux_network_client {client};\n' for client in clients)
+    entries = "".join(f"&{client}, " for client in clients)
+    registry.write_text('#include "wireless_aux.h"\n' + declarations +
+                        f'const struct z72_aux_network_client *const z72_aux_clients[] = '
+                        f'{{{entries}0}};\n', encoding="ascii")
+    image, report = wifi_aux.build(SDK / "network/wireless_aux.c", *(plugins / path for path, _, _ in units),
+                                   registry, sdk_dir=SDK, include_dirs=(SDK / "abi", SDK / "network", SDK / "storage"))
+    (directory / "wireless_aux_blob.h").write_text(wifi_aux.header(image, report), encoding="ascii")
+    exports = "".join(f'#define Z72_AUX_{name.upper()} {report["symbols"][name]}u\n'
+                      for _, _, names in units for name in names)
+    (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
+
+def build(*, defines=()):
+    sources = [SDK / name for name in CORE]
+    sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
+    with tempfile.TemporaryDirectory(prefix="z72-feature-registry-") as temp:
+        directory = Path(temp)
+        build_wireless(directory)
+        (directory / "feature_registry.h").write_text(
+            f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n", encoding="ascii")
+        declarations = "".join(f'extern __attribute__((visibility("hidden"))) '
+                               f'const struct z72_feature {name};\n' for name in FEATURES)
+        entries = ", ".join(f"&{name}" for name in FEATURES)
+        registry = directory / "registry.c"
+        registry.write_text('#include "features.h"\n' + declarations +
+                            f'const struct z72_feature *const z72_feature_registry[] = '
+                            f'{{{entries}}};\n', encoding="ascii")
+        return module.build(*sources, registry, sdk_dir=SDK, include_dirs=(*SDK_INCLUDE_DIRS, directory),
+                            defines=(f"Z72_MENU_EXTRA_ROWS={len(FEATURES)}", *defines))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    image, report = build()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("xb") as output:
+        output.write(image)
+    print(f"{args.output} ({len(image)} bytes, BSS {report['bss_bytes']} bytes)")
+    print("Features:", ", ".join(FEATURES))
+
+
+if __name__ == "__main__":
+    main()

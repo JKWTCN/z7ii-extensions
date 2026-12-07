@@ -8,7 +8,7 @@
 
 可在「f2 → 自定义控制 → AF 区域模式」中将主体跟踪分配给 Fn1 或 Fn2，另一个按钮可分配 C1 或 C2。如果使用后键对焦，请保留 AF-ON 的原厂对焦功能。[AF 区域快捷切换](af-area-shortcut.md)
 
-此模式使用 Z 7II 原厂自动区域 AF 的主体跟踪和镜头驱动。模式和快捷键分配与其他扩展共用 `Z72APP.CFG`，更新时可保留已有配置。
+此模式使用 Z 7II 原厂自动区域 AF 的主体跟踪和镜头驱动。跟踪模式保存在加载卡的 `EXTENSIONS/TRACKDEV.CFG`，f2 分配保存在 `EXTENSIONS/AFAREA.CFG`。
 
 ## English
 
@@ -18,7 +18,7 @@
 
 In **f2 → Custom controls → AF-area mode**, you can assign Subject tracking to Fn1 or Fn2 and C1 or C2 to another button. If you use back-button focus, keep the native AF-ON assignment. [AF-area shortcuts](af-area-shortcut.md)
 
-This mode uses the Z 7II's native Auto-area AF subject tracking and lens drive. The mode and shortcut assignments share `Z72APP.CFG` with the other extensions. You can keep your existing file when updating.
+This mode uses the Z 7II's native Auto-area AF subject tracking and lens drive. The tracking mode is stored in `EXTENSIONS/TRACKDEV.CFG` on the module card. f2 mappings are stored in `EXTENSIONS/AFAREA.CFG`.
 
 ## 实机截图 / Camera screenshots
 

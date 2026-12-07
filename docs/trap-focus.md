@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-在照片模式进入 **设定菜单 → 陷阱对焦**。相机确认所选对焦点合焦时，模块自动释放快门。
+在照片拍摄菜单底部的「静音拍摄」之后打开「陷阱对焦」。相机确认所选对焦点合焦时，模块自动释放快门。
 
 | 设置         | 选项                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------ |
@@ -12,11 +12,11 @@
 
 用 MF 时，把对焦点放在主体上，半按住快门或按住 AF-ON，再转动对焦环。选择「持续检测」时，取景期间无需按住按钮。拍摄一组后，模块等待原厂重新判定失焦并再次合焦。
 
-设置随卡根目录的 `Z72APP.CFG` 保存。预拍摄或像素变化拍摄接管快门期间，陷阱对焦暂停。
+设置保存在模块加载卡的 `EXTENSIONS/TRAPDEV.CFG`。预拍摄或像素变化拍摄接管快门期间，陷阱对焦暂停。
 
 ## English
 
-In photo mode, open **Setup Menu → Trap focus**. The module releases the shutter when the camera confirms focus at the selected point.
+At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Trap focus**. The module releases the shutter when the camera confirms focus at the selected point.
 
 | Setting           | Options                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------ |
@@ -26,7 +26,7 @@ In photo mode, open **Setup Menu → Trap focus**. The module releases the shutt
 
 In MF, place the focus point on the subject. Hold the shutter button halfway or hold AF-ON and turn the focus ring. Continuous detection runs in live view without a held button. After a group of shots, trap focus waits for the camera to register loss of focus and then confirm focus again.
 
-These settings are saved in `Z72APP.CFG` at the root of the card that loads the module. Trap focus pauses while pre-capture or pixel shift controls the shutter.
+These settings are saved in `EXTENSIONS/TRAPDEV.CFG` on the module card. Trap focus pauses while pre-capture or pixel shift controls the shutter.
 
 # 版本更新 / Version history
 

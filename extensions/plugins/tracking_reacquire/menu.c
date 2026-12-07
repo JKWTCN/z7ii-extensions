@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: MIT */
+#include "reacquire.h"
+#include "photo_menu.h"
+#include "extension_settings.h"
+#include "setup_switch.h"
+
+typedef z72_u32 u32;
+enum { REACQUIRE_ENABLE_ID=0x3610u };
+static u32 epoch; /* Odd while enabled, changes on each saved transition. */
+static int valid(u32 value) { return value<=1; }
+static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("REACQDEV",0x31514352u,valid);
+
+u32 reacquire_enabled_epoch(void)
+{
+    u32 value=__atomic_load_n(&epoch,__ATOMIC_ACQUIRE);
+    return (value&1u) ? value : 0;
+}
+
+void reacquire_load(void)
+{
+    int value=extension_settings_select(&config);
+    __atomic_store_n(&epoch,value==1,__ATOMIC_RELEASE);
+}
+
+static struct setup_switch_menu choice;
+static z72_open_setup_choice open_choice;
+
+static u32 status(void) { return reacquire_enabled_epoch() ? 0xd2u : 0xd1u; }
+
+static void init(const u32 *page)
+{
+    setup_switch_page_init(page,choice.title[0],REACQUIRE_ENABLE_ID+!reacquire_enabled_epoch());
+}
+
+static u32 open(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return open_choice(choice.header,choice.callbacks);
+}
+
+static u32 save(u32 value)
+{
+    if (value==!!reacquire_enabled_epoch()) return 0;
+    if (!extension_settings_save(&config,value)) return 1;
+    __atomic_add_fetch(&epoch,1u,__ATOMIC_RELEASE);
+    z72_photo_menu_refresh_status(&reacquire_menu);
+    return 0;
+}
+
+static u32 on(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return save(1);
+}
+
+static u32 off(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return save(0);
+}
+
+static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 row,z72_open_setup_choice opener)
+{
+    const z72_menu_callback actions[]={on,off};
+    setup_switch_prepare(&choice,REACQUIRE_ENABLE_ID,actions,init);
+    choice.title[0]=label;
+    choice.title[1]=1;
+    (void)status_cell;
+    (void)row;
+    open_choice=opener;
+    return &choice;
+}
+
+const struct z72_feature_setup reacquire_menu={
+    .group=Z72_PHOTO_GROUP,.labels={u"Reacquire after occlusion",u"遮挡后找回主体",u"遮擋後找回主體"},
+    .open=open,.value=status,.prepare=prepare
+};

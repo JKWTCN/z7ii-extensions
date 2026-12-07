@@ -61,6 +61,8 @@
 | Z72NPCAL.BIN              | 风味灵活颜色校准文件,如果不使用该功能,可不复制. |
 | SHUTTER1.WAV-SHUTTER5.WAV | 5 个自定义快门声样例                            |
 
+从 v0.30.0 开始，功能设置保存在实际加载模块的卡上的 `EXTENSIONS/` 中。原先只保存在 `Z72APP.CFG` 的选项请在机内重新设置。旧文件可以留作回退，双击 ISO 的 `EXTENSIONS/ISO.CFG` 可继续使用。
+
 开机后在 「设定菜单 → 自定义固件版本」就可以看到宿主版本和模块版本.
 
 ## English
@@ -122,5 +124,7 @@ After copying the files, the root of the memory card should look like this.
 | `Z72APP.BIN` | Main module. Removing it restores the camera's original functionality. |
 | `Z72NPCAL.BIN` | Flexible Color calibration file. Optional if you do not use Flexible Color. |
 | `SHUTTER1.WAV–SHUTTER5.WAV` | Five sample custom shutter sounds. |
+
+Starting with v0.30.0, features save their settings under `EXTENSIONS/` on the card that loaded the module. Reapply any settings previously stored only in `Z72APP.CFG`. Keep that file for a rollback. The double-press ISO shortcut continues to use `EXTENSIONS/ISO.CFG`.
 
 Turn on the camera and open **Setup Menu → Custom firmware version** to check the host firmware and module versions.

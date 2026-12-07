@@ -13,7 +13,7 @@ RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，
 
 开启麦克风后，单录和双录的 ZRV 都可保存 48 kHz 双声道 PCM，机身的「视频文件类型」可选 MOV 或 MP4。ZRV 含有 PCM 样本时，转换器会在 DNG 序列目录生成同名 WAV。
 
-所有 RAW 菜单选项与其他扩展共用加载模块的卡根目录下的 `Z72APP.CFG`。已有扩展设置可保留。RAW 设置首次使用时从默认值开始。检测到不支持的录制规格时会在 RAW 目标卡根目录写入 `Z72FPnnn.LOG`。
+RAW 菜单选项保存在加载卡的 `EXTENSIONS/RAWDEV.CFG`，首次使用采用默认值。检测到不支持的录制规格时会在 RAW 目标卡根目录写入 `Z72FPnnn.LOG`。
 
 [下载 Windows 转换器](../releases/ZRV-CinemaDNG.exe)。将 `.ZRV` 首段拖入转换器会自动合并续段。双录时，「MOV 黑帧同步」默认开启。转换器按机内记录的帧对应表对齐，片头缺少 RAW 的区间补黑，RAW 超时帧按所选方式补齐。可分别导出超时帧和同步帧报表。
 
@@ -21,7 +21,7 @@ RAW 视频默认关闭。默认写 CFexpress／XQD，同时录制普通视频，
 
 Open **RAW video recording** below **Video file type** in the video shooting menu. Record ZRV alone or alongside normal video. Files use the Nikon video folder, and paired recordings share a basename. When splitting is enabled, `.ZRV` is followed by `.Z00`, `.Z01`, and so on.
 
-FX UHD records 3826 × 2158 RAW12 at 23.976, 25, or 29.97p. FX 1080p records 2070 × 1166 RAW12 at 23.976, 25, 29.97, 50, or 59.94p. Lossless compression defaults to All frames for both UHD and 1080p. Select Off to record uncompressed packed RAW12. RAW is off by default and shares `Z72APP.CFG` with the other extensions. An unsupported recording format is logged as `Z72FPnnn.LOG` in the root of the selected RAW card.
+FX UHD records 3826 × 2158 RAW12 at 23.976, 25, or 29.97p. FX 1080p records 2070 × 1166 RAW12 at 23.976, 25, 29.97, 50, or 59.94p. Lossless compression defaults to All frames for both UHD and 1080p. Select Off to record uncompressed packed RAW12. RAW is off by default. Options are saved in `EXTENSIONS/RAWDEV.CFG` on the module card. An unsupported recording format is logged as `Z72FPnnn.LOG` in the root of the selected RAW card.
 
 With the microphone enabled, ZRV can record 48 kHz stereo PCM in both recording modes, with the camera's **Movie file type** set to either MOV or MP4. If the ZRV contains PCM samples, the converter saves a matching WAV alongside the DNG sequence.
 

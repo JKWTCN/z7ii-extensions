@@ -1,8 +1,8 @@
 # Silent shutter sound / 静音拍摄快门声音
 
-The Nikon Z 7II running C 1.70 can play a custom WAV through its speaker when silent photography is enabled in photo mode. Put one or more WAV files named `SHUTTER1.WAV` through `SHUTTER5.WAV` in the root of the card that loads the module. Fully power the camera off and on after adding or replacing a file. Open **Setup Menu → Silent shutter sound** to select a file and preview it.
+The Nikon Z 7II running C 1.70 can play a custom WAV through its speaker when silent photography is enabled in photo mode. Put one or more WAV files named `SHUTTER1.WAV` through `SHUTTER5.WAV` in the root of the card that loads the module. Fully power the camera off and on after adding or replacing a file. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Silent shutter sound** to select and preview a file.
 
-Nikon Z 7II C 1.70 在照片模式下开启静音拍摄后，可以通过机身扬声器播放自定义快门声。将一个或多个 WAV 文件放在加载模块的卡根目录，文件名为 `SHUTTER1.WAV` 至 `SHUTTER5.WAV`。添加或替换音效后，请完整关机再开机。在「**设定菜单 → 静音拍摄快门声音**」中选择文件并试听。
+Nikon Z 7II C 1.70 在照片模式下开启静音拍摄后，可以通过机身扬声器播放自定义快门声。将一个或多个 WAV 文件放在加载模块的卡根目录，文件名为 `SHUTTER1.WAV` 至 `SHUTTER5.WAV`。添加或替换音效后，请完整关机再开机。在照片拍摄菜单底部的「静音拍摄」之后打开「静音拍摄快门声音」，选择文件并试听。
 
 | Setting / 设置 | Options / 选项 | Default / 默认 |
 | --- | --- | --- |
@@ -11,9 +11,9 @@ Nikon Z 7II C 1.70 在照片模式下开启静音拍摄后，可以通过机身�
 | Volume / 音量大小 | 1–5 | 5 |
 | Preview current sound / 试听当前音效 | Plays the selected file at the current volume / 以当前音量播放所选文件 | |
 
-The selected WAV, continuous-release option, and volume are saved in `Z72APP.CFG` on the card that loads the module. If the selected WAV is unavailable at startup, playback stays off and the saved selection is restored when the file is available at a later startup.
+The selected WAV, continuous-release option, and volume are saved in `EXTENSIONS/SOUNDDEV.CFG` on the card that loads the module. If the selected WAV is unavailable at startup, playback stays off and the saved selection is restored when the file is available at a later startup.
 
-所选音效、连拍播放方式和音量会保存在加载模块的卡上的 `Z72APP.CFG`，重开机后自动恢复。开机时若所选 WAV 不可用，快门声暂时关闭。文件恢复后再次开机，即可恢复先前选择。
+所选音效、连拍播放方式和音量会保存在加载模块的卡上的 `EXTENSIONS/SOUNDDEV.CFG`，重开机后自动恢复。开机时若所选 WAV 不可用，快门声暂时关闭。文件恢复后再次开机，即可恢复先前选择。
 
 Use 48 kHz, 16-bit PCM WAV files up to **1 second** long. Both mono and stereo are supported. Missing files and files outside these limits appear as unavailable. In **Every shot** mode, the camera skips the sound for a frame if the previous clip is still playing. Use a short clip to hear more of the frames in a fast burst.
 

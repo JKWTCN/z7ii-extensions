@@ -2,7 +2,7 @@
 
 ## 遮挡后找回主体
 
-在「设定菜单 → 对焦改进 → 遮挡后找回主体」选择启用或禁用。默认禁用，设置立即生效，与其他模块设置一起保存在加载模块的卡根目录下的 `Z72APP.CFG`，重启后保留。
+在照片拍摄菜单底部的「静音拍摄」之后，打开「遮挡后找回主体」并选择 ON 或 OFF。默认关闭，设置保存在加载卡的 `EXTENSIONS/REACQDEV.CFG`。
 
 在照片模式选择 **AF-C → 主体跟踪**，对准目标后半按快门或按住 AF-ON。启用后，模块在低置信度时用最近可靠的位置引导原厂匹配。该位置从最后一次可靠匹配起保留 400 毫秒，辅助匹配之间至少间隔 80 毫秒。禁用时，主体跟踪使用原厂匹配流程。 [主体跟踪操作](subject-tracking.md)
 
@@ -10,7 +10,7 @@
 
 ## Reacquire after occlusion
 
-Use **Setup Menu → Focus improvements → Reacquire after occlusion** to enable or disable the feature. It is disabled by default. Changes take effect immediately and persist with the other module settings in `Z72APP.CFG` at the root of the card that loads the module.
+At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Reacquire after occlusion**, then choose ON or OFF. It defaults to off and is saved in `EXTENSIONS/REACQDEV.CFG` on the module card.
 
 In photo mode, select **AF-C → Subject tracking**, aim at the subject, and hold a half-press or AF-ON. When enabled, the module uses the last reliable position to guide native matching during low-confidence frames. The position expires 400 ms after the last reliable match, and assisted matches are at least 80 ms apart. With the switch disabled, subject tracking uses the native matching path. [Subject tracking controls](subject-tracking.md)
 

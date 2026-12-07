@@ -1,0 +1,222 @@
+/* SPDX-License-Identifier: MIT */
+#include "photo_af.h"
+#include "setup_switch.h"
+
+typedef z72_u32 u32;
+#define CALL Z72_SWITCH_CALL
+#define WORD Z72_SWITCH_WORD
+#define PAGE ((volatile u32 *)0xb2bb8eecu)
+#define HEADER ((const u32 *)0xb185600cu)
+#define CALLBACKS ((const u32 *)0x10967c84u)
+enum { EVENTS=16, FIRST_ID=0x3500, I_AREA_ICONS=0xb182a174u };
+static const struct z72_photo_af_area *extra[Z72_AF_MAX+1];
+static u32 count=Z72_AF_NATIVE,targets[Z72_AF_MAX];
+static struct {
+    u32 header[6],rows[Z72_AF_MAX][7],maps[Z72_AF_MAX],callbacks[5],events[Z72_AF_MAX][EVENTS][4];
+} page;
+
+static const z72_u32 stock_confirm[Z72_AF_NATIVE]={
+    0x106a7b0d,0x106a7b17,0x106a7b21,0x106a7b2b,0x106a7b35,
+    0x106a7b4f,0x106a7b69,0x106a7b83,0x106a7b9d,0x106a7bb7
+};
+
+u32 z72_photo_af_count(void) { return count; }
+u32 z72_photo_af_target(u32 row) { return row<count ? targets[row] : 0; }
+
+u32 z72_photo_af_source_row(u32 row)
+{
+    return row<Z72_AF_NATIVE ? row : extra[targets[row]]->base_row;
+}
+
+u32 z72_photo_af_icon(u32 id)
+{
+    if (id && id<=Z72_AF_NATIVE) return WORD(0x11824624u+(id-1)*28+20);
+    return id<=Z72_AF_MAX && extra[id] ? extra[id]->icon : 0xd7u;
+}
+u32 z72_photo_af_outline(u32 foreground)
+{
+    for (u32 r=Z72_AF_NATIVE;foreground && r<count;++r) {
+        const struct z72_photo_af_area *area=extra[targets[r]];
+        if (area->icon==foreground && area->outline) return area->outline;
+    }
+    return foreground;
+}
+u32 z72_photo_af_name(u32 id)
+{
+    if (id && id<=Z72_AF_NATIVE) return WORD(0x11824624u+(id-1)*28);
+    return id<=Z72_AF_MAX && extra[id] ? extra[id]->label : 0;
+}
+
+static int leave_others(u32 keep)
+{
+    for (u32 r=Z72_AF_NATIVE;r<count;++r) {
+        u32 id=targets[r];
+        /* Presets sharing one leave callback own the same native AF banks.
+         * Their select callback switches those banks as one operation. */
+        if (keep && extra[id]->leave==extra[keep]->leave) continue;
+        if (!extra[id]->leave()) return 0;
+    }
+    return 1;
+}
+
+u32 z72_photo_af_available_targets(u32 *ids)
+{
+    u32 n=0;
+    for (u32 r=Z72_AF_NATIVE;r<count;++r) {
+        u32 id=targets[r];
+        if (extra[id]->available()) {
+            if (ids) ids[n]=id;
+            ++n;
+        }
+    }
+    return n;
+}
+
+u32 z72_photo_af_selected_target(void)
+{
+    for (u32 r=Z72_AF_NATIVE;r<count;++r)
+        if (extra[targets[r]]->selected()) return targets[r];
+    return 0;
+}
+
+/* The i-menu root tile uses one resource per native area row. Its picker
+ * and dial have separate lists. Temporarily alias only the active backing
+ * row, including its subject subtype, and return its original resource. */
+u32 z72_photo_af_sync_icon(void)
+{
+    static volatile u32 *overridden;
+    static u32 saved;
+    u32 id=z72_photo_af_selected_target();
+    u32 row=id ? extra[id]->backing_row() : Z72_AF_NATIVE;
+    volatile u32 *cell=row<Z72_AF_NATIVE ? (volatile u32 *)(I_AREA_ICONS+20*row+8) : 0;
+    if (cell!=overridden) {
+        if (overridden) *overridden=saved;
+        if (cell) saved=*cell;
+        overridden=cell;
+    }
+    if (cell && *cell!=extra[id]->icon) *cell=extra[id]->icon;
+    return cell ? extra[id]->icon : 0;
+}
+
+int z72_photo_af_leave_extensions(void)
+{
+    int ok=leave_others(0);
+    z72_photo_af_sync_icon();
+    return ok;
+}
+
+/* Called from the shared GUI pass after the f2 availability check. */
+int z72_photo_af_select(u32 id)
+{
+    if (!id || id>Z72_AF_MAX) return 0;
+    if (id>Z72_AF_NATIVE) {
+        int ok=extra[id] && extra[id]->available() && leave_others(id) && extra[id]->select();
+        z72_photo_af_sync_icon();
+        return ok;
+    }
+    if ((id==1 && CALL(0x10580591u,u32,u32,u32)(0x45,0)) ||
+        (id==3 && CALL(0x10580591u,u32,u32,u32)(0x46,0)) || !z72_photo_af_leave_extensions()) return 0;
+    static const unsigned char areas[]={0,1,2,3,4,4,4,6,6,6},subjects[]={0,0,0,0,0,1,2,0,1,2};
+    u32 area=areas[id-1];
+    CALL(0x1063c7e1u,u32,u32,u32)(0x56c,area);
+    if (CALL(0x1063c7d5u,u32,u32)(0x56c)!=area) return 0;
+    if (area==4 || area==6) CALL(0x1063c7e1u,u32,u32,u32)(area==4 ? 0x58a : 0x58b,subjects[id-1]);
+    return 1;
+}
+
+/* Bind confirmation to a row, including touch when the cursor has not moved. */
+static u32 confirm(u32 row,u32 a,u32 b,u32 c,u32 d)
+{
+    if (row>=Z72_AF_NATIVE) return !z72_photo_af_select(targets[row]);
+    if (!z72_photo_af_leave_extensions()) return 1;
+    return ((z72_menu_callback)stock_confirm[row])(a,b,c,d);
+}
+#define PICK(n) static u32 pick##n(u32 a,u32 b,u32 c,u32 d) { return confirm(n,a,b,c,d); }
+PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6) PICK(7)
+PICK(8) PICK(9) PICK(10) PICK(11) PICK(12) PICK(13) PICK(14)
+PICK(15) PICK(16) PICK(17) PICK(18)
+#undef PICK
+
+static void page_init(const u32 *p)
+{
+    CALL(0x106a7a39u,void,const u32 *)(p);
+    for (u32 r=Z72_AF_NATIVE;r<count;++r) {
+        const struct z72_photo_af_area *area=extra[targets[r]];
+        u32 id=page.rows[r][6];
+        CALL(0x1063ad1bu,void,const u32 *,u32,u32)(p,id,!area->available());
+        if (!area->selected()) continue;
+        CALL(0x1063ac0du,void,const u32 *,u32,u32)(p,page.rows[area->backing_row()][6],0);
+        if (CALL(0x1063bf77u,u32,void)()!=1) CALL(0x10638983u,void,const u32 *,u32)(p,id);
+        CALL(0x1063ac0du,void,const u32 *,u32,u32)(p,id,1);
+    }
+}
+
+static int ready(void)
+{
+    if (PAGE[0]!=0x00a80002u || PAGE[1]!=0xb2bb7238u ||
+        PAGE[4]!=(z72_u32)CALLBACKS || PAGE[9] ||
+        PAGE[10]!=(z72_u32)HEADER ||
+        CALLBACKS[0]!=0x106a7a39u ||
+        HEADER[0]!=0x1000u || HEADER[1]!=0x1187c570u ||
+        HEADER[2]!=0x1181c988u || HEADER[3]!=0x11824624u ||
+        HEADER[4]!=0x11873198u || HEADER[5]!=0x8000au) return 0;
+    const z72_u32 *maps=(const z72_u32 *)HEADER[4];
+    for (z72_u32 row=0;row<Z72_AF_NATIVE;++row) {
+        if (maps[row]!=0x1185f5d4u+row*0x100u) return 0;
+        const z72_u32 (*events)[4]=(const z72_u32 (*)[4])maps[row];
+        if (events[6][0]!=0x257 || events[11][0]!=0x27d ||
+            events[6][1]!=stock_confirm[row] || events[11][1]!=stock_confirm[row] ||
+            events[6][2] || events[11][2] || events[6][3]!=0x431 || events[11][3]!=0x431 ||
+            events[EVENTS-1][0]!=0x31a) return 0;
+    }
+    return 1;
+}
+
+int z72_photo_af_prepare(void)
+{
+    for (u32 r=0;r<Z72_AF_NATIVE;++r) targets[r]=r+1;
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_photo_af_area *area=z72_feature_registry[i]->photo_af;
+        for (;area && area->target;++area) {
+            u32 id=area->target;
+            if (id<=Z72_AF_NATIVE || id>Z72_AF_MAX || extra[id] || area->base_row>=Z72_AF_NATIVE) return 0;
+            extra[id]=area;
+            targets[count++]=id;
+        }
+    }
+    if (count==Z72_AF_NATIVE) return 1;
+    if (!ready() || !z72_photo_af_hud_ready() ||
+        WORD(0x116cb574u)!=I_AREA_ICONS || WORD(0x116cb578u)!=Z72_AF_NATIVE) return 0;
+    static const z72_menu_callback actions[]={pick0,pick1,pick2,pick3,pick4,pick5,pick6,pick7,
+                                               pick8,pick9,pick10,pick11,pick12,pick13,pick14,pick15,pick16,pick17,pick18};
+    _Static_assert(sizeof(actions)/sizeof(*actions)==Z72_AF_MAX,"One action per photo AF row");
+    void *(*copy)(void *,const void *,u32)=(void *)0x10360facu;
+    copy(page.header,HEADER,sizeof(page.header));
+    copy(page.callbacks,CALLBACKS,sizeof(page.callbacks));
+    page.callbacks[0]=(u32)page_init;
+    for (u32 r=0;r<count;++r) {
+        const struct z72_photo_af_area *area=extra[targets[r]];
+        u32 source=z72_photo_af_source_row(r);
+        copy(page.rows[r],(const u32 *)HEADER[3]+source*7,sizeof(page.rows[r]));
+        copy(page.events[r],(const void *)WORD(HEADER[4]+4*source),sizeof(page.events[r]));
+        if (area) {
+            page.rows[r][0]=area->label;
+            page.rows[r][5]=area->icon;
+            page.rows[r][6]=FIRST_ID+area->target;
+        }
+        page.events[r][6][1]=page.events[r][11][1]=(u32)actions[r];
+        page.maps[r]=(u32)page.events[r];
+    }
+    page.header[3]=(u32)page.rows;
+    page.header[4]=(u32)page.maps;
+    page.header[5]=0x80000u|count;
+    return 1;
+}
+
+void z72_photo_af_publish(void)
+{
+    if (count==Z72_AF_NATIVE) return;
+    __asm__ volatile("dmb sy" ::: "memory");
+    PAGE[4]=(u32)page.callbacks;
+    PAGE[10]=(u32)page.header;
+}

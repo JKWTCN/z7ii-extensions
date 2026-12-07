@@ -1,0 +1,295 @@
+/* SPDX-License-Identifier: MIT */
+#include "subject_af.h"
+#include "features.h"
+
+typedef z72_u32 u32;
+#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
+#define WORD(a) (*(volatile u32 *)(a))
+#define HALF(a) (*(volatile uint16_t *)(a))
+#define BYTE(a) (*(volatile unsigned char *)(a))
+#define LOAD(a) __atomic_load_n(&(a),__ATOMIC_ACQUIRE)
+#define STORE(a,b) __atomic_store_n(&(a),b,__ATOMIC_RELEASE)
+
+enum {
+    ASSOCIATE_NATIVE=0x10271de5u, ASSOCIATE_200=0xb186b1c4u, ASSOCIATE_203=0xb186bdc4u,
+    RECOGNITION_FRAME=0xb25ef020u,
+    DISPLAY_SUBSCRIBERS=0xb25d874cu, DISPLAY_NATIVE=0x104be877u,
+    DISPLAY_EVENT=0x04380001u, DISPLAY_BYTES=0x464u, DISPLAY_MAX_EXTENT=8256u,
+    FACE_RING=0xafc3dc00u, FACE_SLOT=0x18000u, FACE_WIDTH=Z72_SUBJECT_AF_WIDTH, FACE_HEIGHT=Z72_SUBJECT_AF_HEIGHT,
+    WIDE_RECT=0xb23cce18u, WIDE_MODE=0xb1866d5du, FULL_WIDTH=8256u, FULL_HEIGHT=5504u,
+    CAPTURE_INTERVAL_MS=65u, FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
+    AREA_MASK=7u, PROVIDER_SHIFT=3u, PROVIDER_MASK=255u, EPOCH_STEP=0x800u,
+    INPUT_IDLE=0, INPUT_FILLING, INPUT_READY, INPUT_BUSY
+};
+_Static_assert(Z72_FEATURE_COUNT<=PROVIDER_MASK,"Subject AF provider IDs fit the epoch");
+
+static _Alignas(64) unsigned char snapshot[FACE_SLOT];
+static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
+static struct z72_subject_af_task inference_task;
+static u32 generation,input_state,result_lock,last_capture,last_generation,installed;
+static struct { u32 epoch,tick; struct z72_subject_af_roi roi; } sample;
+
+static u32 property(u32 id)
+{
+    return NATIVE(0x1063c7d5u,u32,u32)(id);
+}
+
+static int subject_mode(u32 epoch)
+{
+    u32 area=epoch&AREA_MASK;
+    u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
+    return area && !WORD(0xb25519b8u) && !(menu>=1u && menu<=3u) &&
+        !(playback>=1u && playback<=3u) && !HALF(0xb202c016u) &&
+        z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS)) &&
+        property(Z72_SUBJECT_AF_AREA)==area &&
+        property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT)==
+            Z72_SUBJECT_AF_BACKING;
+}
+
+static int subject_roi_get(u32 area,struct z72_subject_af_roi *roi)
+{
+    *roi=(struct z72_subject_af_roi){0,0,FACE_WIDTH,FACE_HEIGHT};
+    if (area==Z72_SUBJECT_AF_AUTO) return 1;
+    if (BYTE(WIDE_MODE)!=Z72_SUBJECT_AF_WIDE) return 0;
+    /* Native Wide L focus rectangle, in the full AF grid. Two snapshots
+     * reject a torn update from the multi selector or geometry editor. */
+    u32 a=WORD(WIDE_RECT),b=WORD(WIDE_RECT+4u);
+    if (a!=WORD(WIDE_RECT) || b!=WORD(WIDE_RECT+4u)) return 0;
+    u32 left=a&65535u,top=a>>16,right=b&65535u,bottom=b>>16;
+    if (left>=right || top>=bottom || right>FULL_WIDTH || bottom>FULL_HEIGHT) return 0;
+    *roi=(struct z72_subject_af_roi){
+        z72_subject_af_div(left*FACE_WIDTH,FULL_WIDTH),z72_subject_af_div(top*FACE_HEIGHT,FULL_HEIGHT),
+        z72_subject_af_div(right*FACE_WIDTH+FULL_WIDTH-1u,FULL_WIDTH),
+        z72_subject_af_div(bottom*FACE_HEIGHT+FULL_HEIGHT-1u,FULL_HEIGHT)
+    };
+    return 1;
+}
+
+static const struct z72_subject_af_detector *detector_at(u32 epoch)
+{
+    return z72_feature_registry[((epoch>>PROVIDER_SHIFT)&PROVIDER_MASK)-1u]->subject_af;
+}
+
+static void copy(void *out,const void *in,u32 count)
+{
+    NATIVE(0x10360f44u,void,void *,const void *,u32)(out,in,count);
+}
+
+#include "subject_af_follow.h"
+
+static unsigned clipped_size(unsigned size,unsigned center,unsigned extent)
+{
+    unsigned half=extent-1-center;
+    if (half>center) half=center;
+    return size>2*half ? 2*half : size;
+}
+
+struct subject_box { unsigned x,y,width,height; };
+
+static int subject_make_box(const struct z72_subject_af_hit *hit,unsigned width,unsigned height,struct subject_box *box)
+{
+    box->x=((z72_u32)hit->x*width)>>16;
+    box->y=((z72_u32)hit->y*height)>>16;
+    box->width=clipped_size(((z72_u32)hit->width*width)>>16,box->x,width);
+    box->height=clipped_size(((z72_u32)hit->height*height)>>16,box->y,height);
+    return box->width>=2 && box->height>=2;
+}
+
+int z72_subject_af_start_task(struct z72_subject_af_task *task,unsigned affinity,void (*entry)(void *))
+{
+    if (task->started) return 1;
+    if (!(int)task->control[0]) {
+        const z72_u32 *source=NATIVE(0x103d3dffu,const z72_u32 *,z72_u32)(0x10005u);
+        z72_u32 address=(z72_u32)source;
+        unsigned bytes=sizeof(task->descriptor);
+        if ((address&3u) || !((address>=0x10020000u && address<=0x12497b78u-bytes) ||
+            (address>=0xb1800000u && address<=0xb5f00000u-bytes))) return 0;
+        for (unsigned i=0;i<7;++i) task->descriptor[i]=source[i];
+        task->descriptor[0]=(task->descriptor[0]&~255u)|affinity;
+        task->descriptor[1]=30; /* Below the native GUI's priority 26. */
+        task->descriptor[2]=8192;
+        task->descriptor[6]&=0xffffu;
+        NATIVE(0x103dc46bu,int,void *,void (*)(void *),void *)(task->control,entry,task->descriptor);
+    }
+    task->started=(int)task->control[0]>0 && !NATIVE(0x103606dfu,int,void *)(task->control);
+    return task->started;
+}
+
+static void subject_set_candidate(z72_u32 job,const struct z72_subject_af_hit *hit)
+{
+    struct subject_box box;
+    if (!subject_make_box(hit,FACE_WIDTH,FACE_HEIGHT,&box)) return;
+
+    /* One 56-byte FD record. Keep the eye fields empty and use frontal pose
+     * (index zero in the native weighting tables). */
+    z72_u32 entry=job+0x1c8u;
+    for (unsigned offset=0;offset<56;offset+=4) WORD(entry+offset)=0;
+    HALF(entry)=box.x;
+    HALF(entry+2)=box.y;
+    HALF(entry+4)=box.width;
+    HALF(entry+6)=box.height;
+    BYTE(entry+8)=BYTE(job+0x1b8u);
+    HALF(entry+0x0c)=1000;
+    WORD(job+0x1c4u)=1;
+}
+
+static void subject_capture(u32 image,u32 epoch,u32 tick,struct z72_subject_af_roi roi)
+{
+    u32 expected=INPUT_IDLE;
+    if (!__atomic_compare_exchange_n(&input_state,&expected,INPUT_FILLING,0,
+                                    __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) return;
+    if (epoch==last_generation && tick-last_capture<CAPTURE_INTERVAL_MS) {
+        STORE(input_state,INPUT_IDLE);
+        return;
+    }
+    last_capture=tick;
+    last_generation=epoch;
+    sample.epoch=epoch;
+    sample.tick=tick;
+    sample.roi=roi;
+    copy(snapshot,(const void *)image,sizeof(snapshot));
+    STORE(input_state,INPUT_READY);
+}
+
+static void subject_worker(void *unused)
+{
+    (void)unused;
+    u32 last_epoch=0;
+    for (;;) {
+        u32 ready=INPUT_READY;
+        if (__atomic_compare_exchange_n(&input_state,&ready,INPUT_BUSY,0,
+                                        __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
+            u32 epoch=sample.epoch;
+            if (z72_subject_af_current(epoch) && z72_subject_af_tick()-sample.tick<=FRESH_SOURCE_MS) {
+                const struct z72_subject_af_detector *detector=detector_at(epoch);
+                if (epoch!=last_epoch && detector->reset) detector->reset();
+                last_epoch=epoch;
+                if (detector->hint) subject_follow_hint(detector,epoch,z72_subject_af_tick());
+                struct z72_subject_af_hit hit;
+                if (detector->detect(snapshot,&sample.roi,epoch,&hit)>0)
+                    subject_follow_offer(detector,epoch,sample.tick,z72_subject_af_tick(),&hit);
+            }
+            STORE(input_state,INPUT_IDLE);
+        }
+#ifdef BIRD_CASCADE_TRIAL
+        for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+            const struct z72_subject_af_detector *detector=z72_feature_registry[i]->subject_af;
+            if (detector && detector->idle) detector->idle();
+        }
+#endif
+        NATIVE(0x103dc539u,void,u32)(LOAD(generation)&AREA_MASK ? 10u : 60u);
+    }
+}
+
+static void subject_apply(u32 job,u32 epoch)
+{
+    u32 id=WORD(WORD(job+0x0cu)+4u),area=epoch&AREA_MASK;
+    if (id!=0x200u && id!=0x203u) return;
+    if (WORD(job+4u) || WORD(job+0x80u) || (WORD(job+0x1cu)&0x21u)!=0x21u ||
+        BYTE(job+0x178u)!=area || HALF(job+0xbau)!=FACE_WIDTH ||
+        HALF(job+0xbcu)!=FACE_HEIGHT || HALF(job+0xacu)!=FACE_WIDTH) return;
+    u32 frame=WORD(job+0x180u),image=WORD(job+0xdcu),orientation=WORD(job+0x1b8u);
+    if (!frame || WORD(job+0x184u) || WORD(RECOGNITION_FRAME)!=frame ||
+        !(WORD(frame+0x14cu)&4u) || WORD(frame+8u)!=WORD(job) ||
+        image-FACE_RING>=4u*FACE_SLOT || (image-FACE_RING)%FACE_SLOT ||
+        orientation>=8u || WORD(0xb186acc0u+4u*orientation)) return;
+    u32 descriptor=WORD(frame+0x7cu);
+    if (!descriptor || WORD(descriptor+0x44u)!=image) return;
+    struct z72_subject_af_roi roi;
+    if (!subject_roi_get(area,&roi)) return;
+    if (area==Z72_SUBJECT_AF_WIDE && !z72_subject_af_contains(&roi,HALF(job+0x19au),HALF(job+0x19cu))) return;
+    u32 tick=z72_subject_af_tick();
+    subject_capture(image,epoch,tick,roi);
+    struct z72_subject_af_hit hit;
+    int af_on=NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0;
+    const struct z72_subject_af_detector *detector=detector_at(epoch);
+    int valid=subject_follow_read(detector,epoch,tick,(const unsigned char *)image,&roi,&hit);
+    if (!z72_subject_af_current(epoch)) return;
+    /* Only the selected detector publishes candidates on this backing mode. */
+    WORD(job+0x1c4u)=0;
+    /* Idle recognition uses the same candidate table as active AF. The
+     * camera still controls when the lens starts focusing. */
+    if (valid && (af_on || detector->preview_candidates)) {
+        if (detector->candidate_limit) {
+            u32 w=z72_subject_af_fraction(detector->candidate_limit,FACE_WIDTH);
+            u32 h=z72_subject_af_fraction(detector->candidate_limit,FACE_HEIGHT);
+            if (hit.width>w) hit.width=w;
+            if (hit.height>h) hit.height=h;
+        }
+        subject_set_candidate(job,&hit);
+    }
+}
+
+static u32 subject_associate(u32 job)
+{
+    u32 epoch=LOAD(generation);
+    if (subject_mode(epoch)) subject_apply(job,epoch);
+    return NATIVE(ASSOCIATE_NATIVE,u32,u32)(job);
+}
+
+static void subject_display(u32 event,u32 data)
+{
+    u32 epoch=LOAD(generation),area=epoch&AREA_MASK;
+    u32 forwarded=data;
+    if (event==DISPLAY_EVENT && data && area && BYTE(data+0x44u)==area &&
+        !BYTE(data+0x61u) && (BYTE(data+0x62u)==0 || BYTE(data+0x62u)==2) && subject_mode(epoch)) {
+        u32 w=HALF(data+0xbcu),h=HALF(data+0xbeu);
+        struct z72_subject_af_roi roi;
+        struct z72_subject_af_hit hit;
+        struct subject_box box;
+        int valid=w>1 && w<=DISPLAY_MAX_EXTENT && h>1 && h<=DISPLAY_MAX_EXTENT && subject_roi_get(area,&roi) &&
+            subject_follow_read(detector_at(epoch),epoch,z72_subject_af_tick(),0,&roi,&hit) && subject_make_box(&hit,w,h,&box);
+        if ((valid || WORD(data+0x348u)) && z72_subject_af_current(epoch) &&
+            !__atomic_exchange_n(&display_lock,1,__ATOMIC_ACQUIRE)) {
+            copy(display_snapshot,(const void *)data,DISPLAY_BYTES);
+            forwarded=(u32)display_snapshot;
+            WORD(forwarded+0x348u)=valid;
+            if (valid) {
+                WORD(forwarded+0xc0u)=(box.x-box.width/2)|((box.y-box.height/2)<<16);
+                WORD(forwarded+0xc4u)=(box.x+box.width/2)|((box.y+box.height/2)<<16);
+            }
+        }
+    }
+    NATIVE(DISPLAY_NATIVE,void,u32,u32)(event,forwarded);
+    if (forwarded!=data) STORE(display_lock,0);
+}
+
+int z72_subject_af_prepare(void)
+{
+    if (installed) return 1;
+    if (WORD(ASSOCIATE_200)!=ASSOCIATE_NATIVE || WORD(ASSOCIATE_203)!=ASSOCIATE_NATIVE ||
+        WORD(ASSOCIATE_NATIVE-1u)!=0x6841b510u || WORD(0xb1866d88u)!=0x106d103du)
+        return 0;
+    u32 slot=0;
+    for (u32 i=0;i<4;++i)
+        if (WORD(DISPLAY_SUBSCRIBERS+4u*i)==DISPLAY_NATIVE) slot=DISPLAY_SUBSCRIBERS+4u*i;
+    if (!slot || !z72_subject_af_start_task(&inference_task,2u,subject_worker)) return 0;
+    STORE(WORD(ASSOCIATE_200),(u32)subject_associate);
+    STORE(WORD(ASSOCIATE_203),(u32)subject_associate);
+    STORE(WORD(slot),(u32)subject_display);
+    installed=1;
+    return 1;
+}
+
+int z72_subject_af_current(u32 epoch)
+{
+    return epoch==LOAD(generation) && subject_mode(epoch);
+}
+
+int z72_subject_af_active(const struct z72_subject_af_detector *detector)
+{
+    u32 epoch=LOAD(generation);
+    return (epoch&AREA_MASK) && detector_at(epoch)==detector;
+}
+
+void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area)
+{
+    u32 epoch=LOAD(generation);
+    u32 owner=0;
+    if (area) {
+        for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
+            if (z72_feature_registry[i]->subject_af==detector) { owner=i+1u; break; }
+        if (!owner || (area!=Z72_SUBJECT_AF_AUTO && area!=Z72_SUBJECT_AF_WIDE)) return;
+    } else if (!(epoch&AREA_MASK) || detector_at(epoch)!=detector) return;
+    STORE(generation,((epoch+EPOCH_STEP)&~(EPOCH_STEP-1u))|(owner<<PROVIDER_SHIFT)|area);
+}

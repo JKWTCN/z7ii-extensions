@@ -1,0 +1,37 @@
+# 飞机 AF / Aircraft AF
+
+在照片 AF-S 或 AF-C 下，从 **照片拍摄菜单 → AF 区域模式** 或 **i 菜单 → AF 区域模式** 选择「自动区域 AF（飞机）」或「宽区域 AF（飞机）」。宽区域 AF 要求识别目标的中心位于当前区域内。需要自定义区域大小时，在「照片拍摄菜单 → 自定义宽区域 AF → C1／C2 → 主体识别」中选择「飞机」。这些区域也可通过指令拨盘和 f2 AF 区域快捷键调用。
+
+取景时黄色框标出模型检测到的飞机。半按快门或按 AF-ON 时，相机使用飞机中心附近的候选对焦。独立区域选择保存在加载模块的卡上的 `EXTENSIONS/AIRDEV.CFG`。
+
+## English
+
+In photo AF-S or AF-C, choose **Auto-area AF (aircraft)** or **Wide-area AF (aircraft)** from **Photo Shooting Menu → AF-area mode** or the **i** menu. Wide-area AF uses candidates whose centers are inside the selected area. For a resizable search area, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Aircraft**. The aircraft modes also support command-dial selection and f2 AF-area shortcuts.
+
+The yellow box shows the aircraft detected in live view. Half-press the shutter-release button or press AF-ON to focus near its center. The dedicated AF area selection is stored in `EXTENSIONS/AIRDEV.CFG` on the module card.
+
+## 离线评估 / Offline evaluation
+
+v0.30.0 使用 384×256 灰度输入、8 像素输出步长和 Q9 定点分数门槛 −495。验证集用于校准门槛，测试集用于留出评估。每帧评估最高分候选。框召回和中心命中率均以正例帧为分母，要求分数达门槛，并分别满足 IoU ≥ 0.50 或候选中心落在标注框内。误报率以无飞机帧为分母。AP50 根据候选分数排序计算。以下数字衡量单帧模型识别，实机追焦与合焦另行验收。
+
+The model takes 384×256 grayscale frames with an 8-pixel output stride and a Q9 score threshold of −495. Validation calibrates the threshold and testing uses held-out frames. Each frame contributes its highest-scoring candidate. Box recall requires a score at or above the threshold and IoU ≥ 0.50. Center hit rate requires a score at or above the threshold and a center inside an annotated box. False-positive rate is measured on aircraft-free frames. AP50 ranks candidates by score. These results measure offline single-frame detection.
+
+| 数据划分 / Split         | 正例 / Positive | 无飞机 / Negative | 框召回 / Box recall | 中心命中 / Center hit | 误报率 / False positives |   AP50 |
+| ------------------------ | --------------: | ----------------: | ------------------: | --------------------: | -----------------------: | -----: |
+| 验证 / Validation        |           4,748 |             6,163 |              38.16% |                45.49% |                    4.98% | 50.74% |
+| 留出测试 / Held-out test |           4,168 |             2,850 |              40.95% |                45.80% |                    4.74% | 61.99% |
+
+留出测试中，飞机标注框长边小于 8 像素的 117 帧没有有效框，长边至少 16 像素的 3,975 帧框召回为 42.82%。这里的尺寸以 384×256 输入为准。
+
+ In the held-out test, none of the 117 frames with aircraft smaller than 8 pixels along the longest box edge had a qualifying box. Recall was 42.82% on 3,975 frames where that edge was at least 16 pixels in the 384×256 input.
+
+## 实机画面 / On-camera examples
+
+以下照片展示 AF 区域菜单和相机对着屏幕上的飞机画面取景时的识别框。 / The photos show the AF-area menu and the camera detecting aircraft shown on a screen.
+
+![i 菜单中的宽区域 AF（飞机） / Wide-area AF (aircraft) in the i menu](images/aircraft-af/i-menu.jpg)
+
+| 取景示例 / Live-view example                                                                    | 取景示例 / Live-view example                                                                                                  |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| ![大型运输机 / Transport aircraft](images/aircraft-af/transport-aircraft.jpg)                   | ![客机 / Passenger jet](images/aircraft-af/passenger-jet.jpg)                                                                 |
+| ![远处飞机编队 / Distant aircraft formation](images/aircraft-af/distant-aircraft-formation.jpg) | ![宽区域内的编队与红色搜索边框 / Aircraft formation in the red wide-area outline](images/aircraft-af/wide-area-formation.jpg) |

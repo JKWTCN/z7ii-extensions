@@ -14,6 +14,23 @@ Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.30.0
+
+- 组合模块迁移到重构后的功能框架。各功能设置保存在实际加载 `Z72APP.BIN` 的卡的 `EXTENSIONS/` 目录。从旧版升级后，原先只保存在 `Z72APP.CFG` 的选项需重新设置。可保留旧文件用于回退。 [升级说明](docs/quick-start.md#复制模块)
+- 照片拍摄功能集中在「照片拍摄菜单」底部、原厂「静音拍摄」之后。电量百分比显示和焦距显示在设定菜单中分别提供独立开关。 [菜单入口](docs/quick-start.md#菜单入口)
+- 照片 AF-S／AF-C 新增飞机和车辆识别，均支持自动区域、宽区域、C1／C2 和 f2 快捷切换。鸟类 AF 改为整帧粗检加鸟头定位的两级模型。 [飞机 AF](docs/aircraft-af.md) · [车辆 AF](docs/vehicle-af.md) · [鸟类 AF](docs/bird-af.md)
+- 照片取景新增像素变化拍摄、预拍摄和陷阱对焦的状态图标。 [实机画面](docs/photo-capture-status.md)
+- 修复 i 菜单和拨轮选择 Open Gate 时的确认和刷新，以及与风味灵活颜色共用回调的问题。改进视频慢门的开录与录制切换，降低 FX 1080p 25p 一秒慢门录像的画面延迟。 [Open Gate 视频](docs/movie-open-gate.md) · [视频慢门](docs/movie-slow-shutter.md)
+- 扩大的宽区域 AF 以轮廓显示。像素变化拍摄在机身支持时临时启用防抖，自动标定支持 RAW／JPEG 分卡。 [自定义宽区域 AF](docs/custom-wide-area-af.md) · [位移标定](docs/IBIS-calibration.md)
+- 设定菜单新增「导出日志」，在加载卡保存编号日志，包含启动和录像诊断。 [导出日志](docs/firmware-version.md#导出日志--export-log)
+- The combined module now uses the refactored feature framework. Each feature stores its settings under `EXTENSIONS/` on the card that loaded `Z72APP.BIN`. After updating, reapply settings that existed only in `Z72APP.CFG`. Keep the old file for rollback. [Quick Start](docs/quick-start.md#copy-the-module)
+- Photo shooting extensions appear at the bottom of the Photo Shooting Menu, after **Silent photography**. Battery percentage display and Focal length display have their own entries in the Setup Menu. [Menu locations](docs/quick-start.md#menu-locations)
+- Photo AF-S and AF-C add aircraft and vehicle detection in auto-area, wide-area, and C1/C2 modes, with f2 shortcuts. Bird AF now uses a full-frame search followed by bird-head localization. [Aircraft AF](docs/aircraft-af.md#english) · [Vehicle AF](docs/vehicle-af.md#english) · [Bird AF](docs/bird-af.md#english)
+- Photo live view shows status icons for pixel shift, pre-capture, and trap focus. [On-camera examples](docs/photo-capture-status.md)
+- Fixed Open Gate confirmation and refresh in the i menu and command-dial picker, including a callback conflict with Flexible Color. Improved slow-shutter recording transitions and reduced image latency at one second in FX 1080p at 25p. [Open Gate](docs/movie-open-gate.md#english) · [Movie slow shutter](docs/movie-slow-shutter.md#english)
+- Enlarged wide-area AF frames use outlines. Pixel shift temporarily enables vibration reduction where supported, and automatic calibration supports RAW and JPEG routed to separate cards. [Custom wide-area AF](docs/custom-wide-area-af.md#english) · [Calibration](docs/IBIS-calibration.md#why-calibrate)
+- **Export log** in the Setup Menu saves numbered startup and movie diagnostics to the module card. [Export log](docs/firmware-version.md#导出日志--export-log)
+
 ## v0.29.0
 
 - 新增 Open Gate 视频。在 FX 视频模式下机内录制 2070×1380、25p、3:2 视频。可从原厂「画面尺寸／帧频」菜单选择 **OG 25**。目前 i 菜单和波轮选择有 bug。 [Open Gate 视频](docs/movie-open-gate.md)

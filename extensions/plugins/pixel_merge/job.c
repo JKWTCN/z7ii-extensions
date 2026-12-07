@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: MIT */
+#include "features.h"
+#include "gallery.h"
+#include "native_task.h"
+#include "photo_capture_state.h"
+#include "pixel_merge.h"
+#include "shutter_input.h"
+#include "../pixel_shift/pixel_shift.h"
+
+#define LOAD(value) __atomic_load_n(&(value),__ATOMIC_ACQUIRE)
+#define STORE(value,next) __atomic_store_n(&(value),(next),__ATOMIC_RELEASE)
+
+enum {
+    REFRESH_DISPLAY_TIMER=0x106533d5u, REFRESH_STANDBY_TIMER=0x103db2c1u,
+    DISPLAY_REFRESH_MS=500
+};
+static struct merge_status job;
+static struct merge_gallery *scan_gallery;
+static struct merge_group selected_group;
+static unsigned output_format;
+
+static void progress(unsigned percent)
+{
+    if (percent!=LOAD(job.percent)) STORE(job.percent,percent);
+}
+
+int merge_stop_requested(void)
+{
+    return LOAD(job.cancel) || z72_photo_powering_off() || !merge_menu_current();
+}
+
+static void merge_worker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        unsigned state=LOAD(job.state);
+        if (state==MERGE_SCANNING) {
+            merge_gallery_scan(scan_gallery,merge_stop_requested);
+        } else if (state==MERGE_WRITING) {
+            unsigned ca=0;
+            unsigned result=merge_write_image(selected_group.ids,selected_group.count,merge_stop_requested,
+                                              &ca,output_format,progress);
+            STORE(job.ca,ca);
+            STORE(job.result,result);
+        } else {
+            merge_sleep(50);
+            continue;
+        }
+        STORE(job.state,MERGE_IDLE);
+    }
+}
+
+void merge_refresh_timers(void)
+{
+    /* Native display and menu activity have separate standby timestamps. */
+    CALL(REFRESH_DISPLAY_TIMER,void,z72_u32)(3);
+    CALL(REFRESH_STANDBY_TIMER,void,void)();
+}
+
+static void menu_watcher(void *arg)
+{
+    (void)arg;
+    z72_u32 last_refresh=0;
+    for (;;) {
+        unsigned state=LOAD(job.state);
+        if ((state==MERGE_SCANNING || state==MERGE_WRITING) && !merge_stop_requested()) {
+            z72_u32 now=merge_tick();
+            if (now-last_refresh>=DISPLAY_REFRESH_MS) {
+                merge_refresh_timers();
+                last_refresh=now;
+            }
+        }
+        merge_menu_wake();
+        merge_sleep(100);
+    }
+}
+
+static int start_tasks(void)
+{
+    static int attempted,started;
+    static _Alignas(4) unsigned char descriptors[2][28];
+    static z72_u32 controls[2][8];
+    if (!attempted) {
+        attempted=1;
+        const unsigned char *original=z72_native_task_template();
+        started=original && z72_native_task_start(original,descriptors[0],controls[0],menu_watcher,1) &&
+            z72_native_task_start(original,descriptors[1],controls[1],merge_worker,2);
+    }
+    return started;
+}
+
+int merge_reserve(void)
+{
+    if (pixel_running() || z72_photo_powering_off() || !z72_shutter_input_active() || !start_tasks()) return 0;
+    unsigned idle=MERGE_IDLE;
+    if (!__atomic_compare_exchange_n(&job.state,&idle,MERGE_STARTING,0,
+                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
+    STORE(job.cancel,0);
+    STORE(job.percent,0);
+    return 1;
+}
+
+void merge_unreserve(void) { STORE(job.state,MERGE_IDLE); }
+
+void merge_scan(struct merge_gallery *gallery)
+{
+    scan_gallery=gallery;
+    STORE(job.state,MERGE_SCANNING);
+}
+
+void merge_output(const struct merge_group *group,unsigned format)
+{
+    selected_group=*group;
+    output_format=format;
+    STORE(job.percent,0);
+    STORE(job.result,0);
+    STORE(job.state,MERGE_WRITING);
+}
+
+void merge_set_cancel(int cancel) { STORE(job.cancel,(unsigned)cancel); }
+
+struct merge_status merge_get_status(void)
+{
+    unsigned state=LOAD(job.state);
+    return (struct merge_status){state,LOAD(job.cancel),LOAD(job.percent),LOAD(job.result),LOAD(job.ca)};
+}
+
+static int owns_photo(void)
+{
+    return LOAD(job.state)!=MERGE_IDLE || merge_menu_holds_shutter();
+}
+
+static int merge_shutter(z72_u32 event)
+{
+    /* Hold matching release edges even if the user leaves the progress page. */
+    static unsigned held;
+    unsigned bit;
+    switch (event) {
+    case 0x1022aa83u: bit=1; break;
+    case 0x1022aa5du: bit=2; break;
+    case 0x1022a9edu:
+        bit=held&1; held&=~1u; return bit!=0;
+    case 0x1022aa25u:
+        bit=held&2; held&=~2u; return bit!=0;
+    default: return 0;
+    }
+    if (!(held&bit) && !owns_photo()) return 0;
+    held|=bit;
+    return 1;
+}
+
+static int prepare(void)
+{
+    return WORD(REFRESH_DISPLAY_TIMER&~1u)==0x4604b510u &&
+        WORD(REFRESH_STANDBY_TIMER&~1u)==0x22004931u && merge_menu_prepare();
+}
+
+__attribute__((visibility("hidden"))) const struct z72_feature z72_pixel_merge={
+    .prepare_hooks=prepare,.resources=&pixel_merge_resources,.menu_input=&pixel_merge_input,
+    .consume_shutter=merge_shutter,.owns_photo_capture=owns_photo
+};

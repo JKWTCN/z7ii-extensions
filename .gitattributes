@@ -3,5 +3,5 @@ releases/v*/** -text
 /releases/latest/** -text
 /releases/composition_reference.html -text
 /releases/menu-font-license.txt -text
-/plugins/wifi_gallery.html text eol=lf
-/tools/composition_reference.html text eol=lf
+/extensions/plugins/browser_gallery/gallery.html text eol=lf
+/extensions/plugins/composition_reference/editor.html text eol=lf

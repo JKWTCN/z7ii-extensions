@@ -26,9 +26,9 @@ Assign a photo AF-area shortcut through the camera's native **f2 → Custom cont
 - 此功能只切换区域，不启动自动对焦；把 AF-ON 改为此功能后，该键不再执行原来的 AF-ON 动作。
 - 适用于照片 LCD 和取景器取景。菜单、回放、参数信息页、放大取景及视频保留原厂按键行为。继续遵守原厂 AF 区域可用性规则，包括微点及动态区域与对焦模式之间的限制。
 
-The SD module stores assignments in the shared `Z72APP.CFG`. Existing assignments load when you update the module. Assigning C1, C2, or Subject tracking uses the v17 format and preserves the other extension settings.
+The module stores assignments in `EXTENSIONS/AFAREA.CFG` on the module card. Available targets include C1, C2, subject tracking, and the dedicated bird, aircraft, and vehicle AF areas.
 
-按键分配保存在共用的 `Z72APP.CFG` 中。更新模块后可继续使用原有分配。分配 C1、C2 或主体跟踪时会使用 v17 格式，并保留其他扩展设置。
+按键分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`。可分配的目标包括 C1、C2、对象跟踪及鸟类、飞机和车辆的独立 AF 区域。
 
 ## Verification / 验证
 

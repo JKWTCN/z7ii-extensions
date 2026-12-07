@@ -90,7 +90,7 @@ def load_model(fixtures, folder, cleanup):
     cleanup.enter_context(os.add_dll_directory(str(Path(gcc).parent)))
     source, binary = folder / "colour.c", folder / "colour.dll"
     source.write_text(WRAPPER + MODEL_WRAPPER, encoding="ascii")
-    subprocess.run([gcc, "-O2", "-shared", "-static-libgcc", "-I", str(ROOT / "sdk"),
+    subprocess.run([gcc, "-O2", "-shared", "-static-libgcc", "-I", str(ROOT / "extensions/plugins/flexible_color"),
                     str(source), "-o", str(binary)], check=True)
     library = C.CDLL(str(binary))
     cleanup.callback(C.windll.kernel32.FreeLibrary, C.c_void_p(library._handle))

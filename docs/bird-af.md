@@ -3,22 +3,34 @@
 ## 中文
 
 1. 在照片模式选择 **AF-S** 或 **AF-C**。AF-S 支持从 v0.28.1 开始。通过 i 菜单或「照片拍摄菜单 → AF 区域模式」选择 **自动区域 AF（鸟）** 或 **宽区域 AF（鸟）**。
-2. 自动区域会在取景画面内搜索鸟头。宽区域只在红色区域框内搜索。要独立调节宽高，在「设定菜单 → 自定义宽区域 AF」中配置 C1 或 C2，将「主体识别」设为「鸟类」，再调节「对焦区域大小」。
+2. 自动区域会在取景画面内搜索鸟头。宽区域只在红色区域框内搜索。要独立调节宽高，在「照片拍摄菜单 → 自定义宽区域 AF」中配置 C1 或 C2，将「主体识别」设为「鸟类」，再调节「对焦区域大小」。
 3. 取景时出现黄色识别框，按 **AF-ON** 对鸟类目标对焦。AF-S 单次对焦，AF-C 连续对焦。也可以在 f2「自定义控制」里将鸟类 AF 区域分配给现有的 AF 区域快捷键。
 
-从 v0.28.2 起，模块直接定位鸟头。首框出现后按取景帧更新位置，跟丢后继续搜索。自动区域分区扫描，首框时间取决于鸟头的位置。鸟头太小、被遮挡或移出宽区域时，识别框可能消失。
+v0.30.0 采用两级定点模型。先从整帧寻找可能有鸟的区域，再在候选区域内定位鸟头。识别框随取景更新，跟丢后重新搜索。鸟头过小、被遮挡或移出宽区域时，识别框可能消失。
 
-鸟类 AF 模式、C1／C2 的鸟类识别选项，以及鸟类 AF 快捷键保存在模块所在卡的 `EXTENSIONS/BIRD.CFG`。C1／C2 的区域尺寸和原有设置仍使用 `Z72APP.CFG`。
+独立鸟类区域保存在模块加载卡上的 `EXTENSIONS/BIRDDEV.CFG`。C1／C2 的尺寸和主体保存在 `EXTENSIONS/WIDEAF.CFG`，f2 分配保存在 `EXTENSIONS/AFAREA.CFG`。
 
 ## English
 
 1. In photo mode, select **AF-S** or **AF-C**. AF-S is available from v0.28.1. Choose **Auto-area AF (birds)** or **Wide-area AF (birds)** from the i menu or **Photo shooting menu → AF-area mode**.
-2. Auto-area AF searches the live view for a bird's head. Wide-area AF searches within the red area. To set the width and height independently, open **Setup menu → Custom wide-area AF**, choose C1 or C2, set **Subject detection** to **Birds**, and adjust **Focus area size**.
+2. Auto-area AF searches the live view for a bird's head. Wide-area AF searches within the red area. To set the width and height independently, open **Photo Shooting Menu → Custom wide-area AF**, choose C1 or C2, set **Subject detection** to **Birds**, and adjust **Focus area size**.
 3. The yellow detection box appears in live view. Press **AF-ON** to focus on the detected bird. AF-S focuses once and AF-C focuses continuously. You can also assign the bird AF areas to the existing AF-area shortcuts under f2 **Custom controls**.
 
-Starting in v0.28.2, the module detects bird heads directly. It updates the box from live-view frames and resumes the search when it loses the target. Auto-area AF scans the frame in sections, so the time to the first box depends on the bird's position. The box may disappear when the head is too small, obscured, or outside the wide-area box.
+v0.30.0 uses a two-stage fixed-point model. It searches the full frame for candidate birds, then localizes the head within a candidate region. It updates the box in live view and resumes the search when it loses the target. The box may disappear when the head is too small, obscured, or outside the wide area.
 
-The selected bird AF mode, C1/C2 bird detection, and bird AF shortcuts are saved in `EXTENSIONS/BIRD.CFG` on the module card. C1/C2 dimensions and existing settings remain in `Z72APP.CFG`.
+The dedicated bird AF area is saved in `EXTENSIONS/BIRDDEV.CFG` on the module card. C1/C2 dimensions and subject choices use `EXTENSIONS/WIDEAF.CFG`. f2 mappings use `EXTENSIONS/AFAREA.CFG`.
+
+## v0.30.0 离线定位 / Offline localization
+
+以 384×256 灰度图进行单帧定点回放，使用发布模型的鸟头分数门槛 −425（Q9）。1 以候选点落在任一鸟身标注框内为命中。2 以候选点到标注鸟头中心的距离不超过 5 像素与头部标注跨度 35% 中的较大值为命中。3 无鸟帧统计误框。以下结果来自小规模样本，衡量单帧定位，实机追焦和镜头合焦另行验收。
+
+The fixed-point replay used single 384×256 grayscale frames and the shipped Q9 head threshold of −425. On 1, a hit is a candidate point inside any annotated bird box. On 2, a hit is within the greater of 5 pixels or 35% of the annotated head span from the center. 3 measures false detections on bird-free frames. These small samples measure offline localization.
+
+| 数据集 / Dataset              | 帧数 / Frames |  命中 / Hits | 错框或误报 / Wrong or false | 无输出 / No candidate |
+| ----------------------------- | ------------: | -----------: | --------------------------: | --------------------: |
+| 1 留出 / Holdout              |           128 | 83（64.84%） |                           6 |                    39 |
+| 2 留出 / Holdout              |            24 | 11（45.83%） |                           5 |                     8 |
+| 3 Test Clean 无鸟 / Bird-free |            32 |           — |                10（31.25%） |                    22 |
 
 ## 实机画面 / On-camera examples
 
@@ -26,12 +38,12 @@ The selected bird AF mode, C1/C2 bird detection, and bird AF shortcuts are saved
 
 These four photos show live-view detection boxes from an earlier version while the camera was pointed at bird images on a screen. Yellow marks the detection, and red marks the wide-area search region.
 
-| 自动区域 AF（鸟） / Auto-area AF (birds) | 自动区域 AF（鸟） / Auto-area AF (birds) |
-| --- | --- |
+| 自动区域 AF（鸟） / Auto-area AF (birds)                                                                          | 自动区域 AF（鸟） / Auto-area AF (birds)                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | ![冠羽鸟的头部出现黄色识别框 / Yellow detection box on a crested bird](images/bird-af/auto-area-crested-bird.png) | ![岩石上鸟的眼部附近出现黄色框 / Yellow box near the eye of a bird on a rock](images/bird-af/auto-area-bird-on-rock.png) |
 
-| 宽区域 AF（鸟） / Wide-area AF (birds) | 宽区域 AF（鸟） / Wide-area AF (birds) |
-| --- | --- |
+| 宽区域 AF（鸟） / Wide-area AF (birds)                                                                                                                       | 宽区域 AF（鸟） / Wide-area AF (birds)                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ![绿底画面里的红色搜索区域及黄色识别框 / Red search area and yellow detection box against a green background](images/bird-af/wide-area-green-background.png) | ![蓝底画面里的红色搜索区域及黄色识别框 / Red search area and yellow detection box against a blue background](images/bird-af/wide-area-blue-background.png) |
 
 ## v0.28.2 定位测试 / v0.28.2 localization results

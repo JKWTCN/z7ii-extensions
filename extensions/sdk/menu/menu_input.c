@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MIT */
+#include "features.h"
+#include "menu_input.h"
+
+enum { INPUT_SLOT=0xb1824f14u, INPUT_NATIVE=0x1044f6e1u };
+static int installed_clients;
+
+static z72_u32 dispatch(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 d)
+{
+    const struct z72_menu_input_client *client=0;
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_menu_input_client *candidate=z72_feature_registry[i]->menu_input;
+        if (candidate && candidate->active()) {
+            client=candidate;
+            break;
+        }
+    }
+    z72_u32 result=0;
+    z72_menu_input_fn native=(z72_menu_input_fn)INPUT_NATIVE;
+    if (client && client->route) result=client->route(event,message,c,d,native);
+    else if (!client || !client->consume || !client->consume(event,message))
+        result=native(event,message,c,d);
+    if (client && client->after) client->after();
+    return result;
+}
+
+int z72_menu_input_prepare(void)
+{
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
+        installed_clients|=z72_feature_registry[i]->menu_input!=0;
+    return !installed_clients || (*(const volatile z72_u32 *)INPUT_SLOT==INPUT_NATIVE &&
+        *(const volatile unsigned short *)(INPUT_NATIVE-1u)==0xb538u);
+}
+
+void z72_menu_input_install(void)
+{
+    if (installed_clients)
+        __atomic_store_n((volatile z72_u32 *)INPUT_SLOT,(z72_u32)dispatch,__ATOMIC_RELEASE);
+}
+
+void z72_menu_input_wake(void)
+{
+    if (*(const volatile unsigned char *)0xb1824f0cu!=1 ||
+        *(const volatile z72_u32 *)INPUT_SLOT!=(z72_u32)dispatch) return;
+    /* Post the native GuiMnu input event without queuing a key. */
+    z72_u32 event=((z72_u32 (*)(void))0x10634031u)();
+    ((void (*)(z72_u32,z72_u32))0x10634089u)(event,2);
+}
