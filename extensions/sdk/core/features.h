@@ -23,7 +23,8 @@ struct z72_menu_dynamic_text;
 struct z72_menu_page {
     const z72_u32 *header,*callbacks;
 };
-enum z72_menu_group { Z72_SETUP_GROUP, Z72_MOVIE_GROUP, Z72_PLAYBACK_GROUP, Z72_PLAYBACK_TOP_GROUP, Z72_PHOTO_GROUP, Z72_SETUP_BOTTOM_GROUP };
+enum z72_menu_group { Z72_SETUP_GROUP, Z72_MOVIE_GROUP, Z72_PLAYBACK_GROUP, Z72_PLAYBACK_TOP_GROUP, Z72_PHOTO_GROUP,
+                      Z72_SETUP_BOTTOM_GROUP, Z72_MOVIE_BOTTOM_GROUP };
 typedef z72_u32 (*z72_open_setup_choice)(const z72_u32 *header,const z72_u32 *callbacks);
 typedef void (*z72_card_peer_handler)(z72_u32 event,z72_u32 packet);
 

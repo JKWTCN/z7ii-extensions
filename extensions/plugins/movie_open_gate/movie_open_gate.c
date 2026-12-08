@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
 #include "i_menu.h"
+#include "inline_call.h"
 #include "movie_capture.h"
 #include "movie_raw_source.h"
 
@@ -43,10 +44,11 @@ enum {
     CFB_WIDTH=1380u, CFB_STOCK=778u, CFB_TEST=920u, RAW_TEST=1380u,
     CFB_PITCH=2080u, CFB_PACKED_PITCH=1038u, FRAME_LINES=SENSOR_MODE+0x94u, LINE_CLOCKS=SENSOR_MODE+0x9cu,
     SENSOR_RESTART=0x01u, SENSOR_REFRESH=0x1cu, SENSOR_REPLAY=0x20u, SENSOR_STOP=0x40u,
+    FX_HD_SENSOR_MODE=9u, MENU_SENSOR_MODE=11u, OG_STANDBY_TYPE=0x1du, STANDBY_CLASS=6u, RECORD_CLASS=11u,
     VIEW_FRAMES=2u*RAW_SLOT_COUNT,
     ENC_WIDTH=1920u, ENC_HEIGHT=1080u
 };
-enum {IDLE, PRIME, STARTING, WIDE, RESTORED, DECLINED};
+enum {IDLE, PRIME, STARTING, WIDE, RESTORED, DECLINED, SUSPENDED};
 enum {STOCK_VIEW, STOCK_RAW, TEST_VIEW, TEST_RAW, OTHER};
 enum {MENU_RASTER=0xb25eeff8u, MENU_CLASS=3u};
 
@@ -56,6 +58,7 @@ static _Alignas(4) u32 raw_raster[14];
 static u32 raw_config,raw_descriptor,raw_kept,raw_attempt,raw_frame_seen;
 static u32 return_stopped,return_attempt;
 static u32 state,wide_input,wait_ok,start_window_sent;
+static u32 replay_class,replay_hook_installed;
 static u32 og_stock_requested,og_i_requested;
 static u32 og_i_refresh_pending;
 static u32 task_control[8], task_descriptor[7], worker_running,deadline;
@@ -68,9 +71,41 @@ static void reset_recording_setup(void);
 static u32 load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void store(u32 *p,u32 value) { __atomic_store_n(p,value,__ATOMIC_RELEASE); }
 
+static int og_selected_stage(u32 stage)
+{
+    return (stage>=PRIME && stage<=WIDE) || stage==SUSPENDED;
+}
+
+/* 0x10325af6 stores the selected work type in the transition request.
+ * The standby work builder sets capture+4 only after the sensor replay. */
+static u32 replay_capture_request(u32 request)
+{
+    if (og_selected_stage(load(&state))) {
+        const u32 capture=WORD(request), type=BYTE(request+0x10u);
+        u32 target=0;
+        if (known_ram(capture,0x2f90u) && BYTE(capture)==1u && !BYTE(capture+1u) &&
+            BYTE(capture+0x4d4u)==4u && BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==5u) {
+            if (type==OG_STANDBY_TYPE) target=STANDBY_CLASS;
+            else if (type==RAW_TYPE) target=RECORD_CLASS;
+        }
+        store(&replay_class,target);
+    }
+    return CALL(0x10233db9u,u32,u32)(request);
+}
+
+static int install_replay_hook(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x10325b60u,.original=0xf92af70eu,.continuation=0xd0282801u,.island=0x100fffa8u
+    };
+    if (!replay_hook_installed)
+        replay_hook_installed=z72_inline_call_install(&site,(u32)replay_capture_request)==Z72_INLINE_READY;
+    return replay_hook_installed;
+}
+
 static int profile(void)
 {
-    return BYTE(SENSOR_MODE)==9u && sensor_is_25();
+    return BYTE(SENSOR_MODE)==FX_HD_SENSOR_MODE && sensor_is_25();
 }
 
 static int stock_readout_row(u32 row)
@@ -280,6 +315,12 @@ static u32 start_sensor(u32 native,u32 shadow,u32 mode)
 {
     const u32 stage=load(&state);
     if (stage!=STARTING && !(stage==WIDE && resume_wide_view(wait_ok))) {
+        if (stage==WIDE && BYTE(SENSOR_MODE)==MENU_SENSOR_MODE && WORD(OG_SHOOTING_MODE)==1u &&
+            !load(&og_stock_requested) && !load(&raw_kept) && !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE)) {
+            store(&view_frames,0u);
+            store(&deadline,0u);
+            store(&state,SUSPENDED);
+        }
         restore_input(wait_ok);
         return CALL(native,u32,u32)(mode);
     }
@@ -444,18 +485,23 @@ static int keep_recording_window(u32 waited)
 static int menu_replay_pending(void)
 {
     if (load(&og_stock_requested)) return 0;
+    const u32 stage=load(&state);
+    if (BYTE(SENSOR_MODE)!=FX_HD_SENSOR_MODE) return 0;
+    if (stage==SUSPENDED) return load(&replay_class)==STANDBY_CLASS;
     if (load(&og_i_requested))
-        return load(&state)==PRIME && BYTE(SENSOR_MODE)==9u;
-    return load(&state)==PRIME && BYTE(SENSOR_MODE)==9u && BYTE(MENU_RASTER)==MENU_CLASS;
+        return stage==PRIME;
+    return stage==PRIME && BYTE(MENU_RASTER)==MENU_CLASS;
 }
 
 /* The menu has a temporary sensor period. Check the FX timing after the
  * native replay, before the next class-6 prepare programs receiver and DMA. */
-static int enter_menu_view(u32 waited)
+static int enter_standby_view(u32 waited,u32 target)
 {
-    u32 expected=PRIME;
-    if (!menu_replay_pending() || !__atomic_compare_exchange_n(&state,&expected,STARTING,0,
-                                                               __ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) return 0;
+    u32 expected=load(&state);
+    const int compatible=target==STANDBY_CLASS && BYTE(SENSOR_MODE)==FX_HD_SENSOR_MODE &&
+        !load(&og_stock_requested) && (expected==SUSPENDED || (expected==WIDE && !load(&raw_kept)));
+    if ((!compatible && !(expected==PRIME && menu_replay_pending())) ||
+        !__atomic_compare_exchange_n(&state,&expected,STARTING,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) return 0;
 
     if (!waited || WORD(PENDING_STOP) || (WORD(SUBMITTED)&~1u) ||
         BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) || !four_slots()) return 0;
@@ -469,6 +515,7 @@ static int enter_menu_view(u32 waited)
         HALF(READOUT_HEIGHT)!=TEST_HEIGHT || WORD(SYNC_HEIGHT)!=TEST_HEIGHT) return 0;
 
     wide_resource=resource;
+    store(&view_frames,0u);
     store(&wide_input,1u);
     store(&state,WIDE);
     CALL(0x1026c1d5u,void,u32)(result);
@@ -482,9 +529,10 @@ __attribute__((used,noinline)) static void resume_replay(u32 driver,u32 delay)
     if (WORD(driver+0x10u)) return;
     const u32 waited=CALL(0x1026c345u,u32,u32,u32,u32)(4u,delay,0x15u);
     CALL(0x103610d3u,void,u32,u32)(0xb18685c0u,4u);
-    if (enter_menu_view(waited)) return;
+    const u32 target=__atomic_exchange_n(&replay_class,0u,__ATOMIC_ACQ_REL);
+    if (enter_standby_view(waited,target)) return;
     if (replay_return_window(waited)) return;
-    if (keep_recording_window(waited)) return;
+    if (target==RECORD_CLASS && keep_recording_window(waited)) return;
     restore_input(waited!=0u);
     const u32 result=CALL(0x102d9929u,u32,void)();
     CALL(0x1026c1d5u,void,u32)(result);
@@ -779,6 +827,10 @@ static void worker(void *arg)
             !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE)) {
             u32 expected=PRIME;
             __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        } else if (stage==SUSPENDED && (load(&og_stock_requested) || !WORD(OG_SHOOTING_MODE) ||
+                   (until && (int)(clock_us()-until)>=0))) {
+            u32 expected=SUSPENDED;
+            __atomic_compare_exchange_n(&state,&expected,RESTORED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
         } else if (stage==WIDE && load(&return_attempt) && !load(&recording_buffers_ready) &&
             !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) && !BYTE(LIVE_CODEC_STATE) &&
             !load(&live_codec_active) && !load(&og_record_busy) && !load(&og_full_showing) &&
@@ -832,12 +884,13 @@ static int arm_expand(void)
         z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);
         return 0;
     }
-    if (!start_worker()) goto failed;
+    if (!start_worker() || !install_replay_hook()) goto failed;
     if (!og_record_prepare() || !install()) goto failed;
 
     og_record_reset_inputs();
     store(&recording_buffers_ready,1u);
     store(&deadline,0u);
+    store(&replay_class,0u);
     store(&view_frames,0u);
     store(&og_stock_requested,0u);
     store(&raw_attempt,0u);

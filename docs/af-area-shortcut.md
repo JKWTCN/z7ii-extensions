@@ -13,6 +13,7 @@ Assign a photo AF-area shortcut through the camera's native **f2 → Custom cont
 | Custom wide-area / 自定义宽区域 | [C1, C2 / C1、C2](custom-wide-area-af.md) |
 | Subject tracking / 主体跟踪 | [Subject tracking in photo AF-C / 照片 AF-C 主体跟踪](subject-tracking.md) |
 | Auto-area / 自动区域 | Normal, people, animals / 普通、人物、动物 |
+| USB external recognition / USB 外接识别 | [Wide-area AF and Auto-area AF (external) / 宽区域 AF 和自动区域 AF（外接）](usb-external-af.md) |
 
 - All five shortcuts are **unassigned by default**. Each button can select a different target.
 - The assignment row shows `--` until configured, then shows the selected area's icon. The native Custom controls overview shows the matching icon and localized area name.
@@ -26,9 +27,9 @@ Assign a photo AF-area shortcut through the camera's native **f2 → Custom cont
 - 此功能只切换区域，不启动自动对焦；把 AF-ON 改为此功能后，该键不再执行原来的 AF-ON 动作。
 - 适用于照片 LCD 和取景器取景。菜单、回放、参数信息页、放大取景及视频保留原厂按键行为。继续遵守原厂 AF 区域可用性规则，包括微点及动态区域与对焦模式之间的限制。
 
-The module stores assignments in `EXTENSIONS/AFAREA.CFG` on the module card. Available targets include C1, C2, subject tracking, and the dedicated bird, aircraft, and vehicle AF areas.
+The module stores assignments in `EXTENSIONS/AFAREA.CFG` on the module card. Available targets include C1, C2, subject tracking, and the dedicated bird, aircraft, vehicle, and external AF areas.
 
-按键分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`。可分配的目标包括 C1、C2、对象跟踪及鸟类、飞机和车辆的独立 AF 区域。
+按键分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`。可分配的目标包括 C1、C2、对象跟踪及鸟类、飞机、车辆和外接识别的独立 AF 区域。
 
 ## Verification / 验证
 

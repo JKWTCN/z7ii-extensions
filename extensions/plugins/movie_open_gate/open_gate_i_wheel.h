@@ -128,7 +128,7 @@ static u32 og_i_wheel_confirm(void)
         return result;
     }
     const u32 stage=load(&state);
-    if (stage>=PRIME && stage<=WIDE) store(&og_stock_requested,1u);
+    if (og_selected_stage(stage)) store(&og_stock_requested,1u);
     CALL(0x105c0263u,void,u32)(0);
     const u32 table=WORD(0x1178a43cu+4u*index);
     CALL(WORD(table+6u*16u+4u),u32,u32,u32,u32,u32)(0,0,0,0);

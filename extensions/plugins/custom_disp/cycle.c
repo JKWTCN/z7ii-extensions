@@ -21,6 +21,14 @@ static volatile z72_u32 disp_dirty;
 static z72_u32 disp_suspended;
 static z72_u32 disp_restore_pending;
 
+static int disp_photo_mode(void)
+{
+    /* The OSD setter selects its bank using property 0x168c, which can
+     * change independently of the shooting-mode word during handoff. */
+    return !DISP_WORD(0xb25519b8u) &&
+        !DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(0x168cu);
+}
+
 /* Photo LCD only. The stock parameter display has its own app and snapshot;
  * menus, playback, movie mode and other outputs retain their native policy. */
 static z72_u32 disp_photo_context(void)
@@ -127,7 +135,7 @@ static void disp_restore_page(void)
         disp_restore_pending=0;
 }
 
-static void disp_restore(void)
+static void disp_restore(int photo_mode)
 {
     if (!disp_active) return;
     __atomic_store_n(&disp_active,0,__ATOMIC_RELEASE);
@@ -140,9 +148,11 @@ static void disp_restore(void)
     __asm__ volatile("dmb sy" ::: "memory");
     disp_count_brackets(0);
     disp_restore_pending=1;
-    disp_restore_page();
     disp_mask_key=0xffffffffu;
-    DISP_CALL(0x10554cf9u,void,void)();
+    if (photo_mode) {
+        disp_restore_page();
+        DISP_CALL(0x10554cf9u,void,void)();
+    }
 }
 
 /* Run on the existing GUI task before the native snapshot and layout pass.
@@ -150,18 +160,21 @@ static void disp_restore(void)
  * native. Never disguise the snapshot by changing it around a callback. */
 static void disp_update(void)
 {
-    disp_restore_page();
-    if (disp_restore_pending) return;
-    if ((!disp_photo_lcd() && !disp_information_visible()) ||
+    const int photo_mode=disp_photo_mode();
+    if (photo_mode) {
+        disp_restore_page();
+        if (disp_restore_pending) return;
+    }
+    if (!photo_mode || (!disp_photo_lcd() && !disp_information_visible()) ||
         !(disp_settings()&DISP_MASTER)) {
-        disp_restore();
+        disp_restore(photo_mode);
         disp_suspended=0;
         return;
     }
     if (disp_suspended) return;
     if (DISP_CALL(0x106355a1u,z72_u32,void)()) return;
     if (disp_active && DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(disp_saved_property)!=disp_owned_page) {
-        disp_restore();
+        disp_restore(1);
         disp_suspended=1;
         return;
     }
@@ -220,7 +233,7 @@ static void disp_update(void)
             /* The native OSD setter writes its snapshot before the property.
              * Roll back through the same API if the property write fails. */
             DISP_CALL(0x105543bbu,z72_u32,z72_u32)(disp_owned_page);
-            disp_restore();
+            disp_restore(1);
             return;
         }
         disp_owned_page=base;
@@ -241,7 +254,7 @@ static z72_u32 disp_can_change(void)
      * earlier GUI pass having installed our layout. Consume the eligible DISP
      * request now; disp_update applies it when rendering can proceed. */
     if (DISP_BYTE(0xb202be70u) || (!disp_photo_lcd() && !disp_information_visible()) ||
-        !(disp_settings()&DISP_MASTER)) return 0;
+        !(disp_settings()&DISP_MASTER) || !disp_photo_mode()) return 0;
     /* Match the actual OSD/DISP handler (0x105543d3), rather than the zoom
      * handler's operation flags. Rendering-busy checks belong to disp_update. */
     if (disp_information_visible()) {
@@ -271,7 +284,8 @@ static void disp_advance(void)
 
 static int disp_key(z72_u32 key,z72_u32 *result)
 {
-    if (key!=0x28) return 0;
+    if (key!=0x28 || (!disp_photo_lcd() && !disp_information_visible()) ||
+        !disp_photo_mode()) return 0;
     disp_update();
     if (!disp_can_change()) return 0;
     disp_advance();

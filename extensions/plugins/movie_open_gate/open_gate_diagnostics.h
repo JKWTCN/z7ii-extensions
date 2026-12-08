@@ -9,7 +9,7 @@ enum { OG_TRACE_SAMPLES=12u };
 static u32 og_trace_count;
 
 struct og_trace_sample {
-    u32 sequence, point, value, time_us, stage, wide, frames, raster, sensor_mode, sensor_period;
+    u32 sequence, point, value, time_us, stage, wide, frames, raster, sensor_mode, sensor_period, capture_class;
     u32 movie_phase, encoder_phase, pending, submitted, readout_height, sync_height;
 };
 static struct og_trace_sample og_trace[OG_TRACE_SAMPLES];
@@ -46,6 +46,7 @@ static void og_trace_sample(u32 point,u32 value)
     FIELD(raster,geometry());
     FIELD(sensor_mode,BYTE(SENSOR_MODE));
     FIELD(sensor_period,WORD(SENSOR_PERIOD));
+    FIELD(capture_class,load(&replay_class));
     FIELD(movie_phase,BYTE(RAW_MOVIE_PHASE));
     FIELD(encoder_phase,BYTE(RAW_ENCODER_PHASE));
     FIELD(pending,WORD(PENDING_STOP));
@@ -87,7 +88,7 @@ static void og_trace_collect(struct z72_diagnostic_log *log)
         struct og_trace_sample snapshot;
 #define FIELD(name) snapshot.name=load(&sample->name)
         FIELD(point); FIELD(value); FIELD(time_us); FIELD(stage); FIELD(wide); FIELD(frames);
-        FIELD(raster); FIELD(sensor_mode); FIELD(sensor_period); FIELD(movie_phase); FIELD(encoder_phase);
+        FIELD(raster); FIELD(sensor_mode); FIELD(sensor_period); FIELD(capture_class); FIELD(movie_phase); FIELD(encoder_phase);
         FIELD(pending); FIELD(submitted); FIELD(readout_height); FIELD(sync_height);
 #undef FIELD
         __atomic_thread_fence(__ATOMIC_ACQ_REL);
@@ -100,7 +101,7 @@ static void og_trace_collect(struct z72_diagnostic_log *log)
             z72_diagnostics_u32(log,"value",snapshot.value);
 #define FIELD(name) z72_diagnostics_u32(log,#name,snapshot.name)
         FIELD(time_us); FIELD(stage); FIELD(wide); FIELD(frames); FIELD(raster);
-        FIELD(sensor_mode); FIELD(sensor_period); FIELD(movie_phase); FIELD(encoder_phase);
+        FIELD(sensor_mode); FIELD(sensor_period); FIELD(capture_class); FIELD(movie_phase); FIELD(encoder_phase);
         FIELD(pending); FIELD(submitted); FIELD(readout_height); FIELD(sync_height);
 #undef FIELD
     }

@@ -6,6 +6,8 @@
 
 用方向键、触摸或波轮浏览时可直接预览。确认后，照片 i 菜单显示当前 B 编号，选择保存在模块加载卡上的 `EXTENSIONS/COLORDEV.CFG`。开机优先读取并核对上次的 NP3，在取景条件就绪时提前恢复。保存的预设找不到时会重新扫描目录。
 
+从 v0.31.0 起，也可在照片模式下通过「f2 自定义控制」为 Fn1、Fn2 或录像按钮分配「设定优化校准」。回到取景后，按住指定按钮转动指令拨盘。B 槽排在原厂档位和机内 C 槽之后。松开按钮并回到取景后会保存选择，照片 i 菜单会显示同一份配方。
+
 ## 实拍对比
 
 SD 卡根目录 `CUSTOMPC` 版已于 2026-11-27 通过 Z 7II 实机验证。以下是加入 SD 卡校准前的首轮对照。
@@ -50,6 +52,8 @@ ARM 模拟验证了启动直读、提前恢复和补发表的重试条件。六�
 Photo **i → Set Picture Control** displays compatible presets from the module’s card as B slots, numbered independently of the camera’s C slots. The module supports up to 99 presets. Use ASCII filenames and preset names under `CUSTOMPC` at the root of the card that loads the module. The module creates the folder if it is missing. It accepts Flexible Color NP3 version 0310 and version 0310 Creative Picture Control Red files with no custom curve. Red uses the camera’s native processing.
 
 Browse with the multi selector, touch screen, or command dial to preview presets. The module saves your choice in `EXTENSIONS/COLORDEV.CFG` on the card that loaded it. On startup it checks the last selected NP3 and restores it once live view is ready. If it cannot find the saved preset, it rescans the directory.
+
+Starting with v0.31.0, you can assign **Set Picture Control** to Fn1, Fn2, or the movie-record button under **f2 Custom controls** in photo mode. In live view, hold the assigned button and rotate a command dial. B slots follow the stock Picture Controls and the camera's C slots. Release the button to return to live view and save your selection. The photo i menu shows the same preset.
 
 ### Camera JPEG and NX Studio comparison
 

@@ -12,6 +12,10 @@ Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the mo
 
 In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` under `EXTENSIONS/` on the module card with version, startup timing, and available movie diagnostics.
 
+`[video_bitrate]` 记录当前档位、Hook 状态，以及最近一次原厂录像初始化使用的码率目标。The `[video_bitrate]` section reports the current setting, hook status, and targets from the most recent stock recording setup. [提升视频码率 / Increase video bitrate](movie-bitrate.md)
+
+`[flexible_color]` 记录配方数量、已选 B 槽编号，以及选择器和 f2 拨盘的接入状态。The `[flexible_color]` section reports the preset count, selected B slot, and selector and f2 dial hook status. [风味灵活颜色 / Flexible Color](flexible-color.md)
+
 ## 版本更新 / Version history
 
 ### v0.28.0

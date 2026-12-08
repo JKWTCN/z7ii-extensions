@@ -152,6 +152,7 @@ WIDE_PICK(2)
 WIDE_PICK(3)
 WIDE_PICK(4)
 WIDE_PICK(5)
+WIDE_PICK(6)
 #undef WIDE_PICK
 
 static z72_u32 wide_size_adjust(z72_u32 shift,int direction)
@@ -198,7 +199,7 @@ static struct z72_menu_page prepare(u32 label,z72_open_setup_choice opener)
     const u32 titles[]={label+TEXT_ROOT,label+TEXT_C1,label+TEXT_SIZE,label+TEXT_SUBJECT};
     const u32 labels[]={label+TEXT_C1,0,0,label+TEXT_PEOPLE};
     const u32 preset_labels[]={label+TEXT_SIZE,label+TEXT_SUBJECT};
-    const z72_menu_callback picks[]={wide_pick0,wide_pick1,wide_pick2,wide_pick3,wide_pick4,wide_pick5};
+    const z72_menu_callback picks[]={wide_pick0,wide_pick1,wide_pick2,wide_pick3,wide_pick4,wide_pick5,wide_pick6};
     _Static_assert(sizeof(picks)/sizeof(*picks)==WIDE_MAX_ROWS,"One action per preset subject row");
     for (z72_u32 i=1;i<4;++i) wide_layout[i]=WORD(setup[1]+4*i);
     wide_layout[0]=2;

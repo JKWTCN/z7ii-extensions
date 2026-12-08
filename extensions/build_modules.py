@@ -63,6 +63,7 @@ FEATURES = {
         "movie_slow_shutter/settings.c",
     ),
     "z72_open_gate": ("movie_open_gate/movie_open_gate.c",),
+    "z72_movie_bitrate": ("movie_bitrate/bitrate.c", "movie_bitrate/settings.c"),
     "z72_inverted_playback": ("inverted_playback/rotation.c", "inverted_playback/menu.c", "inverted_playback/draw.c"),
     "z72_filtered_playback": ("filtered_playback/catalog.c", "filtered_playback/menu.c", "filtered_playback/settings.c"),
     "z72_portrait_display": ("portrait_display/layout.c", "portrait_display/draw.c",
@@ -99,6 +100,7 @@ FEATURES = {
     "z72_bird_af": ("bird_af/areas.c", "bird_af/bird_af.c"),
     "z72_aircraft_af": ("aircraft_af/areas.c", "aircraft_af/detector.c"),
     "z72_vehicle_af": ("vehicle_af/areas.c", "vehicle_af/detect.c"),
+    "z72_usb_af": ("usb_af/areas.c", "usb_af/ptp.c"),
     "z72_battery_percent": ("battery_percent/menu.c", "battery_percent/display.c"),
     "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
 }

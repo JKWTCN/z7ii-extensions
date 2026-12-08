@@ -50,10 +50,14 @@ int z72_movie_menu_prepare(void)
 {
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
-        if (setup && setup->options && (setup->group!=Z72_MOVIE_GROUP || !z72_movie_options_valid(setup->options))) return 0;
+        if (setup && setup->options &&
+            ((setup->group!=Z72_MOVIE_GROUP && setup->group!=Z72_MOVIE_BOTTOM_GROUP) ||
+             !z72_movie_options_valid(setup->options))) return 0;
     }
     struct z72_menu_row added[Z72_FEATURE_COUNT];
-    movie.added=z72_features_menu_rows(Z72_MOVIE_GROUP,added);
+    const u32 leading=z72_features_menu_rows(Z72_MOVIE_GROUP,added);
+    const u32 trailing=z72_features_menu_rows(Z72_MOVIE_BOTTOM_GROUP,added+leading);
+    movie.added=leading+trailing;
     if (!movie.added) return 1;
     const u32 *root=(const u32 *)MOVIE_HEADER;
     if (Z72_SWITCH_WORD(MOVIE_PAGE)!=0xfd0002u || Z72_SWITCH_WORD(MOVIE_PAGE+0x28)!=MOVIE_HEADER ||
@@ -67,12 +71,12 @@ int z72_movie_menu_prepare(void)
 
     void *(*copy)(void *,const void *,u32)=(void *)0x10360facu;
     for (u32 i=0;i<STOCK_ROWS;++i) {
-        u32 dest=i<INSERT_ROW ? i : i+movie.added;
+        u32 dest=i<INSERT_ROW ? i : i+leading;
         copy(movie.rows[dest],rows[i],sizeof(rows[i]));
         movie.maps[dest]=maps[i];
     }
     for (u32 i=0;i<movie.added;++i) {
-        const u32 row=INSERT_ROW+i;
+        const u32 row=i<leading ? INSERT_ROW+i : STOCK_ROWS+i;
         u32 *item=movie.rows[row];
         copy(item,rows[INSERT_ROW-1],sizeof(rows[0]));
         item[1]=item[2]=0xffff;
@@ -90,6 +94,11 @@ int z72_movie_menu_prepare(void)
     }
     movie.current=z72_features_menu_bind(Z72_MOVIE_GROUP,movie.rows,INSERT_ROW,
                                          Z72_FIRST_FEATURE_LABEL,z72_movie_menu_open);
+    if (trailing) {
+        const struct z72_menu_page bottom=z72_features_menu_bind(Z72_MOVIE_BOTTOM_GROUP,movie.rows,
+            STOCK_ROWS+leading,Z72_FIRST_FEATURE_LABEL,z72_movie_menu_open);
+        if (!movie.current.header) movie.current=bottom;
+    }
     return 1;
 }
 

@@ -14,6 +14,19 @@ Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.31.0
+
+- 修复从照片切到视频后，按 DISP 切页可能导致相机卡死的问题。已通过 Z 7II 实机验证。 [自定义 DISP 页面](docs/custom-disp.md)
+- 修复 Open Gate 进出 i 菜单或主菜单时退回 1080/25 的问题。将电子减震由开启切到关闭后，仍可录制 2070×1380、25p。已通过 Z 7II 实机验证。 [Open Gate 视频](docs/movie-open-gate.md)
+- 视频拍摄菜单新增「提升视频码率」，支持八个原厂高画质规格。1080p60 运动样片从 50.11 提升至 62.45 Mbps，增幅 24.6%。 [提升视频码率](docs/movie-bitrate.md)
+- 新增 USB 外接识别。ZBridge 在 Android 手机上本地识鸟，相机执行对焦。照片 AF-S／AF-C 支持宽区域、自动区域、C1／C2 和 f2 快捷切换，USB 图标和识别已通过 Z 7II 实机验证。 [USB 外接识别与下载](docs/usb-external-af.md)
+- 补齐照片模式下 f2「设定优化校准」的风味灵活颜色 B 槽。按住指定按钮转动拨盘即可选择配方，与照片 i 菜单共用选择。已通过 Z 7II 实机验证。 [风味灵活颜色](docs/flexible-color.md)
+- Fixed a camera freeze that could occur when pressing DISP after switching from photo to movie mode. Verified on a Z 7II. [Custom DISP pages](docs/custom-disp.md)
+- Fixed Open Gate falling back to 1080/25 when opening or leaving the i menu or main menu. Turning off Electronic VR preserves 2070 × 1380 at 25p recording. Verified on a Z 7II. [Open Gate video](docs/movie-open-gate.md#english)
+- Added **Increase video bitrate** to the Movie Shooting Menu for eight stock high-quality modes. On-camera 1080p60 motion clips averaged 50.11 Mbps with OFF and 62.45 Mbps with ON, a 24.6% increase. [Increase video bitrate](docs/movie-bitrate.md#english)
+- Added USB external recognition. ZBridge detects birds on Android and the camera handles autofocus. Photo AF-S and AF-C support wide-area, auto-area, C1/C2, and f2 shortcuts. The USB icons and recognition were verified on a Z 7II. [USB external recognition and download](docs/usb-external-af.md#english)
+- Flexible Color B slots are now available through the photo f2 **Set Picture Control** shortcut. Hold the assigned button and rotate a command dial to select a preset. The shortcut and photo i menu share the selection. Verified on a Z 7II. [Flexible Color](docs/flexible-color.md#english)
+
 ## v0.30.0
 
 - 组合模块迁移到重构后的功能框架。各功能设置保存在实际加载 `Z72APP.BIN` 的卡的 `EXTENSIONS/` 目录。从旧版升级后，原先只保存在 `Z72APP.CFG` 的选项需重新设置。可保留旧文件用于回退。 [升级说明](docs/quick-start.md#复制模块)

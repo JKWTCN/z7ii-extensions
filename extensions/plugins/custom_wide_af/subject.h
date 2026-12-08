@@ -3,7 +3,7 @@
 #define Z72_WIDE_SUBJECT_H
 #include "z72.h"
 
-enum { WIDE_SUBJECT_BIRDS=3,WIDE_SUBJECT_AIRCRAFT,WIDE_SUBJECT_VEHICLE,WIDE_SUBJECT_COUNT };
+enum { WIDE_SUBJECT_BIRDS=3,WIDE_SUBJECT_AIRCRAFT,WIDE_SUBJECT_VEHICLE,WIDE_SUBJECT_USB,WIDE_SUBJECT_COUNT };
 
 /* The provider owns recognition. The preset owns geometry and storage. */
 struct wide_subject_provider {

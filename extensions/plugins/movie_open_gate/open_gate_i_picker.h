@@ -48,7 +48,7 @@ static int og_i_arm(void)
 static void og_i_reapply_capture(void)
 {
     const u32 stage=load(&state);
-    const int entering=stage==PRIME && !load(&og_stock_requested);
+    const int entering=(stage==PRIME || stage==SUSPENDED) && !load(&og_stock_requested);
     const int leaving=stage==WIDE && load(&og_stock_requested);
     if (!entering && !leaving) return;
 
@@ -78,7 +78,7 @@ static void og_i_reapply_capture(void)
 failed:
     if (leaving) store(&og_stock_requested,0u);
     else {
-        u32 expected=PRIME;
+        u32 expected=stage;
         __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
     }
 }
@@ -272,7 +272,7 @@ static u32 og_i_input(u32 key)
 
     const u32 stage=load(&state);
     const int stock_page=HALF(OG_I_APP)==OG_I_APP_SIZE && BYTE(OG_I_MODEL)==OG_I_SIZE_SCENE;
-    const int editing=stage>=PRIME && stage<=WIDE &&
+    const int editing=og_selected_stage(stage) &&
         (((stock_page || og_i_stock_wheel()) &&
           ((key>=2u && key<=9u) || (key>=0x30u && key<=0x33u) ||
            dial || key==0x1bu || key==0x1fu || key==0x50u)) ||
@@ -284,8 +284,9 @@ static u32 og_i_input(u32 key)
         const u32 requested=__atomic_exchange_n(&og_stock_requested,1u,__ATOMIC_ACQ_REL);
         result=Z72_I_NATIVE_INPUT(key);
         if (!requested && load(&state)==stage && og_i_setting_signature()==previous) {
-            if (confirm_frame && !og_i_page_open() && stage==WIDE) og_i_request_reapply();
-            else store(&og_stock_requested,0);
+            const int leaving=confirm_frame && !og_i_page_open();
+            if (leaving && stage==WIDE) og_i_request_reapply();
+            else if (!leaving || stage!=SUSPENDED) store(&og_stock_requested,0);
         }
     } else {
         result=Z72_I_NATIVE_INPUT(key);

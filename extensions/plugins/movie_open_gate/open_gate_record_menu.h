@@ -26,7 +26,7 @@ static u32 og_stock_events[OG_SIZE_ROWS][OG_SIZE_EVENTS][4];
     static u32 og_size_stock_##index(u32 a,u32 b,u32 c,u32 d) \
     { \
         const u32 stage=load(&state); \
-        if (stage>=PRIME && stage<=WIDE) store(&og_stock_requested,1); \
+        if (og_selected_stage(stage)) store(&og_stock_requested,1); \
         const u32 events=WORD(0x1178a43cu+4u*index); \
         return CALL(WORD(events+6u*16u+4u),u32,u32,u32,u32,u32)(a,b,c,d); \
     }

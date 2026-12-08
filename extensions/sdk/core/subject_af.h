@@ -14,6 +14,11 @@ enum {
 
 struct z72_subject_af_roi { unsigned left,top,right,bottom; };
 struct z72_subject_af_hit { uint16_t x,y,width,height; }; /* Q16 image fractions. */
+struct z72_subject_af_box { unsigned x,y,width,height; };
+struct z72_subject_af_frame {
+    z72_u32 epoch,tick,focus,area;
+    struct z72_subject_af_roi roi;
+};
 struct z72_subject_af_detector {
     int (*detect)(const unsigned char *frame,const struct z72_subject_af_roi *roi,
                   z72_u32 epoch,struct z72_subject_af_hit *hit);
@@ -22,6 +27,11 @@ struct z72_subject_af_detector {
     void (*idle)(void);
     int preview_candidates; /* Feed the native preview association while AF is idle. */
     unsigned max_patch,candidate_limit,fresh_fallback;
+    /* External detectors pull the shared frame and supply their own result.
+     * The display subscriber reads with image and source_tick set to null. */
+    int (*read)(z72_u32 epoch,z72_u32 tick,const unsigned char *image,const struct z72_subject_af_roi *roi,
+                struct z72_subject_af_hit *hit,z72_u32 *source_tick);
+    void (*candidate_applied)(z72_u32 job,z72_u32 tick,z72_u32 source_tick,int af_on);
 };
 
 struct z72_subject_af_task { z72_u32 descriptor[7],control[8],started; };
@@ -30,6 +40,11 @@ int z72_subject_af_prepare(void);
 void z72_subject_af_set(const struct z72_subject_af_detector *detector,z72_u32 area);
 int z72_subject_af_active(const struct z72_subject_af_detector *detector);
 int z72_subject_af_current(z72_u32 epoch);
+int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,unsigned char *pixels,
+                             struct z72_subject_af_frame *frame,z72_u32 *age,z72_u32 max_age);
+int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi);
+int z72_subject_af_make_box(const struct z72_subject_af_hit *hit,unsigned width,unsigned height,
+                           struct z72_subject_af_box *box);
 
 static inline int z72_subject_af_focus_supported(z72_u32 mode) { return mode==1 || mode==2; }
 static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }

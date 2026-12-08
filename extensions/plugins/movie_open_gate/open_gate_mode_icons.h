@@ -23,7 +23,7 @@ static int og_fx_selected(void)
 static int og_mode_selected(void)
 {
     const u32 stage=load(&state);
-    return stage>=PRIME && stage<=WIDE && (!load(&og_i_requested) || stage==WIDE) &&
+    return og_selected_stage(stage) && (!load(&og_i_requested) || stage==WIDE || stage==SUSPENDED) &&
         !load(&og_stock_requested) &&
         og_fx_selected() && og_size_preset()==OG_SIZE_FHD25;
 }
@@ -82,9 +82,18 @@ static void og_before_live(void)
 
 static void og_after_live(void)
 {
-    if (load(&state)==PRIME && !load(&deadline) && BYTE(MENU_RASTER)!=MENU_CLASS &&
-        WORD(0xb202f728u)==0xb1821b1cu)
-        store(&deadline,clock_us()+SWITCH_WINDOW_US);
+    const u32 stage=load(&state);
+    if (WORD(0xb202f728u)==0xb1821b1cu && !load(&deadline)) {
+        if (stage==PRIME && BYTE(MENU_RASTER)!=MENU_CLASS)
+            store(&deadline,clock_us()+SWITCH_WINDOW_US);
+        else if (stage==SUSPENDED) {
+            if (!og_live_selected) store(&og_stock_requested,1u);
+            else if (profile() && geometry()==STOCK_VIEW && !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE)) {
+                store(&deadline,clock_us()+SWITCH_WINDOW_US);
+                og_i_request_reapply();
+            }
+        }
+    }
     og_hud_icon(og_live_selected);
 }
 

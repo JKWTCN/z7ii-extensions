@@ -14,6 +14,11 @@ int z72_movie_mode_available(enum z72_movie_mode mode)
     return !(__atomic_load_n(&modes,__ATOMIC_ACQUIRE)&conflicts(mode));
 }
 
+int z72_movie_mode_claimed(enum z72_movie_mode mode)
+{
+    return (__atomic_load_n(&modes,__ATOMIC_ACQUIRE)&mode)!=0;
+}
+
 int z72_movie_mode_claim(enum z72_movie_mode mode)
 {
     z72_u32 old=__atomic_load_n(&modes,__ATOMIC_ACQUIRE);

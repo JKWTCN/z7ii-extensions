@@ -20,6 +20,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [视频慢门](docs/movie-slow-shutter.md)                    | 视频 M 档在 FX 1080p 和 4K 下扩展快门速度，最长 1 秒                                                                                          | 已实机验证 |
 | [RAW 视频录制](docs/movie-raw.md)                         | 机内录制 RAW12 ZRV，支持普通视频双录、分段和 CinemaDNG 导出                                                                                   | 已实机验证 |
 | [Open Gate 视频](docs/movie-open-gate.md)                 | FX 下机内录制 2070×1380、25p、3:2 视频，可从视频拍摄菜单或 i 菜单选择                                                                        | 已实机验证 |
+| [提升视频码率](docs/movie-bitrate.md)                     | 视频拍摄菜单提供八个原厂高画质规格的码率提升。1080p60 运动样片从 50.11 提升至 62.45 Mbps                                                      | 已实机验证 |
 | [视频自动方向](docs/video-rotation.md)                    | 开档时锁定方向，写入 MOV／MP4 视频轨元数据                                                                                                    | 已实机验证 |
 | [风味灵活颜色](docs/flexible-color.md)                    | 照片 i 菜单支持 SD 卡 NP3 的 B 插槽、实时预览和开机恢复                                                                                       | 已实机验证 |
 | [预拍摄](docs/jpeg-pre-capture.md)                        | 支持 JPEG、RAW＋JPEG 和四档时长，可由半按或 AF-ON 启动，全按沿用同一次 H+ 连拍                                                                | 已实机验证 |
@@ -32,6 +33,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [主体跟踪](docs/subject-tracking.md)                      | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                                                                               | 已实机验证 |
 | [飞机 AF](docs/aircraft-af.md)                            | 照片 AF-S／AF-C 飞机识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                                                                       | 已实机验证 |
 | [车辆 AF](docs/vehicle-af.md)                             | 照片 AF-S／AF-C 车辆识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                                                                       | 已实机验证 |
+| [USB 外接识别](docs/usb-external-af.md)                   | ZBridge 通过 USB OTG 本地识鸟，支持照片 AF-S／AF-C 的宽区域、自动区域及 C1／C2                                                                | 已实机验证 |
 | [照片拍摄状态图标](docs/photo-capture-status.md)          | 在取景中显示像素变化拍摄、预拍摄和陷阱对焦状态                                                                                                | 已实机验证 |
 | [导出日志](docs/firmware-version.md#导出日志--export-log) | 在设定菜单保存启动和录像诊断到模块加载卡                                                                                                      | 已实机验证 |
 | [鸟类 AF](docs/bird-af.md)                                | 照片 AF-S／AF-C 的自动／宽区域鸟类识别，支持 AF-ON 和可调整尺寸的 C1／C2                                                                      | 已实机验证 |
@@ -54,6 +56,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 - 启动预拍摄会自动打开 H+ 连拍,静音拍摄;启动像素变化拍摄会自己打开单张拍摄,静音拍摄,防抖.这个是正常正常现象,关闭后会恢复原设置。
 - OpenGate 机内无法查看 3:2 的视频,请在机外查看.
 - 4K 慢门视频在机内查看会被倍数播放,请在机外查看. 1080P 慢门视频能正常查看.
+- USB 外接识别目前需要使用软件 [ZBridge](https://github.com/JKWTCN/ZBridge) 进行识别,目前 USB 外接识别拍摄的照片需要拔掉 USB 才能在机内查看.
 
 **刷机有风险，请谨慎操作。修改版固件和原生模块可能导致死机、数据丢失、硬件损坏，甚至相机无法启动（变砖），可能需要专业维修。** 已有实机验证不代表所有相机和使用场景均安全。
 

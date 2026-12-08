@@ -27,7 +27,7 @@ static _Alignas(64) unsigned char snapshot[FACE_SLOT];
 static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
 static struct z72_subject_af_task inference_task;
 static u32 generation,input_state,result_lock,last_capture,last_generation,installed;
-static struct { u32 epoch,tick; struct z72_subject_af_roi roi; } sample;
+static struct z72_subject_af_frame sample;
 
 static u32 property(u32 id)
 {
@@ -84,9 +84,8 @@ static unsigned clipped_size(unsigned size,unsigned center,unsigned extent)
     return size>2*half ? 2*half : size;
 }
 
-struct subject_box { unsigned x,y,width,height; };
-
-static int subject_make_box(const struct z72_subject_af_hit *hit,unsigned width,unsigned height,struct subject_box *box)
+int z72_subject_af_make_box(const struct z72_subject_af_hit *hit,unsigned width,unsigned height,
+                           struct z72_subject_af_box *box)
 {
     box->x=((z72_u32)hit->x*width)>>16;
     box->y=((z72_u32)hit->y*height)>>16;
@@ -115,10 +114,10 @@ int z72_subject_af_start_task(struct z72_subject_af_task *task,unsigned affinity
     return task->started;
 }
 
-static void subject_set_candidate(z72_u32 job,const struct z72_subject_af_hit *hit)
+static int subject_set_candidate(z72_u32 job,const struct z72_subject_af_hit *hit)
 {
-    struct subject_box box;
-    if (!subject_make_box(hit,FACE_WIDTH,FACE_HEIGHT,&box)) return;
+    struct z72_subject_af_box box;
+    if (!z72_subject_af_make_box(hit,FACE_WIDTH,FACE_HEIGHT,&box)) return 0;
 
     /* One 56-byte FD record. Keep the eye fields empty and use frontal pose
      * (index zero in the native weighting tables). */
@@ -131,6 +130,7 @@ static void subject_set_candidate(z72_u32 job,const struct z72_subject_af_hit *h
     BYTE(entry+8)=BYTE(job+0x1b8u);
     HALF(entry+0x0c)=1000;
     WORD(job+0x1c4u)=1;
+    return 1;
 }
 
 static void subject_capture(u32 image,u32 epoch,u32 tick,struct z72_subject_af_roi roi)
@@ -144,11 +144,33 @@ static void subject_capture(u32 image,u32 epoch,u32 tick,struct z72_subject_af_r
     }
     last_capture=tick;
     last_generation=epoch;
-    sample.epoch=epoch;
-    sample.tick=tick;
-    sample.roi=roi;
+    sample=(struct z72_subject_af_frame){epoch,tick,property(Z72_SUBJECT_AF_FOCUS),epoch&AREA_MASK,roi};
     copy(snapshot,(const void *)image,sizeof(snapshot));
     STORE(input_state,INPUT_READY);
+}
+
+int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi)
+{
+    return frame->tick && z72_subject_af_current(frame->epoch) &&
+        frame->focus==property(Z72_SUBJECT_AF_FOCUS) && subject_roi_get(frame->area,roi);
+}
+
+int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,unsigned char *pixels,
+                             struct z72_subject_af_frame *frame,u32 *age,u32 max_age)
+{
+    u32 epoch=LOAD(generation),ready=INPUT_READY;
+    if (!(epoch&AREA_MASK) || detector_at(epoch)!=detector ||
+        !__atomic_compare_exchange_n(&input_state,&ready,INPUT_BUSY,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) return 0;
+    struct z72_subject_af_roi roi;
+    u32 elapsed=z72_subject_af_tick()-sample.tick;
+    int current=sample.epoch==epoch && elapsed<=max_age && z72_subject_af_frame_current(&sample,&roi);
+    if (current) {
+        copy(pixels,snapshot,sizeof(snapshot));
+        *frame=sample;
+        *age=elapsed;
+    }
+    STORE(input_state,INPUT_IDLE);
+    return current;
 }
 
 static void subject_worker(void *unused)
@@ -156,11 +178,13 @@ static void subject_worker(void *unused)
     (void)unused;
     u32 last_epoch=0;
     for (;;) {
-        u32 ready=INPUT_READY;
-        if (__atomic_compare_exchange_n(&input_state,&ready,INPUT_BUSY,0,
+        u32 ready=INPUT_READY,selected=LOAD(generation);
+        if ((!(selected&AREA_MASK) || detector_at(selected)->detect) &&
+            __atomic_compare_exchange_n(&input_state,&ready,INPUT_BUSY,0,
                                         __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
             u32 epoch=sample.epoch;
-            if (z72_subject_af_current(epoch) && z72_subject_af_tick()-sample.tick<=FRESH_SOURCE_MS) {
+            if (epoch==selected && (epoch&AREA_MASK) && z72_subject_af_current(epoch) &&
+                z72_subject_af_tick()-sample.tick<=FRESH_SOURCE_MS) {
                 const struct z72_subject_af_detector *detector=detector_at(epoch);
                 if (epoch!=last_epoch && detector->reset) detector->reset();
                 last_epoch=epoch;
@@ -177,8 +201,15 @@ static void subject_worker(void *unused)
             if (detector && detector->idle) detector->idle();
         }
 #endif
-        NATIVE(0x103dc539u,void,u32)(LOAD(generation)&AREA_MASK ? 10u : 60u);
+        NATIVE(0x103dc539u,void,u32)((selected&AREA_MASK) && detector_at(selected)->detect ? 10u : 60u);
     }
+}
+
+static int subject_read(const struct z72_subject_af_detector *detector,u32 epoch,u32 tick,const unsigned char *image,
+                        const struct z72_subject_af_roi *roi,struct z72_subject_af_hit *hit,u32 *source_tick)
+{
+    if (detector->read) return detector->read(epoch,tick,image,roi,hit,source_tick);
+    return subject_follow_read(detector,epoch,tick,image,roi,hit);
 }
 
 static void subject_apply(u32 job,u32 epoch)
@@ -198,12 +229,12 @@ static void subject_apply(u32 job,u32 epoch)
     struct z72_subject_af_roi roi;
     if (!subject_roi_get(area,&roi)) return;
     if (area==Z72_SUBJECT_AF_WIDE && !z72_subject_af_contains(&roi,HALF(job+0x19au),HALF(job+0x19cu))) return;
-    u32 tick=z72_subject_af_tick();
+    u32 tick=z72_subject_af_tick(),source_tick=0;
     subject_capture(image,epoch,tick,roi);
     struct z72_subject_af_hit hit;
     int af_on=NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0;
     const struct z72_subject_af_detector *detector=detector_at(epoch);
-    int valid=subject_follow_read(detector,epoch,tick,(const unsigned char *)image,&roi,&hit);
+    int valid=subject_read(detector,epoch,tick,(const unsigned char *)image,&roi,&hit,&source_tick);
     if (!z72_subject_af_current(epoch)) return;
     /* Only the selected detector publishes candidates on this backing mode. */
     WORD(job+0x1c4u)=0;
@@ -216,7 +247,8 @@ static void subject_apply(u32 job,u32 epoch)
             if (hit.width>w) hit.width=w;
             if (hit.height>h) hit.height=h;
         }
-        subject_set_candidate(job,&hit);
+        if (subject_set_candidate(job,&hit) && detector->candidate_applied)
+            detector->candidate_applied(id,tick,source_tick,af_on);
     }
 }
 
@@ -236,9 +268,10 @@ static void subject_display(u32 event,u32 data)
         u32 w=HALF(data+0xbcu),h=HALF(data+0xbeu);
         struct z72_subject_af_roi roi;
         struct z72_subject_af_hit hit;
-        struct subject_box box;
+        struct z72_subject_af_box box;
         int valid=w>1 && w<=DISPLAY_MAX_EXTENT && h>1 && h<=DISPLAY_MAX_EXTENT && subject_roi_get(area,&roi) &&
-            subject_follow_read(detector_at(epoch),epoch,z72_subject_af_tick(),0,&roi,&hit) && subject_make_box(&hit,w,h,&box);
+            subject_read(detector_at(epoch),epoch,z72_subject_af_tick(),0,&roi,&hit,0) &&
+            z72_subject_af_make_box(&hit,w,h,&box);
         if ((valid || WORD(data+0x348u)) && z72_subject_af_current(epoch) &&
             !__atomic_exchange_n(&display_lock,1,__ATOMIC_ACQUIRE)) {
             copy(display_snapshot,(const void *)data,DISPLAY_BYTES);

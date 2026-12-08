@@ -73,6 +73,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 
 ## 版本更新 / Version history
 
+### v0.31.0
+
+- 修复照片切换到视频时，自定义 DISP 可能把照片参数信息页写入视频页码的问题。视频模式使用原厂 DISP 循环，返回照片模式后恢复自定义页面。2026-12-08 已通过 Z 7II 实机验证。
+- Fixed a photo-to-movie handoff that could apply the photo information page to the movie DISP cycle and freeze the camera. Movie mode uses the stock DISP cycle, and Custom DISP resumes in photo mode. Verified on a Z 7II on December 8, 2026.
+
 ### v0.28.1
 
 - 隐藏剩余可拍摄张数时，数字和括号一起消失。2026-12-04 已在 Z 7II 实机确认极简页和构图页隐藏张数及括号，切回标准页后完整恢复。

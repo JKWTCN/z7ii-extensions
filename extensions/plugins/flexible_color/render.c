@@ -3,7 +3,6 @@
 #include "display_state.h"
 #include "extension_settings.h"
 #include "flexible_live_color.h"
-#include "inline_call.h"
 #include "np3_calibration.h"
 
 #define CLOUD_PC_PHOTO_DESCRIPTOR 0xb29a33d0u
@@ -373,7 +372,7 @@ void cloud_preview(u32 index)
     if(index && cloud_prepare_style(index))
         index=0;
     u32 previous=cloud_selected_profile();
-    u32 wheel=cloud_i_wheel_active();
+    u32 wheel=cloud_i_wheel_active() || cloud_shortcut_owns_lock();
     if(!wheel)
         FN(0x106b91a1u,void,u32)(0x5f);
     __atomic_store_n(&cloud_rendered,0,__ATOMIC_RELEASE);
@@ -512,6 +511,7 @@ void cloud_restore_selection(void)
 
 void cloud_before_live_update(void)
 {
+    cloud_shortcut_save();
     if(!cloud_pipeline_photo()) {
         if(__atomic_exchange_n(&cloud_live_ready,0,__ATOMIC_ACQ_REL))
             cloud_restore_refreshes=0;
@@ -542,7 +542,7 @@ static u32 cloud_photo_live_ready(void)
            (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u) && WORD(CLOUD_LIVE_CONTROLLER+4);
 }
 
-static int cloud_install_hook(const struct z72_inline_site *site,u32 target,int entry)
+int cloud_install_hook(const struct z72_inline_site *site,u32 target,int entry)
 {
     for(u32 attempt=0;attempt<4;++attempt) {
         while(!cloud_photo_live_ready()) FN(0x103dc539u,void,u32)(50);

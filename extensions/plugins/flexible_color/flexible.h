@@ -3,6 +3,7 @@
 #define Z72_FLEXIBLE_COLOR_H
 
 #include "z72.h"
+#include "inline_call.h"
 #include "np3_flexible.h"
 #define Z72_STYLE_LIMIT_PAIRED_DELTA
 #include "flexible_style_tables.h"
@@ -70,6 +71,9 @@ u32 cloud_photo_mode(void);
 u32 cloud_picker_ready(void);
 u32 cloud_picker_is_active(void);
 u32 cloud_i_wheel_active(void);
+int cloud_shortcut_owns_lock(void);
+void cloud_shortcut_save(void);
+int cloud_install_hook(const struct z72_inline_site *site,u32 target,int entry);
 int cloud_menu_ready(void);
 void cloud_install_menu(void);
 void cloud_before_live_update(void);

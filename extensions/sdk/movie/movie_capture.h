@@ -7,6 +7,7 @@
  * Open Gate owns the entire pipeline until its worker finishes restoring it. */
 enum z72_movie_mode { Z72_MOVIE_RAW=1, Z72_MOVIE_SLOW=2, Z72_MOVIE_OPEN_GATE=4 };
 int z72_movie_mode_available(enum z72_movie_mode mode);
+int z72_movie_mode_claimed(enum z72_movie_mode mode);
 int z72_movie_mode_claim(enum z72_movie_mode mode);
 void z72_movie_mode_release(enum z72_movie_mode mode);
 

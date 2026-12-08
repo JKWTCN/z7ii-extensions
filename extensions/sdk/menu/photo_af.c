@@ -134,7 +134,7 @@ static u32 confirm(u32 row,u32 a,u32 b,u32 c,u32 d)
 #define PICK(n) static u32 pick##n(u32 a,u32 b,u32 c,u32 d) { return confirm(n,a,b,c,d); }
 PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6) PICK(7)
 PICK(8) PICK(9) PICK(10) PICK(11) PICK(12) PICK(13) PICK(14)
-PICK(15) PICK(16) PICK(17) PICK(18)
+PICK(15) PICK(16) PICK(17) PICK(18) PICK(19) PICK(20)
 #undef PICK
 
 static void page_init(const u32 *p)
@@ -188,7 +188,8 @@ int z72_photo_af_prepare(void)
     if (!ready() || !z72_photo_af_hud_ready() ||
         WORD(0x116cb574u)!=I_AREA_ICONS || WORD(0x116cb578u)!=Z72_AF_NATIVE) return 0;
     static const z72_menu_callback actions[]={pick0,pick1,pick2,pick3,pick4,pick5,pick6,pick7,
-                                               pick8,pick9,pick10,pick11,pick12,pick13,pick14,pick15,pick16,pick17,pick18};
+                                               pick8,pick9,pick10,pick11,pick12,pick13,pick14,pick15,pick16,pick17,pick18,
+                                               pick19,pick20};
     _Static_assert(sizeof(actions)/sizeof(*actions)==Z72_AF_MAX,"One action per photo AF row");
     void *(*copy)(void *,const void *,u32)=(void *)0x10360facu;
     copy(page.header,HEADER,sizeof(page.header));

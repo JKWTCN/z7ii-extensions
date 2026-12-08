@@ -3,7 +3,7 @@
 #define Z72_PHOTO_AF_H
 #include "features.h"
 enum { Z72_AF_NATIVE=10, Z72_AF_AIRCRAFT=16, Z72_AF_VEHICLE_AUTO=17, Z72_AF_VEHICLE_WIDE=18,
-       Z72_AF_AIRCRAFT_WIDE=19, Z72_AF_MAX=Z72_AF_AIRCRAFT_WIDE };
+       Z72_AF_AIRCRAFT_WIDE=19, Z72_AF_USB_WIDE=20, Z72_AF_USB_AUTO=21, Z72_AF_MAX=Z72_AF_USB_AUTO };
 struct z72_photo_af_area {
     z72_u32 target,base_row,label,icon; /* Stable target ID; base_row is a native menu row. */
     int (*available)(void);

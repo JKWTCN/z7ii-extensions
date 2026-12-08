@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
+#include "diagnostics.h"
 #include "flexible.h"
 #include "i_menu.h"
 
@@ -25,6 +26,15 @@
 #define CLOUD_I_WHEEL_ICONS 0xb20983a0u
 #define CLOUD_I_WHEEL_SLOTS 0xb2031518u
 #define CLOUD_I_WHEEL_STOCK_BASES 28u
+#define CLOUD_SHORTCUT_SCENE 0xb2030cccu
+#define CLOUD_SHORTCUT_MODEL 0xb2030654u
+#define CLOUD_SHORTCUT_TITLE 0xb2030640u
+#define CLOUD_SHORTCUT_NATIVE_TITLE 0x1058884bu
+#define CLOUD_SHORTCUT_GUI 0xb18233bcu
+#define CLOUD_SHORTCUT_STOCK_COUNT 0xb1823ae4u
+#define CLOUD_SHORTCUT_STOCK_POSITION 0xb1823ae8u
+#define CLOUD_F2_INFO_SCENE 0xb202e9b0u
+#define CLOUD_F2_OVERLAY_SCENE 0xb18238e4u
 #define CLOUD_PC_CARDS 5u
 #define CLOUD_PC_NATIVE_ROWS 37u
 #define CLOUD_PAGE_WIDGET 0x8050u
@@ -210,6 +220,47 @@ static struct cloud_i_tile {
 static unsigned short cloud_i_wheel_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_CANDIDATES];
 static u32 cloud_i_wheel_stock,cloud_i_wheel_position;
 static u32 cloud_i_wheel_dirty,cloud_i_wheel_changed_at;
+static unsigned short cloud_shortcut_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_CANDIDATES];
+static u32 cloud_shortcut_stock,cloud_shortcut_position,cloud_shortcut_pending;
+static int cloud_shortcut_opening;
+static u32 cloud_shortcut_hooks;
+
+struct cloud_f2_view {
+    u32 scene,model,slots,title;
+};
+static const struct cloud_f2_view cloud_f2_info={
+    CLOUD_F2_INFO_SCENE,0xb202e744u,0xb202e9c8u,0x104e4c4bu
+};
+static const struct cloud_f2_view cloud_f2_overlay={
+    CLOUD_F2_OVERLAY_SCENE,0xb2030dd8u,0xb2030fdeu,0x104ed427u
+};
+static const struct cloud_f2_view *cloud_f2_bound;
+static unsigned short cloud_f2_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_CANDIDATES];
+static unsigned short cloud_f2_slots[CLOUD_PC_NATIVE_ROWS-CLOUD_I_WHEEL_STOCK_BASES];
+static u32 cloud_f2_stock,cloud_f2_position,cloud_f2_native_position;
+static int cloud_f2_title_pending;
+/* High half: scene generation, odd while bound. Low half: signed detents. */
+static u32 cloud_f2_input;
+enum { CLOUD_HOOK_LEGACY=1, CLOUD_HOOK_INFO=2, CLOUD_HOOK_OVERLAY=4,
+       CLOUD_HOOK_DRAW=8, CLOUD_HOOK_WORKER=16 };
+
+/* Both shortcut GUI key routes call this dial dispatcher. The separate
+ * property worker can also advance 0x525 for the same held control. */
+static const struct z72_inline_site cloud_shortcut_key_site={
+    .site=0x10604cdcu,.original=0x43f8e92du,.continuation=0x461e2841u,.island=0x100fff90u
+};
+static const struct z72_inline_site cloud_shortcut_worker_site={
+    .site=0x102a5594u,.original=0x4ff0e92du,.continuation=0x4606460fu,.island=0x100fff98u
+};
+static const struct z72_inline_site cloud_f2_draw_site={
+    .site=0x1058b900u,.original=0xfd03f7ffu,.continuation=0xbd704630u,.island=0x100fff88u
+};
+static const struct z72_inline_site cloud_f2_info_site={
+    .site=0x104e2806u,.original=0x43f0e92du,.continuation=0x2124b089u,.island=0x100fff80u
+};
+static const struct z72_inline_site cloud_f2_overlay_site={
+    .site=0x104eb9e2u,.original=0x5ff0e92du,.continuation=0x20052700u,.island=0x100fff78u
+};
 
 static u32 cloud_i_draw(u32 widget,u32 predicate);
 
@@ -317,6 +368,17 @@ static void cloud_i_refresh(void)
         FN(0x10635cf7u,void,u32,u32)(root,0x106355dbu);
 }
 
+static void cloud_wheel_label(char label[27],u32 index)
+{
+    cloud_b_label(label,index);
+    char *end=label+(index>=10 ? 4 : 3);
+    *end++=' ';
+    const char *name=cloud_catalog->profiles[index-1].native.name;
+    for(u32 i=0;i<sizeof(cloud_catalog->profiles[0].native.name) && name[i];++i)
+        *end++=name[i];
+    *end=0;
+}
+
 static void cloud_i_wheel_title(u32 position,u32 unused)
 {
     (void)unused;
@@ -328,13 +390,7 @@ static void cloud_i_wheel_title(u32 position,u32 unused)
     if(!cloud_photo_mode() || index>cloud_profile_count)
         return;
     char label[27];
-    cloud_b_label(label,index);
-    char *end=label+(index>=10 ? 4 : 3);
-    *end++=' ';
-    const char *name=cloud_catalog->profiles[index-1].native.name;
-    for(u32 i=0;i<sizeof(cloud_catalog->profiles[0].native.name) && name[i];++i)
-        *end++=name[i];
-    *end=0;
+    cloud_wheel_label(label,index);
 
     /* Use the native named-C title painter for the current B preset. */
     for(u32 plane=0;plane<2;++plane) {
@@ -359,6 +415,20 @@ static void cloud_i_wheel_save(void)
     }
 }
 
+static void cloud_wheel_select(u32 position,u32 stock,u32 slots)
+{
+    u32 index=position<stock ? 0 : position-stock+1;
+    if(!index) {
+        u32 slot=position<CLOUD_I_WHEEL_STOCK_BASES ? position :
+                 CLOUD_HALF(slots+2*(position-CLOUD_I_WHEEL_STOCK_BASES));
+        FN(0x1063c7e1u,u32,u32,u32)(0x525u,slot);
+    }
+    cloud_confirmed=index;
+    cloud_preview(index);
+    cloud_restore_pending=index ? CLOUD_RESTORE_WAITING : CLOUD_RESTORE_DONE;
+    cloud_restore_last_attempt=FN(0x1062e59du,u32,void)();
+}
+
 static u32 cloud_i_wheel_step(u32 key,u32 steps)
 {
     u32 count=cloud_i_wheel_stock+cloud_profile_count;
@@ -370,17 +440,8 @@ static u32 cloud_i_wheel_step(u32 key,u32 steps)
     u32 next=cloud_i_wheel_position+(forward ? steps : count-steps);
     if(next>=count)
         next-=count;
-    u32 index=next<cloud_i_wheel_stock ? 0 : next-cloud_i_wheel_stock+1;
-    if(!index) {
-        u32 slot=next<CLOUD_I_WHEEL_STOCK_BASES ? next :
-                 CLOUD_HALF(CLOUD_I_WHEEL_SLOTS+2*(next-CLOUD_I_WHEEL_STOCK_BASES));
-        FN(0x1063c7e1u,u32,u32,u32)(0x525u,slot);
-    }
-    cloud_confirmed=index;
-    cloud_preview(index);
-    cloud_restore_pending=index ? CLOUD_RESTORE_WAITING : CLOUD_RESTORE_DONE;
-    cloud_i_wheel_changed_at=FN(0x1062e59du,u32,void)();
-    cloud_restore_last_attempt=cloud_i_wheel_changed_at;
+    cloud_wheel_select(next,cloud_i_wheel_stock,CLOUD_I_WHEEL_SLOTS);
+    cloud_i_wheel_changed_at=cloud_restore_last_attempt;
     cloud_i_wheel_dirty=1;
     cloud_i_wheel_position=next;
 
@@ -390,6 +451,293 @@ static u32 cloud_i_wheel_step(u32 key,u32 steps)
     cloud_i_wheel_title(next,0);
     cloud_i_refresh();
     return 1;
+}
+
+static int cloud_shortcut_active(void)
+{
+    return WORD(CLOUD_I_WHEEL_SCENE_SLOT)==CLOUD_SHORTCUT_SCENE && WORD(CLOUD_SHORTCUT_GUI+0x18) &&
+           WORD(CLOUD_SHORTCUT_SCENE+0x10)==CLOUD_SHORTCUT_MODEL &&
+           __atomic_load_n(&WORD(CLOUD_SHORTCUT_MODEL+0x14),__ATOMIC_ACQUIRE)==(u32)cloud_shortcut_icons;
+}
+
+int cloud_shortcut_owns_lock(void)
+{
+    return cloud_shortcut_opening || cloud_shortcut_active();
+}
+
+static void cloud_shortcut_title(u32 position,u32 unused)
+{
+    (void)position;
+    (void)unused;
+    if(cloud_shortcut_position<cloud_shortcut_stock) {
+        FN(CLOUD_SHORTCUT_NATIVE_TITLE,void,u32)(cloud_shortcut_position);
+        return;
+    }
+    u32 root=FN(0x1058c209u,u32,void)();
+    if(!root) return;
+    char label[27];
+    u32 text[0x98/4]={0};
+    u32 layout=CLOUD_SHORTCUT_GUI+0xd2u;
+    u32 slot=CLOUD_BYTE(layout),font=CLOUD_BYTE(layout+4u);
+    cloud_wheel_label(label,cloud_shortcut_position-cloud_shortcut_stock+1);
+    FN(0x10587e9du,void,u32)(root);
+    FN(0x10636a07u,void,const char *,u32,u32)(label,slot,font);
+    text[0x18/4]=FN(0x10636aedu,u32,u32)(font);
+    text[0x28/4]=1;
+    text[0x38/4]=FN(0x1058a5d5u,u32,void)();
+    text[0x3c/4]=0x1000;
+    text[0x40/4]=0x2ed;
+    text[0x44/4]=1;
+    FN(0x10587a1fu,void,u32,u32,u32 *,u32)(CLOUD_HALF(layout+2u),slot,text,root);
+    FN(0x10635cf7u,void,u32,u32)(root,0x106355dbu);
+}
+
+static int cloud_shortcut_open(void)
+{
+    u32 stock=WORD(CLOUD_SHORTCUT_MODEL),position=WORD(CLOUD_SHORTCUT_MODEL+8u);
+    if(WORD(CLOUD_SHORTCUT_TITLE)!=CLOUD_SHORTCUT_NATIVE_TITLE ||
+       WORD(CLOUD_SHORTCUT_MODEL+0x14)!=CLOUD_I_WHEEL_ICONS ||
+       stock!=WORD(CLOUD_SHORTCUT_STOCK_COUNT) || stock<CLOUD_I_WHEEL_STOCK_BASES ||
+       stock>CLOUD_PC_NATIVE_ROWS || position>=stock)
+        return 0;
+    /* The native shortcut takes 0x5f before opening its dial scene. */
+    cloud_shortcut_opening=1;
+    cloud_ensure_catalog();
+    cloud_shortcut_opening=0;
+    if(!cloud_profile_count) return 0;
+    u32 index=cloud_requested_profile();
+    if(!index && cloud_restore_pending) index=cloud_confirmed;
+    cloud_shortcut_stock=stock;
+    cloud_shortcut_position=index ? stock+index-1 : position;
+    for(u32 i=0;i<stock;++i)
+        cloud_shortcut_icons[i]=CLOUD_HALF(CLOUD_I_WHEEL_ICONS+2*i);
+    for(u32 i=0;i<cloud_profile_count;++i)
+        cloud_shortcut_icons[stock+i]=cloud_shortcut_icons[cloud_native_base(i+1)];
+    WORD(CLOUD_SHORTCUT_MODEL)=stock+cloud_profile_count;
+    WORD(CLOUD_SHORTCUT_MODEL+8u)=cloud_shortcut_position;
+    WORD(CLOUD_SHORTCUT_TITLE)=(u32)cloud_shortcut_title;
+    __atomic_store_n(&WORD(CLOUD_SHORTCUT_MODEL+0x14),(u32)cloud_shortcut_icons,__ATOMIC_RELEASE);
+    FN(0x1058b8c7u,void,u32)(CLOUD_SHORTCUT_SCENE);
+    return 1;
+}
+
+static const struct cloud_f2_view *cloud_f2_visible(void)
+{
+    const struct cloud_f2_view *view;
+    switch(WORD(CLOUD_I_WHEEL_SCENE_SLOT)) {
+    case CLOUD_F2_INFO_SCENE: {
+        u32 mode=CLOUD_BYTE(0xb18216d5u);
+        if(mode!=8 && mode!=16) return 0;
+        view=&cloud_f2_info;
+        break;
+    }
+    case CLOUD_F2_OVERLAY_SCENE:
+        if(CLOUD_BYTE(0xb18235d4u)!=9) return 0;
+        view=&cloud_f2_overlay;
+        break;
+    default:
+        return 0;
+    }
+    return WORD(view->scene+0x10)==view->model ? view : 0;
+}
+
+static int cloud_f2_current(const struct cloud_f2_view *view)
+{
+    u32 app=CLOUD_BYTE(0xb1821b18u);
+    return view==&cloud_f2_info ? app==9 : app==0x18 || app==0x1a;
+}
+
+static int cloud_f2_select(int steps)
+{
+    if(!steps || !cloud_photo_mode()) return 0;
+    u32 count=cloud_f2_stock+cloud_profile_count;
+    u32 moves=steps<0 ? (u32)-steps : (u32)steps;
+    while(moves>=count) moves-=count;
+    if(!moves) return 0;
+    u32 position=cloud_f2_position+(steps>0 ? moves : count-moves);
+    if(position>=count) position-=count;
+    cloud_f2_position=position;
+    if(position<cloud_f2_stock) cloud_f2_native_position=position;
+    cloud_wheel_select(position,cloud_f2_stock,(u32)cloud_f2_slots);
+    cloud_shortcut_pending=1;
+    return (int)moves;
+}
+
+static void cloud_f2_close(void)
+{
+    const struct cloud_f2_view *view=cloud_f2_bound;
+    if(!view) return;
+    u32 input=__atomic_load_n(&cloud_f2_input,__ATOMIC_RELAXED);
+    input=__atomic_exchange_n(&cloud_f2_input,(input&0xffff0000u)+0x10000u,__ATOMIC_ACQ_REL);
+    cloud_f2_select((short)input);
+    if(WORD(view->model+0x14)==(u32)cloud_f2_icons) {
+        WORD(view->model)=cloud_f2_stock;
+        WORD(view->model+8u)=cloud_f2_native_position;
+        WORD(view->model+0x14)=CLOUD_I_WHEEL_ICONS;
+    }
+    cloud_f2_bound=0;
+}
+
+static void cloud_f2_request_update(void)
+{
+    /* GuiMnu handles 0x1b by calling the active application's update slot. */
+    FN(0x104bd99fu,void,u32,u32)(0x1bu,0);
+    FN(0x10634089u,void,u32,u32)(FN(0x10634031u,u32,void)(),0x80u);
+}
+
+static void cloud_f2_draw(void)
+{
+    const struct cloud_f2_view *view=cloud_f2_visible();
+    if(view && cloud_picker_ready() && cloud_photo_mode() &&
+       (cloud_shortcut_hooks&(view==&cloud_f2_info ? CLOUD_HOOK_INFO : CLOUD_HOOK_OVERLAY)) &&
+       WORD(view->model+0x14)==CLOUD_I_WHEEL_ICONS &&
+       (FN(0x1063c7d5u,u32,u32)(0x168cu)!=1u || FN(0x1063c7d5u,u32,u32)(0xc1fu)==1u)) {
+        u32 stock=WORD(view->model),position=WORD(view->model+8u);
+        if(stock>=CLOUD_I_WHEEL_STOCK_BASES && stock<=CLOUD_PC_NATIVE_ROWS && position<stock) {
+            cloud_f2_close();
+            cloud_ensure_catalog();
+            if(cloud_profile_count) {
+                u32 index=cloud_requested_profile();
+                if(!index && cloud_restore_pending) index=cloud_confirmed;
+                cloud_f2_stock=stock;
+                cloud_f2_native_position=position;
+                cloud_f2_position=index ? stock+index-1 : position;
+                for(u32 i=0;i<stock;++i)
+                    cloud_f2_icons[i]=CLOUD_HALF(CLOUD_I_WHEEL_ICONS+2*i);
+                for(u32 i=0;i<stock-CLOUD_I_WHEEL_STOCK_BASES;++i)
+                    cloud_f2_slots[i]=CLOUD_HALF(view->slots+2*i);
+                for(u32 i=0;i<cloud_profile_count;++i)
+                    cloud_f2_icons[stock+i]=cloud_f2_icons[cloud_native_base(i+1)];
+                WORD(view->model)=stock+cloud_profile_count;
+                WORD(view->model+8u)=cloud_f2_position;
+                WORD(view->model+0x14)=(u32)cloud_f2_icons;
+                cloud_f2_bound=view;
+                cloud_f2_title_pending=index!=0;
+                __atomic_fetch_add(&cloud_f2_input,0x10000u,__ATOMIC_RELEASE);
+                if(cloud_f2_title_pending) cloud_f2_request_update();
+            }
+        }
+    }
+    FN(0x1058b30bu,void,void)();
+}
+
+static int cloud_f2_update(const struct cloud_f2_view *view)
+{
+    if(cloud_f2_bound!=view || cloud_f2_visible()!=view ||
+       WORD(view->model+0x14)!=(u32)cloud_f2_icons || !cloud_photo_mode()) return 0;
+    int steps=(short)__atomic_fetch_and(&cloud_f2_input,0xffff0000u,__ATOMIC_ACQ_REL);
+    int moves=cloud_f2_select(steps);
+    if(moves) {
+        for(int i=0;i<moves;++i)
+            FN(0x1058be99u,void,u32)(steps>0 ? 0x42u : 0x41u);
+        FN(0x1058b30bu,void,void)();
+    }
+    if(moves || cloud_f2_title_pending) {
+        cloud_f2_title_pending=0;
+        if(cloud_f2_position<cloud_f2_stock) {
+            FN(view->title,void,u32)(cloud_f2_position);
+        } else {
+            char label[27];
+            cloud_wheel_label(label,cloud_f2_position-cloud_f2_stock+1);
+            if(view==&cloud_f2_info) FN(0x104e2f25u,void,u32,const char *)(1,label);
+            else FN(0x104eada5u,void,const char *)(label);
+        }
+    }
+    return 1;
+}
+
+__attribute__((naked,noinline,aligned(4)))
+static void cloud_f2_info_original(void)
+{
+    __asm__ volatile("push.w {r4-r9,lr}\n ldr.w pc,[pc,#0]\n .word 0x104e280b");
+}
+
+__attribute__((naked,noinline,aligned(4)))
+static void cloud_f2_overlay_original(void)
+{
+    __asm__ volatile("push.w {r4-r12,lr}\n ldr.w pc,[pc,#0]\n .word 0x104eb9e7");
+}
+
+static void cloud_f2_info_update(void)
+{
+    if(!cloud_f2_update(&cloud_f2_info)) cloud_f2_info_original();
+}
+
+static void cloud_f2_overlay_update(void)
+{
+    if(!cloud_f2_update(&cloud_f2_overlay)) cloud_f2_overlay_original();
+}
+
+void cloud_shortcut_save(void)
+{
+    if(cloud_f2_bound && (!cloud_f2_current(cloud_f2_bound) || cloud_f2_visible()!=cloud_f2_bound))
+        cloud_f2_close();
+    if(cloud_shortcut_active()) return;
+    if(WORD(CLOUD_SHORTCUT_MODEL+0x14)==(u32)cloud_shortcut_icons) {
+        WORD(CLOUD_SHORTCUT_MODEL)=cloud_shortcut_stock;
+        WORD(CLOUD_SHORTCUT_MODEL+8u)=WORD(CLOUD_SHORTCUT_STOCK_POSITION);
+        __atomic_store_n(&WORD(CLOUD_SHORTCUT_MODEL+0x14),CLOUD_I_WHEEL_ICONS,__ATOMIC_RELEASE);
+        if(WORD(CLOUD_SHORTCUT_TITLE)==(u32)cloud_shortcut_title)
+            WORD(CLOUD_SHORTCUT_TITLE)=CLOUD_SHORTCUT_NATIVE_TITLE;
+    }
+    if(cloud_shortcut_pending) {
+        cloud_save_selection(cloud_confirmed);
+        cloud_shortcut_pending=0;
+    }
+}
+
+__attribute__((naked,noinline,aligned(4)))
+static u32 cloud_shortcut_original(u32 key,u32 wrap,u32 mode,u32 *steps)
+{
+    __asm__ volatile("push.w {r3-r9,lr}\n ldr.w pc,[pc,#0]\n .word 0x10604ce1");
+}
+
+static u32 cloud_shortcut_key(u32 key,u32 wrap,u32 mode,u32 *steps)
+{
+    u32 caller=(u32)__builtin_return_address(0);
+    if((caller!=0x105877d3u && caller!=0x10587b2bu) || !cloud_picker_ready() || !cloud_photo_mode() ||
+       WORD(CLOUD_I_WHEEL_SCENE_SLOT)!=CLOUD_SHORTCUT_SCENE || !WORD(CLOUD_SHORTCUT_GUI+0x18) ||
+       WORD(CLOUD_SHORTCUT_SCENE+0x10)!=CLOUD_SHORTCUT_MODEL ||
+       FN(0x106020edu,u32,void)()!=0x15u ||
+       (FN(0x1063c7d5u,u32,u32)(0x168cu)==1u && FN(0x1063c7d5u,u32,u32)(0xc1fu)!=1u) ||
+       (!cloud_shortcut_active() && !cloud_shortcut_open()))
+        return cloud_shortcut_original(key,wrap,mode,steps);
+    if(key<0x41u || key>0x44u) return 0;
+    u32 count=cloud_shortcut_stock+cloud_profile_count;
+    u32 next=cloud_shortcut_position+(key==0x42u || key==0x43u ? 1u : count-1u);
+    if(next>=count) next-=count;
+    cloud_shortcut_position=next;
+    cloud_wheel_select(next,cloud_shortcut_stock,CLOUD_I_WHEEL_SLOTS);
+    cloud_shortcut_pending=1;
+    *steps=1;
+    return 1;
+}
+
+__attribute__((naked,noinline,aligned(4)))
+static void cloud_shortcut_worker_original(int main,int sub)
+{
+    __asm__ volatile("push.w {r4-r11,lr}\n ldr.w pc,[pc,#0]\n .word 0x102a5599");
+}
+
+static void cloud_shortcut_worker(int main,int sub)
+{
+    if(cloud_photo_mode()) {
+        if(cloud_shortcut_active()) return;
+        u32 input=__atomic_load_n(&cloud_f2_input,__ATOMIC_ACQUIRE);
+        const struct cloud_f2_view *view=cloud_f2_visible();
+        if((input&0x10000u) && view && cloud_f2_current(view) &&
+           WORD(view->model+0x14)==(u32)cloud_f2_icons) {
+            u32 generation=input&0xffff0000u;
+            do {
+                u32 next=generation|(unsigned short)(input+(u32)main+(u32)sub);
+                if(__atomic_compare_exchange_n(&cloud_f2_input,&input,next,0,__ATOMIC_RELEASE,__ATOMIC_ACQUIRE)) {
+                    if(next!=generation) cloud_f2_request_update();
+                    return;
+                }
+            } while((input&0xffff0000u)==generation);
+        }
+    }
+    cloud_shortcut_worker_original(main,sub);
 }
 
 static int cloud_i_consume(u32 key,u32 *result)
@@ -794,6 +1142,19 @@ int cloud_menu_ready(void)
 
 void cloud_install_menu(void)
 {
+    u32 worker=(u32)cloud_shortcut_worker;
+    if(cloud_install_hook(&cloud_shortcut_worker_site,worker,1)) {
+        cloud_shortcut_hooks=CLOUD_HOOK_WORKER;
+        if(cloud_install_hook(&cloud_shortcut_key_site,(u32)cloud_shortcut_key,1))
+            cloud_shortcut_hooks|=CLOUD_HOOK_LEGACY;
+        if(cloud_install_hook(&cloud_f2_draw_site,(u32)cloud_f2_draw,0)) {
+            cloud_shortcut_hooks|=CLOUD_HOOK_DRAW;
+            if(cloud_install_hook(&cloud_f2_info_site,(u32)cloud_f2_info_update,1))
+                cloud_shortcut_hooks|=CLOUD_HOOK_INFO;
+            if(cloud_install_hook(&cloud_f2_overlay_site,(u32)cloud_f2_overlay_update,1))
+                cloud_shortcut_hooks|=CLOUD_HOOK_OVERLAY;
+        }
+    }
     __atomic_store_n(&WORD(CLOUD_PC_APP+0xc),(u32)cloud_picker_open,__ATOMIC_RELEASE);
     __atomic_store_n(&WORD(CLOUD_PC_APP+0x10),(u32)cloud_picker_close,__ATOMIC_RELEASE);
     __atomic_store_n(&WORD(CLOUD_PC_APP+0x18),(u32)cloud_picker_event,__ATOMIC_RELEASE);
@@ -803,8 +1164,21 @@ static const struct z72_photo_i_client photo_i={
     .consume_input=cloud_i_consume,.notify=cloud_i_notify,.consume_picture_key=cloud_picture_key
 };
 
+static void cloud_diagnostics(struct z72_diagnostic_log *log)
+{
+    z72_diagnostics_u32(log,"picker_ready",cloud_picker_ready());
+    z72_diagnostics_u32(log,"profiles",cloud_profile_count);
+    z72_diagnostics_u32(log,"selected",cloud_confirmed);
+    z72_diagnostics_u32(log,"shortcut_hooks",cloud_shortcut_hooks);
+}
+
+static const struct z72_diagnostics_source diagnostics={
+    .section="flexible_color",.collect=cloud_diagnostics
+};
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_flexible_color={
     .photo_i=&photo_i,
+    .diagnostics=&diagnostics,
     .update_live=cloud_before_live_update,
     .after_live=cloud_restore_selection,
     .before_live_idle=cloud_before_live_update,
