@@ -83,7 +83,13 @@ void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup)
         const struct z72_feature_setup *entry=z72_feature_registry[i]->setup;
         if (!entry || entry->group!=setup->group) continue;
         if (entry==setup) {
-            setup_set_row_status(SETUP_PAGE,&menu.rows[row][5],row,setup->value());
+            z72_u32 *item=menu.rows[row];
+            z72_u32 value;
+            if ((item[4]&8u) && setup->value_text_slot) {
+                value=setup->value_text_slot();
+                if (!value) return;
+            } else value=setup->value();
+            setup_set_row_status(SETUP_PAGE,&item[5],row,value);
             return;
         }
         ++row;

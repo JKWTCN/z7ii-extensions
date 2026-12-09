@@ -56,6 +56,11 @@ The movie portrait layout, including the audio meters, WIDE indicator, and track
 
 ## 版本更新 / Version history
 
+### v0.32.0
+
+- 修复照片 i 菜单 AF 区域选择页在竖拍时无法左右移动的问题。实机已确认两种竖持姿势下均可左右移动选中框，并按 OK 确认。
+- Fixed left/right movement in the portrait photo i-menu AF-area picker. Moving the highlight left and right and confirming with OK were verified on a Z 7II in both portrait orientations.
+
 ### v0.28.1
 
 - 照片竖拍时，即时取景预览指示移至画面左上方，避免遮挡左下角的快门速度。

@@ -10,13 +10,20 @@ enum {
     VFR_AUDIO_VIDEO_COUNT=VFR_AUDIO_STATS+0xa4u,
     VFR_VIDEO_SUBMITTED=0xb1f58f3cu,
     VFR_MUX_WORK=0xb1f58dc8u, VFR_MUX_WORK_OFFSET=0x800u,
+    VFR_MUX_POSITION=0x428u, VFR_MUX_FILE_LIMIT=0x4b8u,
+    VFR_VOLUME_CONFIG=0xb2982518u, VFR_CLOSE_RESERVE=128u<<20,
+    VFR_AAC_PACKET_UNITS=24u, VFR_AAC_UNIT_SAMPLES=1024u,
     VFR_MAX_FRAMES=54000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u
 };
+enum { VFR_STOP_NATIVE=1, VFR_STOP_DURATION, VFR_STOP_CAPACITY, VFR_STOP_MUX_LOST };
+typedef unsigned long long vfr_u64;
 
 static struct {
     u32 active, start_ms, stop_ms;
     u32 frames, first_frame, failed, mux_written, audio_mode;
     u32 codec_fault, encoder_fault;
+    u32 mux_context;
+    vfr_u64 storage_budget, storage_used;
 } vfr;
 struct vfr_tables {
     u32 timestamps[VFR_MAX_FRAMES];
@@ -24,7 +31,7 @@ struct vfr_tables {
 };
 static struct vfr_tables *vfr_tables;
 static u32 vfr_table_owner;
-static int vfr_prepared,vfr_aac_trim_installed;
+static int vfr_prepared,vfr_aac_trim_installed,vfr_aac_budget_installed;
 
 static int vfr_active(void)
 {
@@ -36,11 +43,32 @@ static int vfr_input_closed(void)
     return __atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)!=0 || stopping();
 }
 
+__attribute__((used,noinline))
+static void vfr_aac_packet_budget(u32 *limit,u32 units)
+{
+    CALL(0x104a4fb7u,void,u32 *)(limit);
+    if (!vfr_active() || vfr.audio_mode!=2u || vfr_input_closed() ||
+        !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE) ||
+        !units || units>VFR_AAC_PACKET_UNITS) return;
+
+    const u32 written=WORD(VFR_AUDIO_STATS+0xa8u), samples=units*VFR_AAC_UNIT_SAMPLES;
+    /* The native writer just dequeued this packet. Its 0x60-byte size table
+     * holds at most 24 access units. Let it write the complete live packet. */
+    if (written<=VFR_MAX_MS*48u-samples && written+samples>*limit)
+        *limit=written+samples;
+}
+
+__attribute__((naked))
+static void vfr_aac_packet_budget_entry(void)
+{
+    /* 104A5064 loads the dequeued AAC unit count into r4. */
+    __asm__ volatile("mov r1,r4\n b.w vfr_aac_packet_budget");
+}
+
 static u32 vfr_aac_trim_notice(u32 task,u32 event)
 {
     /* Reaching the AAC budget during stop must not abort the video drain. */
-    if (vfr_active() && vfr.audio_mode==2u &&
-        __atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)) return 0;
+    if (vfr_active() && vfr.audio_mode==2u && vfr_input_closed()) return 0;
     return CALL(0x103606e5u,u32,u32,u32)(task,event);
 }
 
@@ -99,6 +127,55 @@ static void vfr_encoder_task(u32 events)
     CALL(((u32)vfr_rec_code+VFR_REC_ENTRY)|1u,void,u32)(events);
 }
 
+static vfr_u64 vfr_read_size(u32 address)
+{
+    const u32 high=WORD(address+4u), low=WORD(address);
+    /* A changing high word leaves the previous complete count in effect. */
+    return high==WORD(address+4u) ? ((vfr_u64)high<<32)|low : 0;
+}
+
+static u32 vfr_storage_context(void)
+{
+    const u32 work=WORD(VFR_MUX_WORK), size=WORD(VFR_MUX_WORK+4u);
+    return work && !(work&3u) && size>=VFR_MUX_WORK_OFFSET+0x710u && size<=~work ?
+        work+VFR_MUX_WORK_OFFSET : 0;
+}
+
+static void vfr_use_storage_budget(void)
+{
+    const u32 limit=WORD(ENCODER_ARGS+0x5cu);
+    TRACE(native_limit_ms,limit);
+    const u32 slot=BYTE(VFR_VOLUME_CONFIG+0x88u), volumes=VFR_VOLUME_CONFIG+0x40u;
+    if (!limit || limit>=VFR_LIMIT_MS || slot>1u || WORD(VFR_VOLUME_CONFIG)!=1u ||
+        !WORD(volumes) || !WORD(ENCODER_ARGS+0x54u)) return;
+
+    const u32 volume=volumes+32u*slot;
+    const u32 files=WORD(VFR_VOLUME_CONFIG+0xccu), reserved_files=WORD(VFR_VOLUME_CONFIG+0x90u);
+    const u32 available_files=WORD(volume+0x20u);
+    if (BYTE(volume+8u)!=5u || !BYTE(volume+0x1cu) ||
+        files>available_files || reserved_files>available_files-files) return;
+
+    const u32 context=vfr_storage_context();
+    if (!context || WORD(context+0x430u)!=3840u || WORD(context+0x434u)!=2160u ||
+        !WORD(context+VFR_MUX_FILE_LIMIT+4u)) return;
+    /* 1048FFAC copies the chosen volume's free bytes into the start packet.
+     * Require the corresponding volume snapshot before using its reserve. */
+    const vfr_u64 free=vfr_read_size(ENCODER_ARGS+0x48u);
+    const vfr_u64 volume_free=vfr_read_size(volume+0x10u);
+    const vfr_u64 reserve=(vfr_u64)WORD(VFR_VOLUME_CONFIG+0x94u)+VFR_CLOSE_RESERVE;
+    const vfr_u64 used=vfr_read_size(context+VFR_MUX_POSITION);
+    if (!volume_free || free!=volume_free || free<=reserve || used>=free-reserve ||
+        BYTE(VFR_VOLUME_CONFIG+0x88u)!=slot) return;
+
+    /* The writer is already open. Change only this encoder's ordinary
+     * frame/time stop budget; the muxer keeps its own file size checks. */
+    vfr.mux_context=context;
+    vfr.storage_budget=free-reserve;
+    vfr.storage_used=used;
+    TRACE(storage_budget_mib,(u32)(vfr.storage_budget>>20));
+    WORD(ENCODER_ARGS+0x5cu)=VFR_LIMIT_MS;
+}
+
 static void vfr_rec_clock(u32 *limit_reached)
 {
     CALL(0x1048583fu,void,u32 *)(limit_reached);
@@ -106,7 +183,23 @@ static void vfr_rec_clock(u32 *limit_reached)
     const u32 elapsed=(stop ? stop : tick())-vfr.start_ms;
     const u32 limit=WORD(ENCODER_ARGS+0x5cu);
     WORD(RECORDED_MS)=elapsed;
-    if ((limit && elapsed>=limit) || elapsed>=VFR_LIMIT_MS) *limit_reached=1u;
+    u32 reason=0;
+    if (elapsed>=VFR_LIMIT_MS) reason=VFR_STOP_DURATION;
+    else if (*limit_reached || (limit && elapsed>=limit)) reason=VFR_STOP_NATIVE;
+    else if (!stop && vfr.mux_context) {
+        if (vfr_storage_context()!=vfr.mux_context) reason=VFR_STOP_MUX_LOST;
+        else {
+            const vfr_u64 used=vfr_read_size(vfr.mux_context+VFR_MUX_POSITION);
+            if (used>vfr.storage_used) vfr.storage_used=used;
+            TRACE(storage_used_mib,(u32)(vfr.storage_used>>20));
+            if (vfr.storage_used>=vfr.storage_budget) reason=VFR_STOP_CAPACITY;
+        }
+    }
+    if (reason) {
+        u32 pending=0;
+        __atomic_compare_exchange_n(&trace.stop_condition,&pending,reason,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED);
+        *limit_reached=1u;
+    }
 }
 
 static u32 vfr_be32(u32 address)
@@ -119,7 +212,7 @@ static u32 vfr_audio_samples(u32 context,u32 bytes)
     const u32 entries=vfr_be32(context+0x3acu), table=WORD(context+0x3b0u);
     /* PCM stts entries count 48 kHz samples. AAC-LC entries count
      * access units, each representing 1024 samples at the same rate. */
-    const u32 delta=vfr.audio_mode==2u ? 1024u : 1u;
+    const u32 delta=vfr.audio_mode==2u ? VFR_AAC_UNIT_SAMPLES : 1u;
     const u32 limit=(VFR_MAX_MS*48u)/delta;
     u32 count=WORD(context+0x494u);
     if (entries>64u || (entries && (table<context || table-context>bytes-8u*entries)) ||
@@ -265,6 +358,13 @@ static int vfr_prepare(u32 audio_mode)
         if (z72_inline_call_install(&site,(u32)vfr_aac_trim_notice)!=Z72_INLINE_READY) return 0;
         vfr_aac_trim_installed=1;
     }
+    if (audio_mode==2u && !vfr_aac_budget_installed) {
+        static const struct z72_inline_site site={
+            .site=0x104a506au,.original=0xffa4f7ffu,.continuation=0xf8d5981cu,.island=0x100fff60u
+        };
+        if (z72_inline_call_install(&site,(u32)vfr_aac_packet_budget_entry)!=Z72_INLINE_READY) return 0;
+        vfr_aac_budget_installed=1;
+    }
     if (!vfr_prepared) {
         if (!vfr_build_dispatch((u32)vfr_rec_clock)) return 0;
         vfr_prepared=1;
@@ -298,6 +398,7 @@ static int vfr_arm(u32 audio_mode)
     }
     vfr.audio_mode=audio_mode;
     vfr.start_ms=tick();
+    vfr_use_storage_budget();
     __atomic_store_n(&vfr.active,1u,__ATOMIC_RELEASE);
     __atomic_store_n(&output.enabled,1u,__ATOMIC_RELEASE);
     return 1;

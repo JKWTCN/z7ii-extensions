@@ -6,14 +6,20 @@ typedef z72_u32 u32;
 #define LOAD(a) __atomic_load_n(&(a),__ATOMIC_ACQUIRE)
 #define STORE(a,b) __atomic_store_n(&(a),b,__ATOMIC_RELEASE)
 
-enum { FACE_WIDTH=Z72_SUBJECT_AF_WIDTH,FACE_HEIGHT=Z72_SUBJECT_AF_HEIGHT };
 static struct z72_subject_af_task bird_assist_task;
 
 #define BIRD_CASCADE_TRIAL /* Select the full-frame fixed-point operators in this unit. */
 #include "bird_cascade_live.h"
+#include "bird_fixed_parallel.h"
+
+static int bird_detect(const unsigned char *frame,const struct z72_subject_af_roi *roi,
+                       u32 epoch,struct z72_subject_af_hit *hit)
+{
+    return bird_cascade_detect(frame,roi,epoch,z72_subject_af_current,hit);
+}
 
 const struct z72_subject_af_detector bird_detector={
-    .detect=bird_fixed_detect,.max_patch=24
+    .detect=bird_detect,.max_patch=24,.peer_model=Z72_SUBJECT_AF_BIRD
 };
 
 int bird_af_prepare(void)

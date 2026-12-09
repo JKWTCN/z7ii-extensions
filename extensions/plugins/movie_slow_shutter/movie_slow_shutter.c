@@ -204,6 +204,10 @@ static void encoder_task(u32 events)
         TRACE(mux_video_ticks,0u);
         TRACE(mux_frame,0u);
         TRACE(mux_interval_ms,0u);
+        TRACE(native_limit_ms,0u);
+        TRACE(storage_budget_mib,0u);
+        TRACE(storage_used_mib,0u);
+        TRACE(stop_condition,0u);
     }
     /* The native task dispatches event bits, including a coalesced start. */
     if ((events&1u) && !powering_off() && !BYTE(RAW_ENCODER_PHASE) && !WORD(PENDING_STOP) &&

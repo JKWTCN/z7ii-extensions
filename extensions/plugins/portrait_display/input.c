@@ -43,7 +43,24 @@ static u32 picture_key(u32 key)
     return external_key(1,key);
 }
 
-const struct z72_photo_i_client portrait_photo_i={.map_picture_key=picture_key};
+static u32 rotate_setting_direction(u32 direction,u32 layout)
+{
+    if (layout==UPSIDE_DOWN) return direction^1u;
+    static const unsigned char rotated[2][4]={{3,2,0,1},{2,3,1,0}};
+    return rotated[layout-1][direction];
+}
+
+static u32 photo_setting_direction(u32 direction)
+{
+    u32 layout=menu_orientation();
+    if (is_rotated(layout) && (WORD(DISPLAY_OUTPUTS)&7u)==1 && current_page()==SETTING)
+        return rotate_setting_direction(direction,layout);
+    return direction;
+}
+
+const struct z72_photo_i_client portrait_photo_i={
+    .map_picture_key=picture_key,.map_setting_direction=photo_setting_direction
+};
 
 static void color_key(u32 key) { CALL(COLOR_KEY,void,u32)(external_key(10,key)); }
 static void color_detail_key(u32 key) { CALL(COLOR_DETAIL_KEY,void,u32)(external_key(14,key)); }
@@ -150,11 +167,8 @@ static u32 portrait_nav(u32 direction)
     u32 layout=menu_orientation();
     if (!is_rotated(layout) || direction>=4 || (WORD(DISPLAY_OUTPUTS)&7u)!=1)
         return stock(direction);
-    if (layout==UPSIDE_DOWN && (grid_page(page) || page==SETTING)) return stock(direction^1u);
-    if (page==SETTING) {
-        static const unsigned char rotated[2][4]={{3,2,0,1},{2,3,1,0}};
-        return stock(rotated[layout-1][direction]);
-    }
+    if (page==SETTING) return stock(rotate_setting_direction(direction,layout));
+    if (layout==UPSIDE_DOWN && grid_page(page)) return stock(direction^1u);
     if (page!=GRID || BYTE(I_MENU_STATE)!=0 || mode!=0 || WORD(NAV_COUNT)!=12)
         return stock(direction);
     u32 current=CALL(0x10601e77,u32,void)();

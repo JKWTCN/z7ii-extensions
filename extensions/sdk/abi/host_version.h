@@ -46,7 +46,7 @@ static inline int z72_r4_load_slot(void)
 
 enum z72_host_revision {
     Z72_HOST_UNKNOWN, Z72_HOST_R1, Z72_HOST_R2, Z72_HOST_R3,
-    Z72_HOST_R4, Z72_HOST_R4_DEV, Z72_HOST_R4_CFB
+    Z72_HOST_R4, Z72_HOST_R4_DEV, Z72_HOST_R4_CFB, Z72_HOST_R5
 };
 
 static inline enum z72_host_revision z72_host_detect(void)
@@ -60,6 +60,7 @@ static inline enum z72_host_revision z72_host_detect(void)
         if (z72_is_release_r4(size)) return Z72_HOST_R4;
         if (z72_host_code_hash(1848u)==0xce8202c0u) return Z72_HOST_R4_CFB;
         if (z72_host_code_hash(2604u)==0x902ef339u) return Z72_HOST_R4_DEV;
+        if (z72_host_code_hash(3236u)==0x638b83f7u) return Z72_HOST_R5;
     }
     return Z72_HOST_UNKNOWN;
 }
@@ -70,7 +71,7 @@ static inline int z72_host_load_slot(void)
 {
     switch (z72_host_detect()) {
     case Z72_HOST_R1: case Z72_HOST_R2: case Z72_HOST_R3: return Z72_LOAD_SLOT_SD;
-    case Z72_HOST_R4: case Z72_HOST_R4_DEV: return z72_r4_load_slot();
+    case Z72_HOST_R4: case Z72_HOST_R4_DEV: case Z72_HOST_R5: return z72_r4_load_slot();
     default: return Z72_LOAD_SLOT_UNKNOWN;
     }
 }
@@ -83,6 +84,14 @@ static inline const unsigned short *z72_r4_host_label(void)
     return u"Host: 1.70-r4 | BIN: unknown";
 }
 
+static inline const unsigned short *z72_r5_host_label(void)
+{
+    const int slot=z72_r4_load_slot();
+    if (slot==Z72_LOAD_SLOT_SD) return u"Host: 1.70-r5 | BIN: SD";
+    if (slot==Z72_LOAD_SLOT_CFB) return u"Host: 1.70-r5 | BIN: CFB";
+    return u"Host: 1.70-r5 | BIN: unknown";
+}
+
 static inline const unsigned short *z72_host_version_label(void)
 {
     switch (z72_host_detect()) {
@@ -92,6 +101,7 @@ static inline const unsigned short *z72_host_version_label(void)
     case Z72_HOST_R4: return z72_r4_host_label();
     case Z72_HOST_R4_DEV: return u"Host: 1.70-r4 dev";
     case Z72_HOST_R4_CFB: return u"Host: 1.70-r4 CFB";
+    case Z72_HOST_R5: return z72_r5_host_label();
     default: return u"Host: unknown";
     }
 }

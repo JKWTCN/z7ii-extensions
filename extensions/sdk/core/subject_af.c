@@ -190,7 +190,7 @@ static void subject_worker(void *unused)
                 last_epoch=epoch;
                 if (detector->hint) subject_follow_hint(detector,epoch,z72_subject_af_tick());
                 struct z72_subject_af_hit hit;
-                if (detector->detect(snapshot,&sample.roi,epoch,&hit)>0)
+                if (z72_subject_af_run_detector(detector,snapshot,&sample.roi,epoch,&hit)>0)
                     subject_follow_offer(detector,epoch,sample.tick,z72_subject_af_tick(),&hit);
             }
             STORE(input_state,INPUT_IDLE);

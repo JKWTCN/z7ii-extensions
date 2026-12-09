@@ -41,6 +41,8 @@ struct z72_feature_setup {
     const struct z72_movie_options *options;
     const struct setup_switch_menu *(*prepare)(z72_u32 text,z72_u32 *status,z72_u32 row,
                                                 z72_open_setup_choice open);
+    /* Publish right-column text and return its native slot, or zero to use value(). */
+    z72_u32 (*value_text_slot)(void);
 };
 
 struct z72_icon_resource {

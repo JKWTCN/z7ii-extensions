@@ -4,11 +4,15 @@
 
 取景时黄色框标出模型检测到的飞机。半按快门或按 AF-ON 时，相机使用飞机中心附近的候选对焦。独立区域选择保存在加载模块的卡上的 `EXTENSIONS/AIRDEV.CFG`。
 
+使用副 E6 推理的条件及操作见[双 EXPEED 6 安装与构建](bird-af.md#v0320-双-expeed-6--dual-expeed-6)。
+
 ## English
 
 In photo AF-S or AF-C, choose **Auto-area AF (aircraft)** or **Wide-area AF (aircraft)** from **Photo Shooting Menu → AF-area mode** or the **i** menu. Wide-area AF uses candidates whose centers are inside the selected area. For a resizable search area, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Aircraft**. The aircraft modes also support command-dial selection and f2 AF-area shortcuts.
 
 The yellow box shows the aircraft detected in live view. Half-press the shutter-release button or press AF-ON to focus near its center. The dedicated AF area selection is stored in `EXTENSIONS/AIRDEV.CFG` on the module card.
+
+To run detection on the second processor, see [dual EXPEED 6 setup and build instructions](bird-af.md#v0320-双-expeed-6--dual-expeed-6).
 
 ## 离线评估 / Offline evaluation
 
@@ -23,7 +27,7 @@ The model takes 384×256 grayscale frames with an 8-pixel output stride and a Q9
 
 留出测试中，飞机标注框长边小于 8 像素的 117 帧没有有效框，长边至少 16 像素的 3,975 帧框召回为 42.82%。这里的尺寸以 384×256 输入为准。
 
- In the held-out test, none of the 117 frames with aircraft smaller than 8 pixels along the longest box edge had a qualifying box. Recall was 42.82% on 3,975 frames where that edge was at least 16 pixels in the 384×256 input.
+In the held-out test, none of the 117 frames with aircraft smaller than 8 pixels along the longest box edge had a qualifying box. Recall was 42.82% on 3,975 frames where that edge was at least 16 pixels in the 384×256 input.
 
 ## 实机画面 / On-camera examples
 
@@ -35,3 +39,15 @@ The model takes 384×256 grayscale frames with an 8-pixel output stride and a Q9
 | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | ![大型运输机 / Transport aircraft](images/aircraft-af/transport-aircraft.jpg)                   | ![客机 / Passenger jet](images/aircraft-af/passenger-jet.jpg)                                                                 |
 | ![远处飞机编队 / Distant aircraft formation](images/aircraft-af/distant-aircraft-formation.jpg) | ![宽区域内的编队与红色搜索边框 / Aircraft formation in the red wide-area outline](images/aircraft-af/wide-area-formation.jpg) |
+
+## 版本更新 / Version history
+
+### v0.32.0
+
+- 可在 `1.70-r5` 上使用副 E6 识别飞机，与鸟类和车辆共用一份 `Z72SLV.BIN`。ARM 回放的 30 组同帧、同区域对照中有 16 组检出，主副侧的检出结果和框坐标全部一致。飞机的副侧推理仍待实机确认。
+- Host firmware `1.70-r5` supports aircraft detection on the second EXPEED 6. Aircraft, Bird, and Vehicle AF share one `Z72SLV.BIN`. ARM replay found 16 detections in 30 matched frame-and-region cases, with identical detections and box coordinates on both processors. On-camera verification of aircraft offload is pending.
+
+### v0.30.0
+
+- 照片 AF-S／AF-C 新增飞机识别，支持自动区域、宽区域、C1／C2 和 f2 AF 区域快捷切换。
+- Added aircraft detection in photo AF-S and AF-C, with auto-area, wide-area, C1/C2, and f2 AF-area shortcuts.

@@ -10,6 +10,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | [取景网格](docs/framing-grid.md)                          | 关闭、2×2、3×3、4×4、黄金分割，支持保存设置                                                                                                | 已实机验证 |
 | [直方图与水平仪同显](docs/histogram-horizon.md)           | 照片模式下，后屏和电子取景器均可同时显示实时直方图与水平仪                                                                                    | 已实机验证 |
+| [水平仪样式](docs/virtual-horizon.md) | 设定菜单可选中央 Type A、边缘标尺 Type B 和原厂 Type C，右侧显示当前样式 | 已实机验证 |
 | [后屏竖拍界面](docs/portrait-ui.md)                       | 照片／视频拍摄信息、音频电平、i 菜单和直方图随相机方向转正                                                                                    | 已实机验证 |
 | [倒置照片回放](docs/inverted-playback.md)                 | JPG／NEF 自动转正，播放菜单提供独立开关，默认开启                                                                                             | 已实机验证 |
 | [照片拍摄加亮显示](docs/photo-highlights.md)              | LCD 与取景器的独立照片斑马纹，支持两种图案和八档阈值                                                                                          | 已实机验证 |
@@ -68,13 +69,13 @@ Wi-Fi 设置的[使用限制与风险声明](docs/wifi-settings.md#important-lim
 
 ## 查看模块和宿主固件版本
 
-「设定菜单 → 自定义固件版本」显示模块和宿主版本。使用 `1.70-r4` 时，`BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。 [版本页说明](docs/firmware-version.md)
+「设定菜单 → 自定义固件版本」显示模块和宿主版本。使用 `1.70-r4` 或 `1.70-r5` 时，`BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。 [版本页说明](docs/firmware-version.md)
 
 ![宿主固件版本](docs/images/host-firmware-version.jpg)
 
 ## 使用
 
-使用扩展前须安装本仓库提供的加载宿主。`1.70-r4` 支持从 SD 或 CFexpress Type B 卡加载，旧版宿主从 SD 加载。安装宿主后，更新模块只需替换卡上的 `Z72APP.BIN`。 [下载 Windows 宿主固件生成器](releases/build-master.exe)
+使用扩展前须安装本仓库提供的加载宿主。`1.70-r4` 和 `1.70-r5` 支持从 SD 或 CFexpress Type B 卡加载，旧版宿主从 SD 加载。使用 `1.70-r5` 时，可在同一卡根目录放置配对的 `Z72SLV.BIN`，让鸟类、飞机和车辆 AF 使用副 E6。 [下载 Windows 宿主固件生成器](releases/build-master.exe) · [双 E6 主体 AF](docs/bird-af.md#v0320-双-expeed-6--dual-expeed-6)
 
 如果要自己构建固件升级包的生成方法见[构建](#构建)。
 
@@ -84,7 +85,7 @@ Wi-Fi 设置的[使用限制与风险声明](docs/wifi-settings.md#important-lim
 
 [最新发布包](releases/latest/) · [版本号](releases/latest/VERSION) · [SHA-256 校验](releases/latest/SHA256SUMS)
 
-双卡都已就绪且都有 BIN 时，`1.70-r4` 优先加载 SD 上的模块。配置和配套文件始终跟随本次加载模块的卡。
+双卡都已就绪且都有 `Z72APP.BIN` 时，`1.70-r4` 和 `1.70-r5` 优先加载 SD 上的模块。配置和配套文件始终跟随本次加载模块的卡。
 
 替换或移除模块请完整断电。只加载可信模块。
 
@@ -96,11 +97,13 @@ Wi-Fi 设置的[使用限制与风险声明](docs/wifi-settings.md#important-lim
 python -B extensions/build_modules.py --output artifacts/Z72APP.BIN
 ```
 
+同时构建副 E6 模块时，添加 `--slave-output artifacts/Z72SLV.BIN`。
+
 `host/` 为宿主源码，`extensions/plugins/` 为功能实现，`extensions/sdk/` 为模块 SDK，包含共享接口和链接脚本。 [构建清单](extensions/build_modules.py)
 
 `1.70-r4` 宿主支持最大 **4 MiB 的 `Z72APP.BIN` 文件**，镜像与 BSS 合计最大 **12 MiB**。
 
-独立 Windows 图形界面程序可直接下载 [build-master.exe](releases/build-master.exe)（[SHA-256 校验](releases/SHA256SUMS)）。程序按 Windows 显示语言自动选择中文或英文，提供原厂固件和输出位置选择，内置二进制补丁与升级包校验逻辑，生成完整升级包和 JSON 校验报告。Rust 源码位于 `tools/build-master`。
+[build-master.exe](releases/build-master.exe)（[SHA-256 校验](releases/SHA256SUMS)）现在生成 `1.70-r5` 双 E6 宿主。程序按 Windows 显示语言自动选择中文或英文，生成完整升级包和 JSON 校验报告。副模块启动已通过 SD 卡实机验证，鸟类和车辆识别的副侧推理已分别在 CFexpress 上通过实机验证。Rust 源码位于 `tools/build-master`。
 
 在 Windows 上使用 Rust 编译桌面程序：
 
@@ -112,23 +115,21 @@ Pop-Location
 
 运行 `tools/build-master/target/release/build-master.exe`，选择原版 C 1.70 升级包和新的输出文件名，点击“生成宿主固件”。Windows x64 MSVC 构建使用静态 C 运行库。
 
-使用 Python 3.12，`tools/build-master.py` 可直接对原版 C 1.70 升级包应用已验证宿主的二进制补丁，生成完整可刷入升级包及 JSON 校验报告：
+使用 Python 3.12 和 LLVM `clang`、`ld.lld`、`llvm-objcopy`、`llvm-nm`，`tools/build-master.py` 从当前宿主源码生成 `1.70-r5` 双 E6 升级包及 JSON 校验报告：
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
 python -B tools/build-master.py --stock-package "path/to/original/Z7_2_0170.bin" --output artifacts/Z7_2_0170.bin
 ```
 
-此命令使用内置补丁复现当前发布的 `1.70-r4` 宿主，只依赖 Python 标准库。
-
-编译宿主源码可使用 `tools/build.py`，生成相同的完整固件升级包。需要精确匹配的原版 C 1.70 升级包，以及 LLVM `clang`、`ld.lld`、`llvm-objcopy`、`llvm-nm`：
+`tools/build.py` 提供相同的 r5 完整升级包构建入口：
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
 python -B tools/build.py --stock-package "path/to/original/Z7_2_0170.bin" --output artifacts/Z7_2_0170.bin
 ```
 
-两个脚本都在内部提取主固件并复用已验证发布包的公开头部校验值，强制核对输入、生成的宿主及完整输出的 SHA-256，再重新解包核对所有成员。固定校验值仅适用于当前发布版本，因此宿主构建发生变化时会拒绝输出。输出文件必须不存在。仓库不包含原版固件或生成的升级包。
+两个入口都从原厂包提取主、副 E6 成员，核对输入、生成的双 E6 镜像及完整输出的 SHA-256，再重新解包核对所有成员。固定头部校验值仅绑定当前 r5 构建；宿主源码变化时会拒绝输出。输出文件必须不存在。仓库不包含原版固件或生成的升级包。
 
 ## 许可证
 

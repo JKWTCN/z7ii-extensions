@@ -7,3 +7,10 @@ In photo live view, an icon appears automatically when [Pixel shift shooting](pi
 | 像素变化拍摄 / Pixel shift | 预拍摄 / Pre-capture | 陷阱对焦 / Trap focus |
 | --- | --- | --- |
 | ![右侧显示四张像素变化拍摄图标 / Four-shot pixel shift icon on the right](images/photo-capture-status/pixel-shift.jpg) | ![右侧显示带时钟的预拍摄图标 / Pre-capture icon with a clock on the right](images/photo-capture-status/pre-capture.jpg) | ![右侧显示准星形陷阱对焦图标 / Trap focus icon on the right](images/photo-capture-status/trap-focus.jpg) |
+
+## 版本更新 / Version history
+
+### v0.30.0
+
+- 照片取景新增像素变化拍摄、预拍摄和陷阱对焦的状态图标。
+- Added photo live-view status icons for pixel shift, pre-capture, and trap focus.

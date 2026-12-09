@@ -16,6 +16,10 @@ In photo mode on the rear LCD, choose which pages participate in the DISP cycle 
 
 「自定义页面」是总开关，关闭后恢复原厂 DISP 循环。每套预设分别设置「页面启用」「拍摄信息」「取景网格」「直方图」「水平仪」「照片加亮」。「恢复预设」恢复该页默认组件，保留页面启用状态。「参数信息页」有独立开关，也可作为唯一启用的页面，内容和方向沿用原厂界面。
 
+Presets with the virtual horizon enabled use the style selected under **Setup Menu → Virtual horizon style**. [Virtual horizon style](virtual-horizon.md#english)
+
+启用「水平仪」的预设使用「设定菜单 → 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
+
 Use **Setup Menu → Battery percentage display** to control battery percentage for photo and movie live view. The global switch defaults to off and operates independently of the DISP presets. [Battery percentage display](battery-percent.md)
 
 在「设定菜单 → 电量百分比显示」可统一控制照片和视频取景的电量显示。此全局开关默认关闭，独立于 DISP 预设。 [电量百分比显示](battery-percent.md)

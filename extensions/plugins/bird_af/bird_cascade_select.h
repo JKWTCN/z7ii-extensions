@@ -4,8 +4,29 @@
 
 #include "bird_direct_select.h"
 
+#ifndef BIRD_WIDE_HEAD_GATE
+#define BIRD_WIDE_HEAD_GATE BIRD_HEAD_GATE
+#endif
+#ifndef BIRD_WIDE_CROP_LOG_SIZE
+#define BIRD_WIDE_CROP_LOG_SIZE 1380
+#endif
+
 struct bird_proposal { int x,y,score; unsigned left,top,step,side; };
 struct bird_local { struct bird_direct_pick head,small; };
+
+enum { BIRD_SMALL_BODY_SIDE=32 };
+
+static int bird_cascade_admit(const struct bird_proposal *body)
+{
+    int gate=BIRD_BODY_GATE;
+#ifdef BIRD_SMALL_BODY_GATE
+    if (body->side<=BIRD_SMALL_BODY_SIDE) gate=BIRD_SMALL_BODY_GATE;
+#endif
+#ifdef BIRD_WIDE_BODY_GATE
+    if (body->step==2u) gate=BIRD_WIDE_BODY_GATE;
+#endif
+    return body->step && body->score>=gate;
+}
 
 static struct bird_proposal bird_cascade_propose(const unsigned char *frame,unsigned left,unsigned top,
                                                  unsigned right,unsigned bottom)
@@ -23,7 +44,8 @@ static struct bird_proposal bird_cascade_propose(const unsigned char *frame,unsi
         if (px+half_w<(int)left || px-half_w>=(int)right || py+half_h<(int)top || py-half_h>=(int)bottom) continue;
         rx=half_w;
         ry=half_h;
-        pick=(struct bird_proposal){px,py,p[0],0,0,(p[3]>=1380 || p[4]>=1380) ? 2u : 1u,
+        unsigned step=(p[3]>=BIRD_WIDE_CROP_LOG_SIZE || p[4]>=BIRD_WIDE_CROP_LOG_SIZE) ? 2u : 1u;
+        pick=(struct bird_proposal){px,py,p[0],0,0,step,
                                     (unsigned)(2*(rx>ry ? rx : ry))};
     }
     if (!pick.step) return pick;
@@ -61,6 +83,17 @@ static inline struct bird_proposal bird_cascade_close_crop(struct bird_proposal 
 static struct bird_local bird_cascade_locate(const unsigned char *frame,const struct bird_proposal *proposal,
                                               unsigned left,unsigned top,unsigned right,unsigned bottom)
 {
+#ifdef BIRD_SMALL_BODY_GATE
+    /* For a distant bird, rank both heatmaps inside the body proposal plus
+     * two pixels. An off-body peak must not hide a weaker, nearby peak. */
+    if (proposal->side<=BIRD_SMALL_BODY_SIDE) {
+        int radius=2+(int)proposal->side/2;
+        left=bird_fixed_clamp(proposal->x-radius,left,right);
+        right=bird_fixed_clamp(proposal->x+radius+1,left,right);
+        top=bird_fixed_clamp(proposal->y-radius,top,bottom);
+        bottom=bird_fixed_clamp(proposal->y+radius+1,top,bottom);
+    }
+#endif
     unsigned ox=proposal->left,oy=proposal->top,step=proposal->step;
     bird_cascade_input(frame,ox,oy,step,BIRD_HEAD_GRID,BIRD_HEAD_GRID,4);
     bird_cascade_forward(BIRD_HEAD_GRID,BIRD_HEAD_GRID,bird_cascade_head_layers);
@@ -73,10 +106,31 @@ static struct bird_local bird_cascade_locate(const unsigned char *frame,const st
         px=ox+step*(4*x+2u);
         py=oy+step*(4*y+2u);
         /* A side of at most 32 already implies the original-resolution crop. */
-        if (proposal->side<=32u && p[4]>pick.small.score && px>=left && px<right && py>=top && py<bottom)
+        if (proposal->side<=BIRD_SMALL_BODY_SIDE && p[4]>pick.small.score && px>=left && px<right && py>=top && py<bottom)
             pick.small=(struct bird_direct_pick){px,py,8,p[4]};
     }
     return pick;
+}
+
+static int bird_cascade_near_body(const struct bird_proposal *body,const struct bird_direct_pick *pick)
+{
+    int radius=4+3*(int)body->side/4;
+    int dx=pick->x-body->x,dy=pick->y-body->y;
+    return dx>=-radius && dx<=radius && dy>=-radius && dy<=radius;
+}
+
+static struct bird_direct_pick bird_cascade_pick(const struct bird_proposal *body,const struct bird_local *local)
+{
+    /* Let strong body evidence lower the head threshold by at most 256 Q9. */
+    int support=bird_fixed_clamp(body->score+512,-512,512)>>1;
+    int head_gate=body->step==2u ? BIRD_WIDE_HEAD_GATE : BIRD_HEAD_GATE;
+    if (local->head.side && local->head.score+support>=head_gate &&
+        bird_cascade_near_body(body,&local->head))
+        return local->head;
+    if (local->small.side && local->small.score>=BIRD_SMALL_GATE &&
+        bird_cascade_near_body(body,&local->small))
+        return local->small;
+    return (struct bird_direct_pick){0,0,0,-32768};
 }
 
 #endif

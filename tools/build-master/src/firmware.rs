@@ -13,6 +13,7 @@ pub enum BuildError {
     InvalidInput,
     InvalidContainer,
     InvalidMaster,
+    InvalidSlave,
     InvalidPackage,
     OutputExists(PathBuf),
 }
@@ -151,37 +152,77 @@ fn members(body: &[u8]) -> Result<Vec<Member<'_>>, BuildError> {
     Ok(result)
 }
 
-fn patched_master(stock: &[u8]) -> Result<Vec<u8>, BuildError> {
-    if sha256(stock) != patch::STOCK_SHA {
-        return Err(BuildError::InvalidMaster);
+fn patched_member(
+    stock: &[u8],
+    expected_stock: &str,
+    patches: &[(usize, &[u8])],
+    code: &[u8],
+    expected_result: &str,
+    error: BuildError,
+) -> Result<Vec<u8>, BuildError> {
+    if sha256(stock) != expected_stock || crc16(stock) != 0 {
+        return Err(error);
     }
-    let mut master = stock[..stock.len() - 2].to_vec();
-    for &(offset, replacement) in patch::PATCHES {
-        let target = master
+    let mut result = stock[..stock.len() - 2].to_vec();
+    for &(offset, replacement) in patches {
+        let target = result
             .get_mut(offset..offset + replacement.len())
-            .ok_or(BuildError::InvalidMaster)?;
+            .ok_or(BuildError::InvalidContainer)?;
         target.copy_from_slice(replacement);
     }
-    master.extend_from_slice(patch::HOST_CODE);
-    master.extend(crc16(&master).to_be_bytes());
-    if sha256(&master) != patch::VERIFIED_MASTER_SHA {
-        return Err(BuildError::InvalidMaster);
+    result.extend_from_slice(code);
+    result.extend(crc16(&result).to_be_bytes());
+    if sha256(&result) != expected_result {
+        return Err(error);
     }
-    Ok(master)
+    Ok(result)
 }
 
-fn pack(original: &[Member<'_>], target: usize, master: &[u8]) -> Vec<u8> {
+fn patched_master(stock: &[u8]) -> Result<Vec<u8>, BuildError> {
+    patched_member(
+        stock,
+        patch::STOCK_SHA,
+        patch::MASTER_PATCHES,
+        patch::MASTER_CODE,
+        patch::MASTER_SHA,
+        BuildError::InvalidMaster,
+    )
+}
+
+fn patched_slave(stock: &[u8]) -> Result<Vec<u8>, BuildError> {
+    patched_member(
+        stock,
+        patch::STOCK_SLAVE_SHA,
+        patch::SLAVE_PATCHES,
+        patch::SLAVE_CODE,
+        patch::SLAVE_SHA,
+        BuildError::InvalidSlave,
+    )
+}
+
+fn replacement<'a>(
+    index: usize,
+    original: &'a Member<'a>,
+    master: (usize, &'a [u8]),
+    slave: (usize, &'a [u8]),
+) -> &'a [u8] {
+    if index == master.0 {
+        master.1
+    } else if index == slave.0 {
+        slave.1
+    } else {
+        original.bytes
+    }
+}
+
+fn pack(original: &[Member<'_>], master: (usize, &[u8]), slave: (usize, &[u8])) -> Vec<u8> {
     let mut body = vec![b' '; 32];
     let mut offset = 48 + original.len() * 32;
     for word in [original.len(), offset, 0, 0] {
         body.extend((word as u32).to_be_bytes());
     }
     for (index, member) in original.iter().enumerate() {
-        let bytes = if index == target {
-            master
-        } else {
-            member.bytes
-        };
+        let bytes = replacement(index, member, master, slave);
         body.extend_from_slice(member.name);
         for word in [offset, bytes.len(), 0, 0] {
             body.extend((word as u32).to_be_bytes());
@@ -189,15 +230,11 @@ fn pack(original: &[Member<'_>], target: usize, master: &[u8]) -> Vec<u8> {
         offset += bytes.len();
     }
     for (index, member) in original.iter().enumerate() {
-        body.extend_from_slice(if index == target {
-            master
-        } else {
-            member.bytes
-        });
+        body.extend_from_slice(replacement(index, member, master, slave));
     }
     body.extend(crc16(&body).to_be_bytes());
     body.extend([0; 14]);
-    let mut package = patch::VERIFIED_HEADER.to_vec();
+    let mut package = patch::HEADER.to_vec();
     package.extend([0; 12]);
     package.extend([b' '; 32]);
     package.extend(transform(&body[32..]));
@@ -239,13 +276,24 @@ pub fn build(
         return Err(BuildError::InvalidContainer);
     }
     let target = targets[0];
+    let slaves: Vec<_> = original
+        .iter()
+        .enumerate()
+        .filter(|(_, member)| member.name.starts_with(b"eg1840_sla_"))
+        .map(|(index, _)| index)
+        .collect();
+    if slaves.len() != 1 {
+        return Err(BuildError::InvalidContainer);
+    }
+    let slave_target = slaves[0];
     progress(Stage::Patching);
     let master = patched_master(original[target].bytes)?;
+    let slave = patched_slave(original[slave_target].bytes)?;
     progress(Stage::Packing);
-    let package = pack(&original, target, &master);
+    let package = pack(&original, (target, &master), (slave_target, &slave));
     progress(Stage::Verifying);
     let digest = sha256(&package);
-    if digest != patch::VERIFIED_PACKAGE_SHA {
+    if digest != patch::PACKAGE_SHA {
         return Err(BuildError::InvalidPackage);
     }
     let decoded = decode(&package);
@@ -256,7 +304,8 @@ pub fn build(
             .zip(&original)
             .enumerate()
             .any(|(index, (a, b))| {
-                a.name != b.name || a.bytes != if index == target { &master } else { b.bytes }
+                a.name != b.name
+                    || a.bytes != replacement(index, b, (target, &master), (slave_target, &slave))
             })
     {
         return Err(BuildError::InvalidPackage);
@@ -269,11 +318,13 @@ pub fn build(
         .unwrap_or(Path::new("."));
     let metadata = serde_json::json!({
         "stock_package_sha256": patch::STOCK_PACKAGE_SHA,
-        "master_sha256": patch::VERIFIED_MASTER_SHA,
+        "master_sha256": patch::MASTER_SHA,
+        "slave_sha256": patch::SLAVE_SHA,
         "package_sha256": digest, "package_bytes": package.len(),
-        "build_method": "rust_binary_patch", "only_master_changed": true,
-        "roundtrip_verified": true, "matches_verified_release": true,
-        "host_version": "1.70-r4", "camera_verified": true,
+        "build_method": "rust_binary_patch", "changed_members": [
+            "eg1840_mas_01700", "eg1840_sla_01700"],
+        "roundtrip_verified": true, "host_version": "1.70-r5",
+        "camera_verified": false,
         "max_module_file_bytes": 4_194_304, "max_module_memory_bytes": 12_582_912
     });
     let mut binary_temp = NamedTempFile::new_in(parent)?;

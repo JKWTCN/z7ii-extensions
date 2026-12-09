@@ -19,6 +19,7 @@ CORE = (
     "core/card_peer.c",
     "core/photo_capture_hooks.c",
     "core/subject_af.c",
+    "core/subject_af_peer.c",
     "core/nef_file.c",
     "core/reference_files.c",
     "core/inline_call.c",
@@ -77,6 +78,7 @@ FEATURES = {
     "z72_focal_length": ("focal_length/display.c", "focal_length/menu.c"),
     "z72_framing_grid": ("framing_grid/grid.c", "framing_grid/menu.c"),
     "z72_histogram_horizon": ("histogram_horizon/histogram.c", "histogram_horizon/rotation.c"),
+    "z72_new_horizon": ("new_horizon/display.c", "new_horizon/menu.c"),
     "z72_firmware_info": ("firmware_info/menu.c",),
     "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
     "z72_shutter_sound": ("shutter_sound/audio.c", "shutter_sound/settings.c", "shutter_sound/menu.c"),
@@ -111,6 +113,11 @@ AUXILIARY = {
                             ("gallery_control", "gallery_request", "gallery_response", "gallery_state",
                              "gallery_data", "gallery_upload")),
 }
+SLAVE_MODELS = (
+    ("BIRD", "bird_af/slave.c", "z72_bird_af_infer"),
+    ("AIRCRAFT", "aircraft_af/detector.c", "z72_aircraft_af_infer"),
+    ("VEHICLE", "vehicle_af/detect.c", "z72_vehicle_af_infer"),
+)
 
 def build_wireless(directory):
     plugins = EXTENSIONS / "plugins"
@@ -152,13 +159,37 @@ def build(*, defines=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
     args = parser.parse_args()
+    if args.slave_output and args.output.resolve() == args.slave_output.resolve():
+        parser.error("--output and --slave-output must be distinct")
     image, report = build()
+    if args.slave_output:
+        slave, slave_report = build_slave()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("xb") as output:
         output.write(image)
     print(f"{args.output} ({len(image)} bytes, BSS {report['bss_bytes']} bytes)")
     print("Features:", ", ".join(FEATURES))
+    if args.slave_output:
+        args.slave_output.parent.mkdir(parents=True, exist_ok=True)
+        with args.slave_output.open("xb") as output:
+            output.write(slave)
+        print(f"{args.slave_output} ({len(slave)} bytes, BSS {slave_report['bss_bytes']} bytes)")
+
+
+def build_slave():
+    plugins = EXTENSIONS / "plugins"
+    with tempfile.TemporaryDirectory(prefix="z72-slave-models-") as temp:
+        registry = Path(temp) / "slave_models.c"
+        declarations = "".join(f"extern z72_subject_af_infer {fn};\n" for _, _, fn in SLAVE_MODELS)
+        entries = "".join(f"    [Z72_SUBJECT_AF_{model}]={fn},\n" for model, _, fn in SLAVE_MODELS)
+        registry.write_text('#include "subject_af_peer.h"\n' + declarations +
+                            "z72_subject_af_infer *const z72_subject_af_slave_models[Z72_SUBJECT_AF_MODEL_COUNT]={\n" +
+                            entries + "};\n", encoding="ascii")
+        return module.build(SDK / "core/subject_af_slave.c", *(plugins / path for _, path, _ in SLAVE_MODELS),
+                            registry, slave=True, sdk_dir=SDK, include_dirs=(SDK / "core",),
+                            defines=("Z72_SUBJECT_AF_SLAVE",))
 
 
 if __name__ == "__main__":

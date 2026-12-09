@@ -16,6 +16,7 @@ static struct {
     u32 mux_status, mux_submitted, mux_samples, mux_first_frame, mux_sample_flags,
         mux_audio_samples, mux_elapsed_ms, mux_video_ticks, mux_frame, mux_interval_ms,
         mux_writer_events;
+    u32 native_limit_ms, storage_budget_mib, storage_used_mib, stop_condition;
 } trace;
 
 #define TRACE(field,value) __atomic_store_n(&trace.field,(value),__ATOMIC_RELAXED)
@@ -36,6 +37,12 @@ static void collect_trace(struct z72_diagnostic_log *log)
     FIELD(apply_recorded_ms);
     FIELD(result);
     FIELD(mux_status);
+    if (__atomic_load_n(&trace.native_limit_ms,__ATOMIC_RELAXED)) {
+        FIELD(native_limit_ms);
+        FIELD(storage_budget_mib);
+        FIELD(storage_used_mib);
+        FIELD(stop_condition);
+    }
     if (__atomic_load_n(&trace.mux_status,__ATOMIC_RELAXED)) {
         FIELD(mux_submitted);
         FIELD(mux_samples);

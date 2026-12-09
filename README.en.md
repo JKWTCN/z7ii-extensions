@@ -10,6 +10,7 @@ A native C extension framework for the Nikon Z 7II running C 1.70. The camera lo
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | [Framing grid](docs/framing-grid.md)                                              | Off, 2×2, 3×3, 4×4, and Golden ratio, with persistent settings                                                                                                                                                                               | Hardware verified  |
 | [Histogram and virtual horizon](docs/histogram-horizon.md)                        | Live histogram and virtual horizon together on the rear screen and in the viewfinder in photo mode                                                                                                                                              | Hardware verified  |
+| [Virtual horizon style](docs/virtual-horizon.md#english) | Select the central Type A display, Type B edge scales, or the Z 7II Type C display in the Setup Menu | Hardware verified |
 | [Portrait display](docs/portrait-ui.md)                                           | Rear-screen photo/video information, audio meters, i menu, and histogram rotate with the camera                                                                                                                                                 | Hardware verified  |
 | [Upside-down photo playback](docs/inverted-playback.md)                           | Automatically rotates JPG and NEF photos upright. The dedicated Playback Menu switch is on by default.                                                                                                                                          | Hardware verified  |
 | [Photo shooting highlights](docs/photo-highlights.md)                             | Independent photo highlight stripes on LCD and EVF, with two patterns and eight thresholds                                                                                                                                                      | Hardware verified  |
@@ -68,13 +69,13 @@ Extended recording can still stop or cause the camera to shut down because of ov
 
 ## Checking the module and host firmware versions
 
-Open **Setup Menu → Custom firmware version** to see the module and host firmware versions. On `1.70-r4`, `BIN: SD` or `BIN: CFB` identifies the card that supplied the module at startup. [Version screen documentation](docs/firmware-version.md)
+Open **Setup Menu → Custom firmware version** to see the module and host firmware versions. On `1.70-r4` or `1.70-r5`, `BIN: SD` or `BIN: CFB` identifies the card that supplied the module at startup. [Version screen documentation](docs/firmware-version.md)
 
 ![Host firmware version](docs/images/host-firmware-version.jpg)
 
 ## Installation
 
-Install this repository's loader host before using extensions. `1.70-r4` loads from either SD or CFexpress Type B. Earlier hosts load from SD. Once the host is installed, replace `Z72APP.BIN` on the card to update the module. [Download the Windows host firmware builder](releases/build-master.exe)
+Install this repository's loader host before using extensions. Hosts `1.70-r4` and `1.70-r5` load from SD or CFexpress Type B. Earlier hosts load from SD. On `1.70-r5`, place the matching `Z72SLV.BIN` beside `Z72APP.BIN` on the same card to use the second EXPEED 6 for Bird, Aircraft, and Vehicle AF. [Download the Windows host firmware builder](releases/build-master.exe) · [Dual EXPEED 6 subject AF](docs/bird-af.md#v0320-双-expeed-6--dual-expeed-6)
 
 For instructions on building the firmware update package yourself, see [Building](#building).
 
@@ -84,7 +85,7 @@ For instructions on building the firmware update package yourself, see [Building
 
 [Latest release](releases/latest/) · [Version](releases/latest/VERSION) · [SHA-256 checksums](releases/latest/SHA256SUMS)
 
-When both cards are ready and contain a module, `1.70-r4` gives SD priority. The module uses settings and companion files from the card that supplied it at startup.
+When both cards are ready and contain `Z72APP.BIN`, hosts `1.70-r4` and `1.70-r5` give SD priority. The module uses settings and companion files from the card that supplied it at startup.
 
 Fully power down before replacing or removing the module, and only load trusted modules.
 
@@ -96,11 +97,13 @@ To build the combined module, use Python 3.12 with LLVM’s `clang` and `ld.lld`
 python -B extensions/build_modules.py --output artifacts/Z72APP.BIN
 ```
 
+Add `--slave-output artifacts/Z72SLV.BIN` to also build the companion module for the second EXPEED 6.
+
 Feature implementations are in `extensions/plugins/`. The module SDK, shared interfaces, and linker script are in `extensions/sdk/`. The loader source is in `host/`. [Build manifest](extensions/build_modules.py)
 
 Host `1.70-r4` accepts up to **4 MiB per `Z72APP.BIN` file** and **12 MiB for the image plus BSS**.
 
-Download [build-master.exe](releases/build-master.exe) for the standalone Windows GUI ([SHA-256](releases/SHA256SUMS)). It selects Chinese or English from the Windows display language and provides file pickers for the original firmware and host firmware output. The executable contains the binary patch and package verification logic. It writes the complete update and a JSON verification report. Its Rust source is in `tools/build-master`.
+Download [build-master.exe](releases/build-master.exe) for the standalone Windows GUI ([SHA-256](releases/SHA256SUMS)). It builds the `1.70-r5` dual EXPEED 6 host and writes the complete update and a JSON verification report. It selects Chinese or English from the Windows display language. On-camera tests verified companion-module startup from SD and separately verified offload for Bird and Vehicle AF on CFexpress. Its Rust source is in `tools/build-master`.
 
 Build the desktop application with Rust on Windows:
 
@@ -112,23 +115,21 @@ Pop-Location
 
 Run `tools/build-master/target/release/build-master.exe`, select the original C 1.70 update package and a new output filename, then click **Build host firmware**. The Windows x64 MSVC build links the C runtime statically.
 
-With Python 3.12, `tools/build-master.py` applies the verified host's binary patch to the original C 1.70 update package and generates a complete firmware update plus a JSON verification report:
+With Python 3.12 and LLVM `clang`, `ld.lld`, `llvm-objcopy`, and `llvm-nm`, `tools/build-master.py` builds the `1.70-r5` dual EXPEED 6 update from the original C 1.70 package and writes a JSON verification report.
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
 python -B tools/build-master.py --stock-package "path/to/original/Z7_2_0170.bin" --output artifacts/Z7_2_0170.bin
 ```
 
-This command reproduces the released `1.70-r4` host using the embedded patch. It requires only Python's standard library.
-
-To compile the host source, `tools/build.py` generates the same complete firmware update package. It requires the exact original C 1.70 update package and LLVM `clang`, `ld.lld`, `llvm-objcopy`, and `llvm-nm`:
+`tools/build.py` provides another entry point for building the same `1.70-r5` update.
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
 python -B tools/build.py --stock-package "path/to/original/Z7_2_0170.bin" --output artifacts/Z7_2_0170.bin
 ```
 
-Both scripts extract the master internally and reuse the verified release's public header digest. They require exact SHA-256 matches for the inputs, resulting host, and complete output, then decode the result to check every member. Changed host builds are rejected because the fixed digest only applies to this release. Output files must not already exist. Original firmware and generated update packages are not included in the repository.
+Both scripts extract the two EXPEED 6 firmware members from the original package and verify the inputs, generated images, and complete output by SHA-256. They unpack the result again to verify every member. The fixed package header digest applies to the current `1.70-r5` build. Choose a new output filename and supply the original firmware package locally.
 
 ## License
 

@@ -231,17 +231,24 @@ static void af_i_cursor_set(z72_u32 index)
     WORD(AF_I_NAV+4)=WORD(AF_I_CURSOR+0xc);
 }
 
-/* The native vertical dispatcher rejects layout 0x1c. Use the same
- * five-column row movement and partial-last-row behavior as layout 0x10. */
-static z72_u32 af_i_vertical(z72_u32 down,z72_u32 native)
+static z72_u32 af_i_direction(z72_u32 direction,z72_u32 native,int stick)
 {
     if (!af_i_is_open() ||
-        ((native==0x105c24a9u || native==0x105c24c5u) &&
-         CALL(0x1063c7d5u,z72_u32,z72_u32)(0x1151)==3))
+        (stick && CALL(0x1063c7d5u,z72_u32,z72_u32)(0x1151)==3))
         return CALL(native,z72_u32,void)();
+    direction=z72_photo_i_setting_direction(direction);
+    if (direction>=2) {
+        /* Both AF scenes use native navigation mode 4. Its horizontal path
+         * handles the full count and edge wrapping. Direction is already mapped. */
+        CALL(0x10657c57u,z72_u32,z72_u32)(direction);
+        return 1;
+    }
+
+    /* Mode 4 rejects layout 0x1c for vertical movement. Keep the five-column
+     * movement and partial-last-row behavior of the expanded picker. */
     z72_u32 index=WORD(AF_I_CURSOR+0xc);
     z72_u32 last_row=(page_count-1)/AF_I_COLUMNS*AF_I_COLUMNS;
-    if (down) {
+    if (direction==1) {
         index=index>=last_row ? index-last_row : index+AF_I_COLUMNS;
     } else if (index<AF_I_COLUMNS) {
         index+=last_row;
@@ -252,10 +259,14 @@ static z72_u32 af_i_vertical(z72_u32 down,z72_u32 native)
     return 1;
 }
 
-static z72_u32 af_i_up(void) { return af_i_vertical(0,0x105c20f5u); }
-static z72_u32 af_i_down(void) { return af_i_vertical(1,0x105c2115u); }
-static z72_u32 af_i_stick_up(void) { return af_i_vertical(0,0x105c24a9u); }
-static z72_u32 af_i_stick_down(void) { return af_i_vertical(1,0x105c24c5u); }
+static z72_u32 af_i_up(void) { return af_i_direction(0,0x105c20f5u,0); }
+static z72_u32 af_i_down(void) { return af_i_direction(1,0x105c2115u,0); }
+static z72_u32 af_i_right(void) { return af_i_direction(2,0x105c20d7u,0); }
+static z72_u32 af_i_left(void) { return af_i_direction(3,0x105c202fu,0); }
+static z72_u32 af_i_stick_up(void) { return af_i_direction(0,0x105c24a9u,1); }
+static z72_u32 af_i_stick_down(void) { return af_i_direction(1,0x105c24c5u,1); }
+static z72_u32 af_i_stick_right(void) { return af_i_direction(2,0x105c24fdu,1); }
+static z72_u32 af_i_stick_left(void) { return af_i_direction(3,0x105c24e1u,1); }
 
 static z72_u32 af_i_settings_touch(void)
 {
@@ -410,10 +421,18 @@ int z72_photo_af_i_prepare(void)
     }
     af_i_dispatch[2][0]=(z72_u32)wheel_keys;
     af_i_root_keys[8][1]=(z72_u32)af_i_root_ok;
+    af_i_setting_keys[1][1]=(z72_u32)af_i_right;
+    af_i_setting_keys[2][1]=(z72_u32)af_i_left;
     af_i_setting_keys[3][1]=(z72_u32)af_i_up;
     af_i_setting_keys[4][1]=(z72_u32)af_i_down;
+    af_i_setting_keys[5][1]=(z72_u32)af_i_right;
+    af_i_setting_keys[6][1]=(z72_u32)af_i_left;
+    af_i_setting_keys[7][1]=(z72_u32)af_i_right;
+    af_i_setting_keys[8][1]=(z72_u32)af_i_left;
     af_i_setting_keys[13][1]=(z72_u32)af_i_stick_up;
     af_i_setting_keys[14][1]=(z72_u32)af_i_stick_down;
+    af_i_setting_keys[15][1]=(z72_u32)af_i_stick_right;
+    af_i_setting_keys[16][1]=(z72_u32)af_i_stick_left;
     af_i_setting_keys[17][1]=(z72_u32)af_i_confirm;
     af_i_setting_keys[25][1]=(z72_u32)af_i_settings_touch;
     af_i_dispatch[0][0]=(z72_u32)af_i_root_keys;

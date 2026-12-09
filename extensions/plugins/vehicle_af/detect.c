@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+#include "subject_af_types.h"
+#ifndef Z72_SUBJECT_AF_SLAVE
 #include "vehicle_af.h"
+#endif
 
 /* The trained model shares the bird cascade's full-frame Q9 layer layout. */
 #define Z72_AF_FULL_FRAME
@@ -27,8 +30,8 @@ static unsigned offset(int q9)
     return i;
 }
 
-static int vehicle_detect(const unsigned char *frame,const struct z72_subject_af_roi *roi,
-                          z72_u32 epoch,struct z72_subject_af_hit *hit)
+int z72_vehicle_af_infer(const unsigned char *frame,const struct z72_subject_af_roi *roi,
+                          struct z72_subject_af_hit *hit)
 {
     bird_cascade_input(frame,0,0,1,BIRD_BODY_W,BIRD_BODY_H,8);
     bird_cascade_forward(BIRD_BODY_W,BIRD_BODY_H,vehicle_layers);
@@ -46,7 +49,6 @@ static int vehicle_detect(const unsigned char *frame,const struct z72_subject_af
         width=bird_fixed_clamp(bird_cascade_extent(p[3]),2,BIRD_FRAME_W-1);
         height=bird_fixed_clamp(bird_cascade_extent(p[4]),2,BIRD_FRAME_H-1);
     }
-    if (!z72_subject_af_current(epoch)) return 0;
     if (!width) return 0;
     *hit=(struct z72_subject_af_hit){
         z72_subject_af_fraction(x,BIRD_FRAME_W),z72_subject_af_fraction(y,BIRD_FRAME_H),
@@ -55,7 +57,15 @@ static int vehicle_detect(const unsigned char *frame,const struct z72_subject_af
     return 1;
 }
 
+#ifndef Z72_SUBJECT_AF_SLAVE
+static int vehicle_detect(const unsigned char *frame,const struct z72_subject_af_roi *roi,
+                          z72_u32 epoch,struct z72_subject_af_hit *hit)
+{
+    return z72_vehicle_af_infer(frame,roi,hit) && z72_subject_af_current(epoch);
+}
+
 const struct z72_subject_af_detector vehicle_detector={
     .detect=vehicle_detect,.preview_candidates=1,
-    .max_patch=32,.candidate_limit=44,.fresh_fallback=130
+    .max_patch=32,.candidate_limit=44,.fresh_fallback=130,.peer_model=Z72_SUBJECT_AF_VEHICLE
 };
+#endif

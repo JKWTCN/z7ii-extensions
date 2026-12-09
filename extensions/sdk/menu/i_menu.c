@@ -15,6 +15,7 @@ static const struct z72_i_menu_client *clients[2]; /* photo, movie */
 static const struct z72_photo_i_client *photo_clients[Z72_FEATURE_COUNT];
 static z72_u32 photo_count;
 static z72_u32 (*picture_key_map)(z72_u32);
+static z72_u32 (*setting_direction_map)(z72_u32);
 static z72_u32 movie_root_refresh;
 static int observes_photo, consumes_photo, handles_picture_key;
 
@@ -95,6 +96,11 @@ static void dispatch_picture_key(z72_u32 key)
     Z72_PICTURE_NATIVE_KEY(key);
 }
 
+z72_u32 z72_photo_i_setting_direction(z72_u32 direction)
+{
+    return setting_direction_map ? setting_direction_map(direction) : direction;
+}
+
 int z72_i_menu_prepare(void)
 {
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
@@ -113,6 +119,10 @@ int z72_i_menu_prepare(void)
         if (photo->map_picture_key) {
             if (picture_key_map) return 0;
             picture_key_map=photo->map_picture_key;
+        }
+        if (photo->map_setting_direction) {
+            if (setting_direction_map) return 0;
+            setting_direction_map=photo->map_setting_direction;
         }
     }
     if (z72_photo_af_count()>Z72_AF_NATIVE) clients[0]=&z72_photo_af_i;

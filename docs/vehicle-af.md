@@ -4,11 +4,15 @@
 
 取景时黄色框标出模型检测到的车辆。半按快门或按 AF-ON 时，相机使用车辆中心附近的候选对焦。独立区域选择保存在加载模块的卡上的 `EXTENSIONS/CARAF.CFG`。
 
+使用副 E6 推理的条件及操作见[双 EXPEED 6 安装与构建](bird-af.md#v0320-双-expeed-6--dual-expeed-6)。
+
 ## English
 
 In photo AF-S or AF-C, choose **Auto-area AF (vehicles)** or **Wide-area AF (vehicles)** from **Photo Shooting Menu → AF-area mode** or the **i** menu. For a resizable region, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Vehicles**. You can also use the command dial or an f2 AF-area shortcut. Wide-area AF uses candidates whose centers are inside the selected region.
 
 The yellow box shows the detected vehicle in live view. Half-press the shutter-release button or press AF-ON to focus near its center. The dedicated AF area selection is saved in `EXTENSIONS/CARAF.CFG` on the module card.
+
+To run detection on the second processor, see [dual EXPEED 6 setup and build instructions](bird-af.md#v0320-双-expeed-6--dual-expeed-6).
 
 ## 离线评估 / Offline evaluation
 
@@ -34,3 +38,15 @@ The model takes 384×256 grayscale frames with an 8-pixel output stride and a Q9
 | ![侧向赛车 / Race car from the side](images/vehicle-af/gt-race-side.jpg)                            | ![正面赛车 / Race car head-on](images/vehicle-af/gt-race-front.jpg)                                 |
 | ![多辆方程式赛车迎面驶来 / Oncoming pack of formula cars](images/vehicle-af/formula-pack-front.jpg) | ![从后方取景的方程式赛车 / Formula cars seen from behind](images/vehicle-af/formula-pack-rear.jpg)  |
 | ![部分遮挡的赛车 / Partly obscured race car](images/vehicle-af/partly-obscured-race-car.jpg)        | ![赛事转播中的多辆赛车 / Several cars in a race broadcast](images/vehicle-af/formula-broadcast.jpg) |
+
+## 版本更新 / Version history
+
+### v0.32.0
+
+- 可在 `1.70-r5` 上使用副 E6 识别车辆，与鸟类和飞机共用一份 `Z72SLV.BIN`。CFexpress 实机记录了 90 次副侧请求、27 次检出，平均往返 34.6 ms，最长 303 ms，主侧回退、超时和取消均为 0。ARM 回放的 30 组同帧、同区域对照中，两侧的检出结果和框坐标一致。
+- Host firmware `1.70-r5` supports vehicle detection on the second EXPEED 6, using the same `Z72SLV.BIN` as Bird and Aircraft AF. A CFexpress on-camera run recorded 90 requests and 27 detections. Round-trip time averaged 34.6 ms and peaked at 303 ms, with zero local fallbacks, timeouts, or cancellations. ARM replay produced identical detections and box coordinates in 30 matched frame-and-region cases.
+
+### v0.30.0
+
+- 照片 AF-S／AF-C 新增车辆识别，支持自动区域、宽区域、C1／C2 和 f2 AF 区域快捷切换。
+- Added vehicle detection in photo AF-S and AF-C, with auto-area, wide-area, C1/C2, and f2 AF-area shortcuts.

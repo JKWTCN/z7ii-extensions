@@ -18,7 +18,7 @@ Open Gate 在 Nikon Z 7II C 1.70 的 FX 视频模式下提供 **2070 × 1380、2
 
 在后屏看到 **OG 25** 后，用机身录像键开始或停止录制。停录后可以在电脑播放器里查看实际输出的画面尺寸和帧率。
 
-从 v0.31.0 起，退出 i 菜单或主菜单后会恢复 **OG 25** 取景。将「电子减震」从开启切到关闭后，仍可使用 **OG 25** 录制。要退出 Open Gate，在「画面尺寸／帧频」中选择原厂档位。
+退出 i 菜单或主菜单后会恢复 **OG 25** 取景。将「电子减震」从开启切到关闭后，仍可使用 **OG 25** 录制。要退出 Open Gate，在「画面尺寸／帧频」中选择原厂档位。
 
 ![待机取景右上角显示 OG 25](images/movie-open-gate/live-view.jpg)
 
@@ -34,6 +34,23 @@ Open Gate adds in-camera **2070 × 1380 at 25p** with a **3:2** aspect ratio on 
 
 For quick access, highlight **Frame size and rate/Image quality** in the **i** menu. Turn the command dial to **OG 25** and press **OK**, or open the settings page, move right once from **1080×5 24** on the last frame-rate page, and press **OK** on **OG 25**.
 
-Starting with v0.31.0, **OG 25** live view resumes after you leave the **i** menu or the main menu. Turning off **Electronic VR** preserves **OG 25** recording.
+**OG 25** live view resumes after you leave the **i** menu or the main menu. Turning off **Electronic VR** preserves **OG 25** recording.
 
 Once **OG 25** appears in rear-screen live view, use the movie-record button as usual. Select a stock frame size and rate to return to standard movie recording.
+
+## 版本更新 / Version history
+
+### v0.31.0
+
+- 修复进出 i 菜单或主菜单时退回 1080/25 的问题。电子减震由开启切到关闭后仍可录制 2070 × 1380、25p。已通过 Z 7II 实机验证。
+- Fixed Open Gate falling back to 1080/25 when opening or leaving the i menu or main menu. Turning off Electronic VR preserves 2070 × 1380 at 25p recording. Verified on a Z 7II.
+
+### v0.30.0
+
+- 修复通过 i 菜单和指令拨盘选择 Open Gate 时的确认和刷新，以及与风味灵活颜色共用回调的问题。
+- Fixed confirmation and refresh when selecting Open Gate with the i menu or command dial, including a callback conflict with Flexible Color.
+
+### v0.29.0
+
+- 新增 FX 下 2070 × 1380、25p、3:2 机内录像，可从原厂「画面尺寸／帧频」菜单选择 **OG 25**。该版本的 i 菜单和指令拨盘选择存在已知问题。
+- Added in-camera 2070 × 1380, 25p, 3:2 recording in FX mode as **OG 25** in the stock Frame size/frame rate menu. This release had known issues with i-menu and command-dial selection.

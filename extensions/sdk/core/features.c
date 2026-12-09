@@ -103,8 +103,16 @@ struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 ro
             view=(struct z72_menu_page){choice->header,choice->callbacks};
         }
         if (!initial.header) initial=view;
-        rows[first][0]=label;
-        rows[first++][4]=0x1001;
+        z72_u32 *row=rows[first++];
+        row[0]=label;
+        row[4]=0x1001;
+        if (setup->value_text_slot) {
+            z72_u32 slot=setup->value_text_slot();
+            if (slot) {
+                row[4]=0x1009u;
+                row[5]=slot;
+            }
+        }
     }
     return initial;
 }

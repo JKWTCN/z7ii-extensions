@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include "platform.h"
 #include "diagnostics.h"
+#include "dual_host.h"
 
-#define HEADER 64u
-#define MAX_FILE (4u << 20)
-#define MAX_MEMORY (12u << 20)
+#define HEADER Z72_HOST_HEADER
+#define MAX_FILE Z72_HOST_MAX_FILE
+#define MAX_MEMORY Z72_HOST_MAX_MEMORY
 #ifndef Z72_READ_CHUNK
 #define Z72_READ_CHUNK 65536u
 #endif
@@ -66,6 +67,12 @@ static int read_block(u32 *file, u8 *buffer, u32 count, u32 eof, struct load_dia
     invalidate(buffer,cache_size);
     u32 start=tick();
     u32 result=FN(0x104d3d83,u32,u32 *,void *,u32,u32 *)(file,&request,capacity,&actual);
+#ifdef Z72_DUAL_HOST
+    if (!d) {
+        invalidate(buffer,cache_size);
+        return result==FS_OK && actual==count;
+    }
+#endif
     d->read_ms+=tick()-start;
     invalidate(buffer,cache_size);
     d->read_rc=result;
@@ -259,6 +266,93 @@ static int slot_ready(u32 index)
     return slot && FN(0x10495c1d,u32,void *,u32,u32 *,u32 *)(slot,0,&ready,&answered)==FS_OK && ready;
 }
 
+#ifdef Z72_DUAL_HOST
+static const struct z72_slave_state *const slave_state =
+    (const void *)(Z72_PEER_BASE + Z72_SLAVE_STATE - 0xc0000000u);
+
+static u8 *slave_destination(u32 request, u32 size)
+{
+    for (u32 attempt=0; attempt<200; ++attempt) {
+        z72_invalidate_from_poc(slave_state,sizeof(*slave_state));
+        if (slave_state->request==request) {
+            int status=slave_state->status;
+            if (status==Z72_SLAVE_RECEIVING) {
+                __asm__ volatile("dmb sy" ::: "memory");
+                u32 address=slave_state->image;
+                if ((address&63) || address<0xc0000000u || address>0xd0000000u-size)
+                    return 0;
+                return (u8 *)(Z72_PEER_BASE+address-0xc0000000u);
+            }
+            if (status>0) return 0;
+        }
+        delay(10);
+    }
+    return 0;
+}
+
+static int copy_slave_file(u32 *file, u8 *destination, u8 *scratch,
+                           const struct z72_slave_transfer *transfer)
+{
+    copy(destination,transfer->header,HEADER);
+    z72_clean_to_poc(destination,HEADER);
+    for (u32 offset=HEADER; offset<transfer->file_size;) {
+        u32 count=transfer->file_size-offset;
+        if (count>Z72_READ_CHUNK) count=Z72_READ_CHUNK;
+        if (!read_block(file,scratch,count,offset+count==transfer->file_size,0)) return 0;
+        copy(destination+offset,scratch,count);
+        z72_clean_to_poc(destination+offset,count);
+        offset+=count;
+    }
+    return 1;
+}
+
+static void start_slave_module(u32 slot)
+{
+    z72_invalidate_from_poc(slave_state,sizeof(*slave_state));
+    if (slave_state->request!=Z72_SLAVE_AVAILABLE) return;
+
+    u32 file[10];
+    for (u32 i=0;i<10;++i) ((volatile u32 *)file)[i]=0;
+    FN(0x104d3c01, void, u32 *, const char *)(file, slot==SD_SLOT ? "B:\\Z72SLV.BIN" : "A:\\Z72SLV.BIN");
+    if (FN(0x104d3c05,u32,u32 *,u32,u32)(file,0,0)!=FS_OK) return;
+
+    void *allocation=0, *scratch_allocation=0;
+    struct z72_slave_transfer *transfer=0;
+    int sent=0, copied=0;
+    u32 size=file[6];
+    if (!file[7] && size>=HEADER+64 && size<=MAX_FILE) {
+        allocation=allocate(sizeof(*transfer)+63);
+        scratch_allocation=allocate(Z72_READ_CHUNK+64+63);
+    }
+    if (allocation && scratch_allocation) {
+        transfer=(void *)aligned_buffer(allocation);
+        u8 *scratch=aligned_buffer(scratch_allocation);
+        u32 address=(u32)transfer;
+        if (address>=0xb0000000u && address<=0xc0000000u-sizeof(*transfer) &&
+            read_block(file,scratch,HEADER,0,0)) {
+            transfer->result=Z72_TRANSFER_PENDING;
+            transfer->file_size=size;
+            transfer->slot=slot;
+            copy(transfer->header,scratch,HEADER);
+            z72_clean_to_poc(transfer,sizeof(*transfer));
+            u32 request=Z72_PEER_BASE+address-0xb0000000u;
+            sent=FN(0x10388667,int,u32,u32,u32,const u32 *)(8,Z72_SLAVE_REQUEST,4,&request);
+            u8 *destination=sent ? slave_destination(request,size) : 0;
+            if (destination) copied=copy_slave_file(file,destination,scratch,transfer);
+        }
+    }
+    u32 closed=FN(0x104d3c91,u32,u32 *)(file);
+    if (sent) {
+        /* Keep the descriptor live for a late receiver until power-off. */
+        transfer->result=copied && closed==FS_OK ? Z72_TRANSFER_DONE : Z72_TRANSFER_ABORTED;
+        z72_clean_to_poc(transfer,32);
+    } else if (allocation) {
+        release(allocation);
+    }
+    if (scratch_allocation) release(scratch_allocation);
+}
+#endif
+
 static void worker(void *task)
 {
     (void)task;
@@ -300,6 +394,9 @@ static void worker(void *task)
     __asm__ volatile("dmb sy" ::: "memory");
     d->status=status;
     extension_result(status,image,result);
+#ifdef Z72_DUAL_HOST
+    if (status==LOADED) start_slave_module(d->slot);
+#endif
     /* Native tk_ext_tsk makes this task dormant; its stack is kept until reboot. */
     for(;;) FN(0x101045f1,void,void)();
 }

@@ -1,8 +1,8 @@
 # 自定义固件版本 / Custom firmware version
 
-在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4` 时，下一行显示 `Host: 1.70-r4 | BIN: SD` 或 `Host: 1.70-r4 | BIN: CFB`，表示本次实际加载模块的卡。v0.30.0 的功能设置保存在这张卡的 `EXTENSIONS/` 中。
+在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4` 或 `1.70-r5` 时，下一行的 `BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。v0.30.0 起，功能设置保存在这张卡的 `EXTENSIONS/` 中。
 
-Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4`, the line below the module version shows `Host: 1.70-r4 | BIN: SD` or `Host: 1.70-r4 | BIN: CFB`. v0.30.0 stores feature settings under `EXTENSIONS/` on the card shown on that line.
+Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4` or `1.70-r5`, `BIN: SD` or `BIN: CFB` on the second line identifies the module card. Starting with v0.30.0, feature settings are stored under `EXTENSIONS/` on that card.
 
 ![相机显示 SD 模块版本和宿主固件版本 / Camera menu showing the SD module version and host firmware revision](images/host-firmware-version.jpg)
 
@@ -12,11 +12,18 @@ Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the mo
 
 In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` under `EXTENSIONS/` on the module card with version, startup timing, and available movie diagnostics.
 
+`[movie_slow_shutter]` 记录慢门录像和封尾状态。按实际写入量判断容量时，`storage_budget_mib` 和 `storage_used_mib` 分别记录容量预算和已用量，单位为 MiB。The `[movie_slow_shutter]` section reports slow-shutter recording and finalization status. When byte-based capacity checks are active, `storage_budget_mib` and `storage_used_mib` report the byte budget and usage in MiB. [视频慢门 / Movie slow shutter](movie-slow-shutter.md)
+
 `[video_bitrate]` 记录当前档位、Hook 状态，以及最近一次原厂录像初始化使用的码率目标。The `[video_bitrate]` section reports the current setting, hook status, and targets from the most recent stock recording setup. [提升视频码率 / Increase video bitrate](movie-bitrate.md)
 
 `[flexible_color]` 记录配方数量、已选 B 槽编号，以及选择器和 f2 拨盘的接入状态。The `[flexible_color]` section reports the preset count, selected B slot, and selector and f2 dial hook status. [风味灵活颜色 / Flexible Color](flexible-color.md)
 
 ## 版本更新 / Version history
+
+### v0.32.0
+
+- 识别 `1.70-r5` 双 E6 宿主并显示模块加载卡。
+- Identifies the `1.70-r5` dual EXPEED 6 host and shows which card supplied the module.
 
 ### v0.28.0
 

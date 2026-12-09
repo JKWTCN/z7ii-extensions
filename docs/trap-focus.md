@@ -28,9 +28,9 @@ In MF, place the focus point on the subject. Hold the shutter button halfway or 
 
 These settings are saved in `EXTENSIONS/TRAPDEV.CFG` on the module card. Trap focus pauses while pre-capture or pixel shift controls the shutter.
 
-# 版本更新 / Version history
+## 版本更新 / Version history
 
-## v0.26.0
+### v0.26.0
 
 - 首次纳入正式 SD 组合模块。陷阱对焦使用原厂合焦结果触发拍摄，提供四种启动方式和每次 1、2、3、4、5、10 或 20 张的选项。
 - 开关、启动方式和张数统一保存在 `Z72APP.CFG`。初始为 OFF，启动方式默认半按快门或 AF-ON，每次默认拍 1 张。

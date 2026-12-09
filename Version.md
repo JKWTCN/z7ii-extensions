@@ -4,15 +4,44 @@
 
 <!-- release-compatibility:start -->
 
-## 宿主固件要求 / Host firmware requirements
+## 兼容性要求 / Host firmware requirements
 
-`v0.28.0` 及之后的模块需要配合 `1.70-r4` 宿主固件使用。如果「设定菜单 → 自定义固件版本」显示其他宿主版本，建议更新至 `1.70-r4`。[快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-Modules starting with `v0.28.0` require host firmware `1.70-r4`. If **Setup Menu → Custom firmware version** shows a different host revision, we recommend updating to `1.70-r4`. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+当前 v0.32.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+
+USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
+
+We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+
+The v0.32.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+
+For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.32.0
+
+- 发布 `1.70-r5` 宿主,增加对另外一颗 e6 的控制.
+- 鸟类 AF 结合鸟身置信度和位置筛选鸟头候选，减少背景误框和锁偏。已通过离线回放验证。 [鸟类 AF](docs/bird-af.md)
+- 鸟类 AF 可在 `1.70-r5` 上使用副 E6 进行鸟身和头眼检测。CFexpress 实机对照中，平均单次推理从 110.2 ms 降至 35.9 ms。 [双 E6 鸟类 AF](docs/bird-af.md#v0320-双-expeed-6--dual-expeed-6)
+- 鸟类 AF 训练集增加火烈鸟,家朱雀,环嘴鸥,美洲金翅雀.
+- 飞机和车辆识别与鸟类共用一份 `Z72SLV.BIN`，按当前 AF 模式在副 E6 上推理。三个模型的主副侧同帧输出一致。车辆已通过 CFexpress 实机验证，飞机的副侧推理已通过离线回放。 [飞机 AF](docs/aircraft-af.md) · [车辆 AF](docs/vehicle-af.md)
+- 修复 C1/C2 对焦区域设为 40×40 时取景出现色线的问题。已在 Z 7 II 上验证，半按和松开快门时均无色线。 [自定义宽区域 AF](docs/custom-wide-area-af.md)
+- 修复竖拍时照片 i 菜单的 AF 区域选择页无法左右移动的问题。两种竖持姿势下的左右选择和 OK 确认均已通过实机验证。 [后屏竖拍界面](docs/portrait-ui.md#v0320)
+- 设定菜单新增「水平仪样式」，可选中央双轴 Type A、边缘标尺 Type B 或原厂 Type C，右侧显示当前字母。三种样式均已通过 Z 7 II 实机验收。 [使用说明与实机照片](docs/virtual-horizon.md)
+- 修复 FX 4K 慢门 MP4 因 AAC 批次裁剪而提前中断的问题。FX 4K 30p、1/4 秒实机连续录制 10 分 23 秒，音画齐尾。符合条件的录像卡按实际写入量判断容量停录，单段上限仍为 29:59。 [视频慢门](docs/movie-slow-shutter.md)
+- Released host firmware `1.70-r5`, adding support for controlling the second EXPEED 6 processor.
+- Bird AF uses body confidence and position to screen head candidates, reducing background detections and misplaced locks in offline replay. [Bird AF](docs/bird-af.md#english)
+- Bird AF can use the second EXPEED 6 on `1.70-r5` for bird-body detection and head localization. In a CFexpress on-camera comparison, average inference time fell from 110.2 ms to 35.9 ms. [Dual EXPEED 6 Bird AF](docs/bird-af.md#v0320-双-expeed-6--dual-expeed-6)
+- Added flamingos, House Finches, Ring-billed Gulls, and American Goldfinches to the Bird AF training set.
+- Aircraft and Vehicle AF share one `Z72SLV.BIN` with Bird AF. The second EXPEED 6 runs the model for the selected AF mode. All three models matched their main-processor outputs on the same frames. Vehicle offload was verified on-camera with CFexpress, and aircraft offload was verified in offline replay. [Aircraft AF](docs/aircraft-af.md#english) · [Vehicle AF](docs/vehicle-af.md#english)
+- Fixed colored lines in live view when the C1/C2 focus area is set to 40 × 40. On a Z 7 II, no colored lines appeared when half-pressing or releasing the shutter button. [Custom wide-area AF](docs/custom-wide-area-af.md#english)
+- Fixed left/right navigation in the portrait photo i-menu AF-area picker. Selection and OK confirmation were verified on a Z 7II in both portrait orientations. [Portrait display](docs/portrait-ui.md#v0320)
+- Added **Virtual horizon style** to the Setup Menu with a central Type A display, edge scales in Type B, and the Z 7II display in Type C. The active letter appears on the right. All three styles were verified on a Z 7II. [Guide and on-camera photos](docs/virtual-horizon.md#english)
+- Fixed premature stops when an AAC batch exceeded the audio allowance in FX 4K slow-shutter MP4 recording. An on-camera test at FX 4K 30p and 1/4 s recorded for 10 minutes 23 seconds with matching audio and video durations. Eligible cards use bytes written to determine when to stop for capacity. The 29:59 clip limit still applies. [Movie slow shutter](docs/movie-slow-shutter.md#english)
 
 ## v0.31.0
 

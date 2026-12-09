@@ -1,4 +1,4 @@
-"""Reproduce the verified complete Z7II C 1.70 r4 host update package."""
+"""Build the Z7II C 1.70-r5 dual-E6 update or development members."""
 import argparse
 import binascii
 import hashlib
@@ -16,11 +16,12 @@ APPEND = 0x12497B78
 HOOKS = ((0x1044E010, 10, 'extension_init_hook'),)
 STOCK_SHA = '478caf02dba41fa9144c0c4b6e1a051dc556d40e51a79a308bdd1169efb9dbbe'
 STOCK_PACKAGE_SHA = 'fc0e94f57500a1f0e287c6b9a036c81a5ffceccb8432a377d645b3fa35a19b6a'
-VERIFIED_MASTER_SHA = '5bae88f0f74034f308af9b2fdee4122f4a3f53caca886fb90c8032beab88b2f3'
-VERIFIED_PACKAGE_SHA = '79ea7c15d78cda1e44e726123ec2ca74cec6d639eb4b50be5b4a1aac59b1c0c3'
-# Public header digest from the verified update, not private signing material.
-# Valid only for the exact package bound by VERIFIED_PACKAGE_SHA.
-VERIFIED_HEADER = bytes.fromhex('6d9ede1483db45691d730494f27d3242fadfc011')
+STOCK_SLAVE_SHA = 'e0d2589cf036bbf8ce6e4c32f5f2bab61fe35e863660bf6a0ee8082d8a64e1bb'
+R5_MASTER_SHA = '49d8526e6d3f872660ab408887ff62a51b4170aae650e24e5af4baf2ed4a8bc3'
+R5_SLAVE_SHA = '495b5fffbf4ace89ab5fc9274f3c3ad372d351533c8d188d4d1e243e8729b6b7'
+R5_PACKAGE_SHA = '5620bc096b66f702106156711cbd0994bc876408081727b5dab1f1e0d8c9d91e'
+# This public digest is bound to the exact r5 package hash, not signing material.
+R5_HEADER = bytes.fromhex('76d37bcec2ced3329a66804d9117ede5037fa187')
 
 # Static container encoding tables for C 1.70; not private signing material.
 ENCODING_TABLES = bytes.fromhex(
@@ -64,7 +65,7 @@ def thumb_jump(site, length, target):
     return code + b'\x00\xbf' * ((length-len(code)) // 2)
 
 
-def build_host(stock):
+def build_host(stock, *, dual_engine=False):
     if sha(stock) != STOCK_SHA or BASE + len(stock) - 2 != APPEND or binascii.crc_hqx(stock, 0):
         raise ValueError('Requires the exact original Z7II C 1.70 master')
     with tempfile.TemporaryDirectory(prefix='z72-native-host-') as folder:
@@ -76,6 +77,7 @@ def build_host(stock):
                         '-mfloat-abi=soft', '-Os', '-ffreestanding', '-fno-builtin',
                         '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
                         '-fno-stack-protector', '-Wall', '-Wextra', '-Werror',
+                        *(['-DZ72_DUAL_HOST'] if dual_engine else []),
                         '-I', ROOT / 'extensions/sdk/abi', '-c', ROOT / 'host/host.c', '-o', obj], check=True)
         subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld',
                         '-T', ROOT / 'host/host.ld', '--no-undefined', entry, obj, '-o', elf], check=True)
@@ -161,19 +163,23 @@ def extract_master(stock_package):
     return masters[0]
 
 
-def build_package(stock_package, stock_master, candidate):
-    # Fixed hashes bind both inputs and the result to a hardware-tested release.
-    # A changed host must never inherit the previously computed header digest.
+def build_package(stock_package, stock_master, candidate, candidate_slave):
+    # Fixed hashes bind each header to exactly one complete output package.
     if sha(stock_package) != STOCK_PACKAGE_SHA or sha(stock_master) != STOCK_SHA:
         raise ValueError('Requires the exact original C 1.70 package and master')
-    if sha(candidate) != VERIFIED_MASTER_SHA:
-        raise ValueError('Host differs from the verified release; refusing to reuse its header')
+    if sha(candidate) != R5_MASTER_SHA:
+        raise ValueError('Host differs from the package bound to its header')
     original = container_members(b' ' * 32 + transform_payload(stock_package[64:]))
     targets = [i for i, (name, _) in enumerate(original) if name.startswith(b'eg1840_mas_')]
     if len(targets) != 1 or original[targets[0]][1] != stock_master:
         raise ValueError('Original package master mismatch')
     members = list(original)
     members[targets[0]] = (original[targets[0]][0], candidate)
+    slaves = [i for i, (name, _) in enumerate(original) if name.startswith(b'eg1840_sla_')]
+    if (len(slaves) != 1 or sha(original[slaves[0]][1]) != STOCK_SLAVE_SHA or
+            sha(candidate_slave) != R5_SLAVE_SHA):
+        raise ValueError('Original or candidate slave mismatch')
+    members[slaves[0]] = (original[slaves[0]][0], candidate_slave)
     offset = 48 + 32 * len(members)
     directory = bytearray(struct.pack('>4I', len(members), offset, 0, 0))
     for name, value in members:
@@ -181,21 +187,46 @@ def build_package(stock_package, stock_master, candidate):
         offset += len(value)
     body = b' ' * 32 + directory + b''.join(value for _, value in members)
     body += binascii.crc_hqx(body, 0).to_bytes(2, 'big') + bytes(14)
-    packed = VERIFIED_HEADER + bytes(12) + b' ' * 32 + transform_payload(body[32:])
-    if sha(packed) != VERIFIED_PACKAGE_SHA:
-        raise ValueError('Complete package differs from the verified release')
+    packed = R5_HEADER + bytes(12) + b' ' * 32 + transform_payload(body[32:])
+    if sha(packed) != R5_PACKAGE_SHA:
+        raise ValueError('Complete package differs from its bound output')
     decoded = b' ' * 32 + transform_payload(packed[64:])
     if container_members(decoded) != members:
         raise ValueError('Package roundtrip member mismatch')
     return packed
 
 
-def main(host_builder=build_host):
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--stock-package', type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--stock-package', type=Path, help='Original C 1.70 update package')
+    source.add_argument('--master', type=Path, help='Original master member for a development build')
+    parser.add_argument('--slave', type=Path, help='Original slave member for a dual-engine build')
     parser.add_argument('--output', type=Path, required=True,
-                        help='Complete update file, e.g. artifacts/Z7_2_0170.bin')
+                        help='Complete update file or new directory for development members')
     args = parser.parse_args()
+    if args.slave and not args.master:
+        parser.error('--slave requires --master')
+    if args.master:
+        master, report = build_host(args.master.read_bytes(), dual_engine=bool(args.slave))
+        if args.slave:
+            if __package__:
+                from . import build_slave
+            else:
+                import build_slave
+            stock_slave = args.slave.read_bytes()
+            slave = build_slave.build_slave(stock_slave)
+            report['host_version'] = '1.70-r5'
+            report['slave'] = dict(stock_sha256=sha(stock_slave), sha256=sha(slave),
+                                   hook=hex(build_slave.HOOK), append=hex(build_slave.APPEND))
+        args.output.mkdir()
+        (args.output / 'master.bin').write_bytes(master)
+        if args.slave:
+            (args.output / 'slave.bin').write_bytes(slave)
+        (args.output / 'build.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+        print(json.dumps(report, indent=2))
+        return
+
     manifest = args.output.with_suffix(args.output.suffix + '.json')
     if args.output.exists() or manifest.exists():
         raise ValueError('Output or manifest already exists')
@@ -203,13 +234,23 @@ def main(host_builder=build_host):
     if sha(stock_package) != STOCK_PACKAGE_SHA:
         raise ValueError('Requires the exact original C 1.70 update package')
     stock_master = extract_master(stock_package)
-    candidate, report = host_builder(stock_master)
-    packed = build_package(stock_package, stock_master, candidate)
+    if __package__:
+        from . import build_slave
+    else:
+        import build_slave
+    original = container_members(b' ' * 32 + transform_payload(stock_package[64:]))
+    slaves = [value for name, value in original if name.startswith(b'eg1840_sla_')]
+    if len(slaves) != 1 or sha(slaves[0]) != STOCK_SLAVE_SHA:
+        raise ValueError('Original package slave mismatch')
+    candidate, report = build_host(stock_master, dual_engine=True)
+    slave = build_slave.build_slave(slaves[0])
+    packed = build_package(stock_package, stock_master, candidate, slave)
     report.update(stock_package_sha256=sha(stock_package), package_sha256=sha(packed),
-                  package_bytes=len(packed), only_master_changed=True,
-                  roundtrip_verified=True, matches_verified_release=True,
-                  camera_verified=True, host_version='1.70-r4',
-                  max_module_file_bytes=4_194_304, max_module_memory_bytes=12_582_912)
+                  package_bytes=len(packed), slave_sha256=sha(slave),
+                  changed_members=['eg1840_mas_01700', 'eg1840_sla_01700'],
+                  roundtrip_verified=True, camera_verified=False,
+                  host_version='1.70-r5', max_module_file_bytes=4_194_304,
+                  max_module_memory_bytes=12_582_912)
     with args.output.open('xb') as output:
         output.write(packed)
     with manifest.open('x', encoding='utf-8') as output:

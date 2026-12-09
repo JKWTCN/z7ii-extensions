@@ -57,7 +57,8 @@ impl Language {
             ).to_owned(),
             BuildError::InvalidContainer => self.text("固件容器校验失败。", "Firmware container verification failed.").to_owned(),
             BuildError::InvalidMaster => self.text("宿主补丁校验失败。", "Host patch verification failed.").to_owned(),
-            BuildError::InvalidPackage => self.text("升级包与已验证版本不一致。", "The update package does not match the verified release.").to_owned(),
+            BuildError::InvalidSlave => self.text("副 E6 补丁校验失败。", "Second E6 patch verification failed.").to_owned(),
+            BuildError::InvalidPackage => self.text("升级包构建结果校验失败。", "The update package failed build verification.").to_owned(),
             BuildError::OutputExists(path) => format!("{}\r\n{}", self.text(
                 "输出固件或报告已存在。请选择新的输出位置。",
                 "The output firmware or report already exists. Choose a new output location."

@@ -12,7 +12,7 @@
 | 1080p 50p／60p | 56／48 | 72／60 |
 | 1080p 24p／25p／30p | 28／24 | 48／40 |
 
-4K 50p／60p、1080p 100p／120p、标准画质、慢动作和 Open Gate 使用原有码率。v0.31.0 组合模块把档位保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/BITRATE.CFG`。首次从独立测试版换到组合模块时，在菜单中重新选择档位。
+4K 50p／60p、1080p 100p／120p、标准画质、慢动作和 Open Gate 使用原有码率。组合模块把档位保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/BITRATE.CFG`。首次从独立测试版换到组合模块时，在菜单中重新选择档位。
 
 ### 实机数据
 
@@ -41,7 +41,7 @@ Rates below are peak / average targets in Mbps. The actual average varies with t
 | 1080p 50p / 60p | 56 / 48 | 72 / 60 |
 | 1080p 24p / 25p / 30p | 28 / 24 | 48 / 40 |
 
-4K 50p / 60p, 1080p 100p / 120p, normal quality, slow motion, and Open Gate use their existing rates. The v0.31.0 combined module stores the setting in `EXTENSIONS/BITRATE.CFG` on the card that loaded `Z72APP.BIN`. Select the setting again when switching from the standalone trial.
+4K 50p / 60p, 1080p 100p / 120p, normal quality, slow motion, and Open Gate use their existing rates. The combined module stores the setting in `EXTENSIONS/BITRATE.CFG` on the card that loaded `Z72APP.BIN`. Select the setting again when switching from the standalone trial.
 
 ### On-camera results
 
@@ -57,3 +57,10 @@ The 1080p60 logs confirmed targets of 72 / 60 Mbps for ON and 56 / 48 Mbps for O
 The earlier 1080p30 pair averaged 24.02 and 28.72 Mbps, a difference of 19.6%, with OFF and ON inferred from the recording order. The remaining modes were checked offline. The combined build is awaiting on-camera acceptance.
 
 After recording, use **Setup Menu → Export log** below **Custom firmware version**. The `[video_bitrate]` section shows hook status, the current setting, and the target rates from the most recent stock recording setup.
+
+## 版本更新 / Version history
+
+### v0.31.0
+
+- 视频拍摄菜单新增「提升视频码率」，覆盖八个原厂高画质规格。用独立测试模块录制的 1080p60 运动样片，平均码率从 50.11 提升至 62.45 Mbps，增幅 24.6%。组合模块仍待实机验收。
+- Added **Increase video bitrate** to the Movie Shooting Menu for eight stock high-quality modes. With the standalone trial, 1080p60 motion clips averaged 50.11 Mbps with OFF and 62.45 Mbps with ON, a 24.6% increase. On-camera acceptance of the combined module is pending.

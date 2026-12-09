@@ -4,7 +4,7 @@
 
 ## 中文
 
-从 v0.31.0 起，照片 AF-S／AF-C 支持「宽区域 AF（外接）」和「自动区域 AF（外接）」。ZBridge 在 Android 手机上本地识鸟，通过 USB 把目标框传回相机，由相机执行对焦。宽区域只采用中心落在当前对焦框内的目标，自动区域搜索整幅取景画面。
+照片 AF-S／AF-C 支持「宽区域 AF（外接）」和「自动区域 AF（外接）」。ZBridge 在 Android 手机上本地识鸟，通过 USB 把目标框传回相机，由相机执行对焦。宽区域只采用中心落在当前对焦框内的目标，自动区域搜索整幅取景画面。
 
 ### 连接与拍摄
 
@@ -19,7 +19,7 @@
 
 ## English
 
-Starting with v0.31.0, **Wide-area AF (external)** and **Auto-area AF (external)** are available in photo AF-S and AF-C. ZBridge detects birds on the Android phone and sends the subject box back over USB. The camera handles autofocus. Wide-area AF uses detections whose centers fall inside the current focus area. Auto-area AF searches the full live-view frame.
+**Wide-area AF (external)** and **Auto-area AF (external)** are available in photo AF-S and AF-C. ZBridge detects birds on the Android phone and sends the subject box back over USB. The camera handles autofocus. Wide-area AF uses detections whose centers fall inside the current focus area. Auto-area AF searches the full live-view frame.
 
 ### Connect and shoot
 
@@ -51,3 +51,10 @@ The USB icons and external recognition were verified on a Z 7II on December 8, 2
 | 相机和手机经 USB 有线连接 / Camera and phone connected by USB | 相机取景中的 USB 插头图标和识别框 / USB icon and subject box in camera live view |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 |                                                               |                                                                                  |
+
+## 版本更新 / Version history
+
+### v0.31.0
+
+- 新增 USB 外接识别。ZBridge 在 Android 手机上本地识鸟，由相机执行对焦。照片 AF-S／AF-C 支持宽区域、自动区域、C1／C2 和 f2 快捷切换。USB 图标和外接识别已通过 Z 7II 实机验证。
+- Added USB external recognition. ZBridge detects birds on an Android phone and the camera handles autofocus. Photo AF-S and AF-C support wide-area, auto-area, C1/C2, and f2 shortcuts. The USB icons and external recognition were verified on a Z 7II.

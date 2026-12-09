@@ -88,6 +88,8 @@ def from_elf(data, *, slave=False):
 
 def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", include_dirs=(), defines=(),
           target_cpu=None):
+    if slave:
+        include_dirs = (*include_dirs, ROOT / 'sdk/abi')
     with tempfile.TemporaryDirectory(prefix='z72-native-module-') as folder:
         elf = Path(folder) / 'module.elf'
         cpu = target_cpu or ('cortex-a7' if slave else 'cortex-a9')

@@ -46,6 +46,11 @@ These photos come from an earlier camera-tested build. The first row shows the f
 
 ## 版本更新 / Version history
 
+### v0.32.0
+
+- 修复 C1/C2 对焦区域设为 40×40 时取景出现色线的问题。已在 Z 7 II 上验证，半按和松开快门时均无色线。
+- Fixed colored lines in live view when the C1/C2 focus area is set to 40 × 40. On a Z 7 II, no colored lines appeared when half-pressing or releasing the shutter button.
+
 ### v0.1.0-preview.51
 
 - 修复在原厂「对焦模式／AF 区域模式」中切换 C1/C2 时要转动多格的问题。AF-C 拨轮列表支持主体跟踪，按住 Fn1 时黄色 AF 区域图标随选择更新。
