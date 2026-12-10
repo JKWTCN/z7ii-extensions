@@ -27,6 +27,7 @@ CORE = (
     "display/display_packets.c",
     "display/frame_producers.c",
     "display/graphics.c",
+    "display/lcd_underlay.c",
     "display/lcd_orientation.c",
     "menu/playback_menu.c",
     "menu/playback_i.c",

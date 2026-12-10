@@ -20,6 +20,7 @@ struct setup_switch_menu;
 struct z72_movie_options;
 struct z72_diagnostics_source;
 struct z72_menu_dynamic_text;
+struct z72_lcd_underlay;
 struct z72_menu_page {
     const z72_u32 *header,*callbacks;
 };
@@ -92,7 +93,6 @@ struct z72_feature {
     const struct z72_i_menu_client *movie_i;
     const struct z72_f2_action *f2; /* Photo f2 custom-control assignment. */
     z72_u32 (*layout_draw)(volatile z72_u32 *message); /* Stock LCD layout, after feature-owned drawing. */
-    z72_u32 (*draw_content)(volatile z72_u32 *message); /* After LCD layout, before native completion. */
     const struct z72_photo_i_client *photo_i;
     void (*before_live_idle)(void);        /* GUI task, before the native idle pass. */
     void (*after_live_idle)(void);         /* GUI task, after the native idle pass. */
@@ -107,6 +107,7 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
+    const struct z72_lcd_underlay *lcd_underlay; /* Rear-screen live view layer, see lcd_underlay.h. */
 };
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const

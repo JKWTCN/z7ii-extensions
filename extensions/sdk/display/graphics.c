@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "graphics.h"
 #include "features.h"
+#include "lcd_underlay.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -8,8 +9,7 @@ enum { GRAPHICS_TASK=0xb1d413a8u, GRAPHICS_NATIVE=0x1054ba99u,
        FONT_CONTEXT=0xb1808c1cu, FONT_TABLE=0x120687d4u, TEXT_COMPLETE=0x106b5be3u };
 
 static int has_draw;
-static u32 content_count;
-static u32 (*content[Z72_FEATURE_COUNT])(volatile u32 *);
+static u32 underlay_count;
 static u32 (*lcd_layout)(volatile u32 *);
 
 void z72_graphics_native(volatile u32 *message)
@@ -24,9 +24,7 @@ void z72_graphics_defer_completion(u32 command,u32 result)
 
 void z72_graphics_draw_content(volatile u32 *message)
 {
-    for (u32 i=0;i<content_count;++i)
-        if (content[i](message)) return;
-    z72_graphics_native(message);
+    if (!z72_lcd_underlay_draw(message)) z72_graphics_native(message);
 }
 
 static void dispatch(volatile u32 *message)
@@ -43,19 +41,19 @@ int z72_graphics_prepare(void)
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
         has_draw |= feature->handle_draw!=0;
-        if (feature->draw_content) content[content_count++]=feature->draw_content;
         if (feature->layout_draw) {
             if (lcd_layout) return 0;
             lcd_layout=feature->layout_draw;
         }
     }
-    return (!has_draw && !content_count && !lcd_layout) ||
+    underlay_count=z72_lcd_underlay_prepare();
+    return (!has_draw && !lcd_layout && !underlay_count) ||
         (WORD(GRAPHICS_TASK+4)==0x103d3d79u && WORD(GRAPHICS_TASK+0x24)==GRAPHICS_NATIVE);
 }
 
 void z72_graphics_publish(void)
 {
-    if (has_draw || content_count || lcd_layout)
+    if (has_draw || lcd_layout || underlay_count)
         __atomic_store_n(&WORD(GRAPHICS_TASK+0x24),(u32)dispatch,__ATOMIC_RELEASE);
 }
 

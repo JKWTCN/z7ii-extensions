@@ -4,6 +4,7 @@
 #include "setup_switch.h"
 #include "movie_options.h"
 #include "feature_labels.h"
+#include "lcd_underlay.h"
 
 int z72_features_prepare_hooks(void)
 {
@@ -52,6 +53,7 @@ void z72_features_update_live(void)
         const struct z72_feature *feature=z72_feature_registry[i];
         if (feature->update_live) feature->update_live();
     }
+    z72_lcd_underlay_update();
 }
 
 z72_u32 z72_feature_label_count(z72_u32 index)
@@ -123,6 +125,7 @@ void z72_features_after_live(void)
         const struct z72_feature *feature=z72_feature_registry[i];
         if (feature->after_live) feature->after_live();
     }
+    z72_lcd_underlay_present();
 }
 
 int z72_photo_capture_owned(const struct z72_feature *except)
