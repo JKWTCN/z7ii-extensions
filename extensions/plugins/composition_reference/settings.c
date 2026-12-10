@@ -4,8 +4,8 @@
 
 static int valid(u32 word)
 {
-    u32 button=word&REFERENCE_BUTTON_MASK;
-    return word<(REFERENCE_BOOT<<1) && button<=Z72_F2_BUTTONS &&
+    u32 button=composition_button(word);
+    return word<(REFERENCE_BUTTON_HIGH<<1) && button<=Z72_F2_BUTTONS &&
         (button || !(word&REFERENCE_HOLD)) &&
         composition_slot(word)<Z72_REFERENCE_SLOTS && composition_opacity(word)<REFERENCE_OPACITIES;
 }
@@ -32,5 +32,5 @@ void composition_load_settings(void)
     u32 loaded=word>=0 ? (u32)word : REFERENCE_DEFAULT;
     __atomic_store_n(&options,loaded,__ATOMIC_RELEASE);
     if (loaded&REFERENCE_BOOT) composition_set_boot(1);
-    else if (loaded&REFERENCE_BUTTON_MASK) composition_load_selected();
+    else if (composition_button(loaded)) composition_load_selected();
 }

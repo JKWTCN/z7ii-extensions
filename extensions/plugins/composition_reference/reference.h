@@ -7,10 +7,11 @@
 
 typedef z72_u32 u32;
 enum {
-    REFERENCE_BUTTON_MASK=7, REFERENCE_HOLD=8,
+    REFERENCE_BUTTON_LOW=7, REFERENCE_HOLD=8,
     REFERENCE_SLOT_SHIFT=4, REFERENCE_SLOT_MASK=15<<REFERENCE_SLOT_SHIFT,
     REFERENCE_OPACITY_SHIFT=8, REFERENCE_OPACITY_MASK=15<<REFERENCE_OPACITY_SHIFT,
     REFERENCE_BOOT=1<<12, REFERENCE_OPACITIES=12,
+    REFERENCE_BUTTON_HIGH=1<<13, REFERENCE_BUTTON_MASK=REFERENCE_BUTTON_LOW|REFERENCE_BUTTON_HIGH,
     REFERENCE_DEFAULT=2<<REFERENCE_OPACITY_SHIFT
 };
 enum {
@@ -24,6 +25,17 @@ struct composition_file {
     u32 header[REFERENCE_HEADER_BYTES/4];
     unsigned char rgba[REFERENCE_STRIDE*REFERENCE_H*4],eof[128];
 };
+
+/* Keep the stored hold, image, opacity and boot bits in their original places. */
+static inline u32 composition_button(u32 options)
+{
+    return (options&REFERENCE_BUTTON_LOW)|((options&REFERENCE_BUTTON_HIGH)>>10);
+}
+
+static inline u32 composition_button_bits(u32 button)
+{
+    return (button&REFERENCE_BUTTON_LOW)|((button&8u)<<10);
+}
 
 static inline u32 composition_slot(u32 options)
 {

@@ -4,7 +4,7 @@
 
 | 样式 | 显示 |
 | --- | --- |
-| **Type A** | 外侧长线随横滚倾斜，中央短线随俯仰上下移动。两轴各自归零时，对应线段变绿。 |
+| **Type A** | 外侧长线随横滚倾斜，镜头向下压时中央短线上移，向上抬时短线下移。两轴各自归零时，对应线段变绿。 |
 | **Type B** | 底部标尺显示横滚，右侧标尺显示俯仰。两轴各自归零时，对应标尺变绿。 |
 | **Type C** | Z 7II 原厂水平仪，首次使用默认选中。 |
 
@@ -30,13 +30,18 @@
 
 Choose **Type A**, **Type B**, or **Type C** in **Setup Menu → Virtual horizon style**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
 
-- **Type A** uses long outer lines to indicate roll and short center marks to indicate pitch. Each indicator turns green when its axis is level.
+- **Type A** uses long outer lines to indicate roll and short center marks to indicate pitch. The short marks move up when you tilt the lens down and down when you tilt it up. Each indicator turns green when its axis is level.
 - **Type B** shows roll at the bottom and pitch at the right edge. Each scale turns green when its axis is level.
 - **Type C** uses the Z 7II virtual horizon and is selected by default.
 
 The Setup Menu shows the active letter. The picker opens with the current style highlighted and updates it after a successful save. The setting is stored in `EXTENSIONS/HORIZON.CFG` on the card that loaded `Z72APP.BIN`. The user verified all three styles on a Z 7II on December 9, 2026, as shown in the photographs above.
 
 ## 版本更新 / Version history
+
+### v0.33.0
+
+- 修正 Type A 的俯仰指示方向，与 Z50II 一致。
+- Corrected the Type A pitch indicator direction to match the Z50II.
 
 ### v0.32.0
 

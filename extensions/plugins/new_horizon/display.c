@@ -182,8 +182,8 @@ static void draw_type_a(struct horizon_surface *target,int width,int height,int 
         }
     }
 
-    /* The inner pitch marks follow the roll slope, but move vertically
-     * and change color independently of the outer roll lines. */
+    /* The inner pitch marks follow the roll slope. On the Z50II, they
+     * move up when the camera tilts forward and down when it tilts back. */
     int pitch_offset=scale_offset(pitch,height/8);
     u32 roll_ink=roll ? MARK : LEVEL,pitch_ink=pitch ? MARK : LEVEL;
     u32 roll_color=pixel_color(roll_ink),pitch_color=pixel_color(pitch_ink);
@@ -191,7 +191,7 @@ static void draw_type_a(struct horizon_surface *target,int width,int height,int 
         int distance=dx<0 ? -dx : dx;
         if (distance<center_gap || (distance>inner_end && distance<outer_gap)) continue;
         int inner=distance<=inner_end;
-        int line_y=y+((dx*slope+512)>>10)-(inner ? pitch_offset : 0);
+        int line_y=y+((dx*slope+512)>>10)+(inner ? pitch_offset : 0);
         u32 ink=inner ? pitch_ink : roll_ink,color=inner ? pitch_color : roll_color;
         for (int dy=-unit;dy<unit;++dy) put_pixel(target,x+dx,line_y+dy,ink,color);
     }

@@ -14,7 +14,12 @@ enum peer_result { PEER_LOCAL,PEER_MISS,PEER_HIT,PEER_TIMEOUT,PEER_CANCELLED };
 /* The subject AF worker is the only request producer. */
 static struct z72_subject_af_mailbox *mailbox;
 static int host_r5;
-static u32 sequence,peer_version;
+static u32 sequence,peer_version,bird_peer_ready;
+
+int z72_subject_af_bird_peer_ready(void)
+{
+    return __atomic_load_n(&bird_peer_ready,__ATOMIC_ACQUIRE);
+}
 
 static struct z72_subject_af_mailbox *connect_peer(void)
 {
@@ -31,6 +36,7 @@ static struct z72_subject_af_mailbox *connect_peer(void)
     u32 offset=(u32)candidate-(u32)header;
     if (!candidate || offset<64u || offset>Z72_SLAVE_MAX_IMAGE-sizeof(*candidate)) return 0;
     peer_version=version;
+    __atomic_store_n(&bird_peer_ready,1,__ATOMIC_RELEASE);
     return candidate;
 }
 

@@ -48,6 +48,26 @@ These four photos show live-view detection boxes from an earlier version while t
 
 ## 版本更新 / Version history
 
+### v0.33.0
+
+- 主侧取到帧后用事件唤醒鸟类推理任务。R5 的副 E6 推理期间，主 E6 最多预留一帧待处理。搜索和重捕获时的最短采样间隔为 32 ms，已有有效跟踪时为 65 ms。
+- The main processor signals the Bird AF task when a frame is ready. On R5, it can queue one frame while the second EXPEED 6 runs inference. The minimum capture interval is 32 ms during search and reacquisition and 65 ms while a track is valid.
+
+同机位实机对照使用同一份优化主模块，开机恢复宽区域 AF（鸟）。安装副模块后，AF 候选所用的源帧明显更新。本次首框在主侧回退时较早，两轮首次记录到按住 AF-ON 时的对焦状态不同。
+
+The on-camera comparison used the same optimized main module and camera position, with Wide-area AF (birds) restored at startup. The companion delivered AF candidates from more recent frames. The first box appeared earlier in the main-only run. The focus states differed when AF-ON was first recorded.
+
+| 指标 / Metric | 装副模块 / With companion | 主模块单独运行 / Main only |
+| --- | ---: | ---: |
+| 派工到推理结果，平均 / Mean dispatch-to-result time | 38.1 ms（50 次） | 100.3 ms（29 次） |
+| `0x203` AF 候选源帧帧龄，中位数 / Median source-frame age at AF handoff | 101 ms | 365 ms |
+| 恢复鸟类区域到首框提交 / Bird-area restore to first box submission | 571 ms | 229 ms |
+| 首个记录到按住 AF-ON 的作业到首候选 / First AF-ON job to first candidate | 196 ms | 198 ms |
+
+这组数据比较副侧推理与主侧回退。屏幕刷新和镜头合焦需要另行测量。
+
+The results compare companion inference with main-processor fallback. Screen refresh and lens focus acquisition require separate measurements.
+
 ### v0.32.0
 
 - 鸟类 AF 结合鸟身置信度和位置筛选鸟头候选，减少背景误框和锁偏。已通过离线回放验证。使用 `1.70-r5` 宿主时，可用副 E6 进行鸟身和头眼检测。[安装与构建](#v0320-双-expeed-6--dual-expeed-6)

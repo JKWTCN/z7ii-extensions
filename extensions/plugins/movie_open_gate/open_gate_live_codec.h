@@ -6,13 +6,15 @@ enum {
     LIVE_CODEC_CB=LIVE_CODEC_STATE+8u, LIVE_CODEC_CB_NATIVE=0x104861bbu,
     LIVE_CODEC_PARAMS=0xb1d41c4cu, LIVE_LAYOUT=0xb1d41c70u,
     LIVE_OUTPUT_RING=0xb1d41f20u, LIVE_OUTPUT_BUNDLE=0xb1d4d71cu, LIVE_OUTPUT_REJECTED=0xb1f58f9cu,
+    LIVE_OUTPUT_RECORDS=0xb1d4a928u, LIVE_OUTPUT_RECORD_BYTES=0xc4u, LIVE_OUTPUT_GROUP_MAX=60u,
     LIVE_MUX_WORK=0xb1f58dc8u, LIVE_MUX_OFFSET=0x800u,
-    LIVE_W=2070u, LIVE_H=1380u, LIVE_PITCH=2080u, LIVE_ROWS=1392u,
+    LIVE_W=2058u, LIVE_H=1372u, LIVE_PITCH=2080u, LIVE_ROWS=1392u,
     LIVE_CROP_LEFT=0u,
     LIVE_UV=(LIVE_PITCH*(LIVE_ROWS+4u)+255u)&~255u,
     LIVE_BYTES=LIVE_UV+LIVE_PITCH*(LIVE_ROWS/2u),
+    LIVE_STOCK_WORK_STRIDE=0x2fd000u, LIVE_METADATA_BYTES=0x8000u,
     LIVE_WORK_STRIDE=LIVE_PITCH*LIVE_ROWS*3u/2u,
-    LIVE_WORK_BYTES=3u*LIVE_WORK_STRIDE+0x8000u,
+    LIVE_WORK_BYTES=3u*LIVE_WORK_STRIDE+LIVE_METADATA_BYTES,
     LIVE_NAL_LIMIT=256u
 };
 static u32 live_alloc(u32 bytes,u32 alignment,u32 *owner)
@@ -36,7 +38,7 @@ static u32 live_alloc(u32 bytes,u32 alignment,u32 *owner)
 }
 
 static _Alignas(64) u8 live_config_code[0x230], live_config_tail[0x15c];
-static u32 live_codec_active, live_layout_before[6];
+static u32 live_codec_active, live_layout_before[4];
 static u32 live_gop_before;
 static u32 live_workspace,live_codec_setup,live_codec_configured,live_sps_size;
 static u8 live_sps[LIVE_NAL_LIMIT];
@@ -91,10 +93,9 @@ static int live_build_codec(void)
 
 static int live_workspace_layout(u32 base,u32 stride)
 {
-    return base && !(base&255u) && base<=0xffffffffu-(3u*stride+0x8000u) &&
+    return base && !(base&255u) && base<=0xffffffffu-(3u*stride+LIVE_METADATA_BYTES) &&
         WORD(LIVE_LAYOUT+8u)==base && WORD(LIVE_LAYOUT+12u)==stride &&
-        WORD(LIVE_LAYOUT+16u)==base+stride && WORD(LIVE_LAYOUT+20u)==2u*stride &&
-        WORD(LIVE_LAYOUT+24u)==base+3u*stride && WORD(LIVE_LAYOUT+28u)==0x8000u;
+        WORD(LIVE_LAYOUT+16u)==base+stride && WORD(LIVE_LAYOUT+20u)==2u*stride;
 }
 
 static void live_codec_task(u32 events)
@@ -109,7 +110,7 @@ static void live_codec_task(u32 events)
         if (!BYTE(LIVE_CODEC_STATE) && __atomic_exchange_n(&live_codec_active,0u,__ATOMIC_ACQ_REL)) {
             if (HALF(LIVE_CODEC_PARAMS+2u)==1u) HALF(LIVE_CODEC_PARAMS+2u)=live_gop_before;
             if (live_workspace_layout(live_workspace,LIVE_WORK_STRIDE)) {
-                for (u32 i=0;i<6u;++i) WORD(LIVE_LAYOUT+8u+4u*i)=live_layout_before[i];
+                for (u32 i=0;i<4u;++i) WORD(LIVE_LAYOUT+8u+4u*i)=live_layout_before[i];
             }
         }
         return;
@@ -124,16 +125,21 @@ static void live_codec_task(u32 events)
         CALL(LIVE_CODEC_NATIVE,void,u32)(events);
         return;
     }
-    if (!live_workspace || !live_workspace_layout(WORD(LIVE_LAYOUT+8u),0x2fd000u)) {
+    const u32 stock=WORD(LIVE_LAYOUT+8u),metadata=WORD(LIVE_LAYOUT+24u);
+    if (!live_workspace || !live_workspace_layout(stock,LIVE_STOCK_WORK_STRIDE) ||
+        metadata!=stock+3u*LIVE_STOCK_WORK_STRIDE || WORD(LIVE_LAYOUT+28u)!=LIVE_METADATA_BYTES ||
+        (metadata<live_workspace+3u*LIVE_WORK_STRIDE && live_workspace<metadata+LIVE_METADATA_BYTES)) {
         CALL(LIVE_CODEC_NATIVE,void,u32)(events);
         return;
     }
-    for (u32 i=0;i<6u;++i) live_layout_before[i]=WORD(LIVE_LAYOUT+8u+4u*i);
+    for (u32 i=0;i<4u;++i) live_layout_before[i]=WORD(LIVE_LAYOUT+8u+4u*i);
     WORD(LIVE_LAYOUT+8u)=live_workspace;
     WORD(LIVE_LAYOUT+12u)=LIVE_WORK_STRIDE;
     WORD(LIVE_LAYOUT+16u)=live_workspace+LIVE_WORK_STRIDE;
     WORD(LIVE_LAYOUT+20u)=2u*LIVE_WORK_STRIDE;
-    WORD(LIVE_LAYOUT+24u)=live_workspace+3u*LIVE_WORK_STRIDE;
+    /* 0x104a24d6 / 0x104a24f0 register the NAL banks independently
+     * from the reference surfaces. Retain the native allocation. */
+    store(&og_record_trace[OG_REC_METADATA_BASE],metadata);
     /* Stock M=1 selects zero B pictures and keeps input batches in arrival order. */
     live_gop_before=HALF(LIVE_CODEC_PARAMS+2u);
     HALF(LIVE_CODEC_PARAMS+2u)=1u;
@@ -173,6 +179,96 @@ static int live_output_span(u32 address,u32 bytes)
     return 0;
 }
 
+__attribute__((naked,noinline,aligned(4)))
+static u32 live_metadata_native(u32 ring __attribute__((unused)),u32 dest __attribute__((unused)),
+                                u32 bytes __attribute__((unused)))
+{
+    __asm__ volatile(
+        "push.w {r0-r10,lr}\n"
+        "ldr.w pc,[pc,#0]\n"
+        ".word 0x105a78cd");
+}
+
+static int live_metadata_valid(u32 address,u32 packed)
+{
+    const u32 type=packed>>27,bytes=packed&0x07ffffffu;
+    if (!bytes || (type!=1u && type!=5u && type!=7u && type!=8u && (type!=9u || bytes!=6u))) return 0;
+    for (u32 i=0;i<2u;++i) {
+        const u32 base=WORD(LIVE_OUTPUT_RING+8u*i),size=WORD(LIVE_OUTPUT_RING+8u*i+4u);
+        /* The native parser splits NALs that cross a payload bank boundary. */
+        if (base && address>=base && address-base<size && bytes<=size) return 1;
+    }
+    return 0;
+}
+
+/* 0x105a7c74..0x105a7ce0 call this reader before parsing eight-byte NAL records.
+ * Retry the same aligned device burst without advancing the native cursor. */
+static u32 live_metadata_read(u32 ring,u32 dest,u32 bytes)
+{
+    enum { META_BANK_BYTES=LIVE_METADATA_BYTES/2u, META_ENTRY_BYTES=8u, META_BURST_BYTES=16u };
+    const u32 offset=WORD(ring+4u),base=WORD(ring+8u),end=WORD(ring);
+    const u32 read=live_metadata_native(ring,dest,bytes);
+    if (!load(&live_codec_active) || !read || read>bytes || read>0x80u ||
+        ((offset|read)&(META_ENTRY_BYTES-1u)) || (dest&3u) ||
+        offset>end || end>META_BANK_BYTES || read>end-offset) return read;
+    const u32 metadata=WORD(LIVE_LAYOUT+24u),reader=WORD(0xb1806fc8u);
+    if (!metadata || (metadata&(META_BURST_BYTES-1u)) || !reader ||
+        (base!=metadata && base!=metadata+META_BANK_BYTES)) return read;
+
+    __atomic_fetch_add(&og_record_trace[OG_REC_METADATA_READS],1u,__ATOMIC_RELAXED);
+    u32 retry_bursts=0;
+    for (u32 i=0;i<read;i+=META_ENTRY_BYTES) {
+        if (WORD(dest+i)!=0xffffffffu || WORD(dest+i+4u)!=0xffffffffu) continue;
+        if (!load(&og_record_trace[OG_REC_METADATA_BAD_ADDRESS]))
+            store(&og_record_trace[OG_REC_METADATA_BAD_ADDRESS],base+offset+i);
+        __atomic_fetch_add(&og_record_trace[OG_REC_METADATA_INVALID],1u,__ATOMIC_RELAXED);
+        if (retry_bursts==2u) continue;
+        ++retry_bursts;
+        const u32 pos=offset+i, aligned=pos&~(META_BURST_BYTES-1u);
+        const u32 index=(pos-aligned)/sizeof(u32);
+        for (u32 attempt=0;attempt<2u;++attempt) {
+            _Alignas(16) u32 data[4]={0xffffffffu,0xffffffffu,0xffffffffu,0xffffffffu};
+            CALL(reader,void,u32,u32 *,u32)(base+aligned,data,sizeof(data));
+            if (!live_metadata_valid(data[index],data[index+1u])) continue;
+            WORD(dest+i)=data[index];
+            WORD(dest+i+4u)=data[index+1u];
+            __atomic_fetch_add(&og_record_trace[OG_REC_METADATA_RECOVERED],1u,__ATOMIC_RELAXED);
+            break;
+        }
+    }
+    return read;
+}
+
+static void install_live_metadata_hook(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x105a78c8u,.original=0x47ffe92du,.continuation=0x46894604u,.island=0x100fff58u
+    };
+    if (load(&og_metadata_hook)!=Z72_INLINE_READY)
+        store(&og_metadata_hook,z72_inline_entry_install(&site,(u32)live_metadata_read));
+}
+
+/* 0x104a1c1a increments the bundle's count per validated frame. Its source
+ * records remain live until 0x104a2038 clears the group after this callback. */
+static void live_trace_rejected_group(u32 status,u32 accepted)
+{
+    const u32 frames=WORD(LIVE_OUTPUT_BUNDLE-4u);
+    if (frames>LIVE_OUTPUT_GROUP_MAX) return;
+    store(&og_record_trace[OG_REC_OUTPUT_FRAMES],frames);
+    if (status || accepted>=frames) return;
+
+    const u32 frame=LIVE_OUTPUT_RECORDS+accepted*LIVE_OUTPUT_RECORD_BYTES;
+    const u32 nals=WORD(frame);
+    const u32 types=(u32)BYTE(frame+4u)|((u32)BYTE(frame+0x10u)<<8)|
+        ((u32)BYTE(frame+0x1cu)<<16)|((u32)BYTE(frame+0x28u)<<24);
+    store(&og_record_trace[OG_REC_OUTPUT_NALS],nals);
+    store(&og_record_trace[OG_REC_OUTPUT_NAL_TYPES],types);
+    store(&og_record_trace[OG_REC_OUTPUT_AUD_BYTES],WORD(frame+8u));
+    store(&og_record_trace[OG_REC_OUTPUT_AUD_ADDRESS],WORD(frame+0xcu));
+    if (nals==2u || nals==4u)
+        store(&og_record_trace[OG_REC_OUTPUT_VCL_BYTES],WORD(frame+(nals==2u ? 0x14u : 0x2cu)));
+}
+
 static void live_output(u32 event,u32 bundle)
 {
     const int active=load(&live_codec_active);
@@ -201,6 +297,7 @@ static void live_output(u32 event,u32 bundle)
     if (output && WORD(LIVE_OUTPUT_REJECTED) && !load(&og_record_trace[OG_REC_OUTPUT_REJECTED_US])) {
         store(&og_record_trace[OG_REC_OUTPUT_STATUS],status);
         store(&og_record_trace[OG_REC_OUTPUT_PAYLOAD],payload);
+        live_trace_rejected_group(status,payload);
         og_trace_record_time(OG_REC_OUTPUT_REJECTED_US);
     }
 }

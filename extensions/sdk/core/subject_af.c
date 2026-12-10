@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "subject_af.h"
 #include "features.h"
+#include "host_version.h"
 
 typedef z72_u32 u32;
 #define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -17,16 +18,18 @@ enum {
     DISPLAY_EVENT=0x04380001u, DISPLAY_BYTES=0x464u, DISPLAY_MAX_EXTENT=8256u,
     FACE_RING=0xafc3dc00u, FACE_SLOT=0x18000u, FACE_WIDTH=Z72_SUBJECT_AF_WIDTH, FACE_HEIGHT=Z72_SUBJECT_AF_HEIGHT,
     WIDE_RECT=0xb23cce18u, WIDE_MODE=0xb1866d5du, FULL_WIDTH=8256u, FULL_HEIGHT=5504u,
-    CAPTURE_INTERVAL_MS=65u, FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
+    CAPTURE_INTERVAL_MS=65u, BIRD_SEARCH_INTERVAL_MS=32u, FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
     AREA_MASK=7u, PROVIDER_SHIFT=3u, PROVIDER_MASK=255u, EPOCH_STEP=0x800u,
     INPUT_IDLE=0, INPUT_FILLING, INPUT_READY, INPUT_BUSY
 };
 _Static_assert(Z72_FEATURE_COUNT<=PROVIDER_MASK,"Subject AF provider IDs fit the epoch");
 
-static _Alignas(64) unsigned char snapshot[FACE_SLOT];
+/* input_state protects the capture slot and its metadata. The worker can own
+ * the other slot until it has sent the request and sampled the tracking seed. */
+static _Alignas(64) unsigned char snapshots[2][FACE_SLOT];
 static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
 static struct z72_subject_af_task inference_task;
-static u32 generation,input_state,result_lock,last_capture,last_generation,installed;
+static u32 generation,input_state,input_slot,result_lock,last_capture,last_generation,installed,inference_event;
 static struct z72_subject_af_frame sample;
 
 static u32 property(u32 id)
@@ -133,20 +136,23 @@ static int subject_set_candidate(z72_u32 job,const struct z72_subject_af_hit *hi
     return 1;
 }
 
-static void subject_capture(u32 image,u32 epoch,u32 tick,struct z72_subject_af_roi roi)
+static void subject_capture(u32 image,u32 epoch,u32 tick,struct z72_subject_af_roi roi,
+                            u32 interval,int bird)
 {
     u32 expected=INPUT_IDLE;
     if (!__atomic_compare_exchange_n(&input_state,&expected,INPUT_FILLING,0,
                                     __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) return;
-    if (epoch==last_generation && tick-last_capture<CAPTURE_INTERVAL_MS) {
+    if (epoch==last_generation && tick-last_capture<interval) {
         STORE(input_state,INPUT_IDLE);
         return;
     }
     last_capture=tick;
     last_generation=epoch;
     sample=(struct z72_subject_af_frame){epoch,tick,property(Z72_SUBJECT_AF_FOCUS),epoch&AREA_MASK,roi};
-    copy(snapshot,(const void *)image,sizeof(snapshot));
+    copy(snapshots[input_slot],(const void *)image,FACE_SLOT);
     STORE(input_state,INPUT_READY);
+    if (bird && (int)inference_event>0)
+        NATIVE(0x103610cdu,void,u32 *,u32)(&inference_event,1u);
 }
 
 int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi)
@@ -165,12 +171,17 @@ int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,uns
     u32 elapsed=z72_subject_af_tick()-sample.tick;
     int current=sample.epoch==epoch && elapsed<=max_age && z72_subject_af_frame_current(&sample,&roi);
     if (current) {
-        copy(pixels,snapshot,sizeof(snapshot));
+        copy(pixels,snapshots[input_slot],FACE_SLOT);
         *frame=sample;
         *age=elapsed;
     }
     STORE(input_state,INPUT_IDLE);
     return current;
+}
+
+static int subject_bird_pipeline(const struct z72_subject_af_detector *detector)
+{
+    return (int)inference_event>0 && detector->peer_model==Z72_SUBJECT_AF_BIRD && z72_subject_af_bird_peer_ready();
 }
 
 static void subject_worker(void *unused)
@@ -182,18 +193,26 @@ static void subject_worker(void *unused)
         if ((!(selected&AREA_MASK) || detector_at(selected)->detect) &&
             __atomic_compare_exchange_n(&input_state,&ready,INPUT_BUSY,0,
                                         __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
-            u32 epoch=sample.epoch;
+            struct z72_subject_af_frame frame=sample;
+            u32 epoch=frame.epoch;
+            int released=0;
             if (epoch==selected && (epoch&AREA_MASK) && z72_subject_af_current(epoch) &&
-                z72_subject_af_tick()-sample.tick<=FRESH_SOURCE_MS) {
+                z72_subject_af_tick()-frame.tick<=FRESH_SOURCE_MS) {
                 const struct z72_subject_af_detector *detector=detector_at(epoch);
+                const unsigned char *pixels=snapshots[input_slot];
+                if (subject_bird_pipeline(detector)) {
+                    input_slot^=1u;
+                    STORE(input_state,INPUT_IDLE);
+                    released=1;
+                }
                 if (epoch!=last_epoch && detector->reset) detector->reset();
                 last_epoch=epoch;
                 if (detector->hint) subject_follow_hint(detector,epoch,z72_subject_af_tick());
                 struct z72_subject_af_hit hit;
-                if (z72_subject_af_run_detector(detector,snapshot,&sample.roi,epoch,&hit)>0)
-                    subject_follow_offer(detector,epoch,sample.tick,z72_subject_af_tick(),&hit);
+                if (z72_subject_af_run_detector(detector,pixels,&frame.roi,epoch,&hit)>0)
+                    subject_follow_offer(detector,epoch,frame.tick,z72_subject_af_tick(),pixels,&hit,released);
             }
-            STORE(input_state,INPUT_IDLE);
+            if (!released) STORE(input_state,INPUT_IDLE);
         }
 #ifdef BIRD_CASCADE_TRIAL
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
@@ -201,7 +220,12 @@ static void subject_worker(void *unused)
             if (detector && detector->idle) detector->idle();
         }
 #endif
-        NATIVE(0x103dc539u,void,u32)((selected&AREA_MASK) && detector_at(selected)->detect ? 10u : 60u);
+        u32 delay=(selected&AREA_MASK) && detector_at(selected)->detect ? 10u : 60u;
+        if ((int)inference_event>0) {
+            u32 events=0;
+            if (NATIVE(0x10361117u,int,u32 *,u32,u32 *,u32)(&inference_event,1u,&events,delay))
+                NATIVE(0x103610d3u,void,u32 *,u32)(&inference_event,1u);
+        } else NATIVE(0x103dc539u,void,u32)(delay);
     }
 }
 
@@ -230,10 +254,12 @@ static void subject_apply(u32 job,u32 epoch)
     if (!subject_roi_get(area,&roi)) return;
     if (area==Z72_SUBJECT_AF_WIDE && !z72_subject_af_contains(&roi,HALF(job+0x19au),HALF(job+0x19cu))) return;
     u32 tick=z72_subject_af_tick(),source_tick=0;
-    subject_capture(image,epoch,tick,roi);
+    const struct z72_subject_af_detector *detector=detector_at(epoch);
+    int bird=detector->peer_model==Z72_SUBJECT_AF_BIRD;
+    int pipeline=subject_bird_pipeline(detector);
+    if (!pipeline) subject_capture(image,epoch,tick,roi,CAPTURE_INTERVAL_MS,bird);
     struct z72_subject_af_hit hit;
     int af_on=NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0;
-    const struct z72_subject_af_detector *detector=detector_at(epoch);
     int valid=subject_read(detector,epoch,tick,(const unsigned char *)image,&roi,&hit,&source_tick);
     if (!z72_subject_af_current(epoch)) return;
     /* Only the selected detector publishes candidates on this backing mode. */
@@ -250,6 +276,8 @@ static void subject_apply(u32 job,u32 epoch)
         if (subject_set_candidate(job,&hit) && detector->candidate_applied)
             detector->candidate_applied(id,tick,source_tick,af_on);
     }
+    /* Update the candidate table before copying another inference frame. */
+    if (pipeline) subject_capture(image,epoch,tick,roi,valid ? CAPTURE_INTERVAL_MS : BIRD_SEARCH_INTERVAL_MS,bird);
 }
 
 static u32 subject_associate(u32 job)
@@ -296,7 +324,10 @@ int z72_subject_af_prepare(void)
     u32 slot=0;
     for (u32 i=0;i<4;++i)
         if (WORD(DISPLAY_SUBSCRIBERS+4u*i)==DISPLAY_NATIVE) slot=DISPLAY_SUBSCRIBERS+4u*i;
-    if (!slot || !z72_subject_af_start_task(&inference_task,2u,subject_worker)) return 0;
+    if (!slot) return 0;
+    if (!inference_event && z72_host_detect()==Z72_HOST_R5)
+        NATIVE(0x10361083u,void,u32 *)(&inference_event);
+    if (!z72_subject_af_start_task(&inference_task,2u,subject_worker)) return 0;
     STORE(WORD(ASSOCIATE_200),(u32)subject_associate);
     STORE(WORD(ASSOCIATE_203),(u32)subject_associate);
     STORE(WORD(slot),(u32)subject_display);

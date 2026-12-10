@@ -14,11 +14,11 @@ typedef unsigned char u8;
 #define LAST_DISPLAY_SNAPSHOT 0xb202c1f4u
 #define DISPLAY_UPDATE_TICK 0xb181dd90u
 #define HISTOGRAM_MASKS 0xb181f8b0u
-#define HISTOGRAM_CONTROL 0xb181f87cu
 #define HISTOGRAM_WIDGET 32u
 #define DEFAULT_DRAW 0x106eefb3u
 #define HISTOGRAM_DRAW 0x10521c39u
 #define EXTRA_UPDATE_INTERVAL 100u
+#define SHOOTING_MODE 0xb25519b8u
 
 /* The two callbacks run on the same GUI task. A nested stock display pass
  * must not overwrite the outer pass's timing or start another submission. */
@@ -163,7 +163,7 @@ static void update_histogram(u32 page,int custom)
     layout_histogram();
 }
 
-static int live_photo_page(void)
+static int live_view_page(void)
 {
     const u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
     const u32 operation=BYTE(DISPLAY_SNAPSHOT);
@@ -173,12 +173,25 @@ static int live_photo_page(void)
         !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
 }
 
+enum waveform_view histogram_waveform_view(void)
+{
+    if (histogram_mode()!=EXPOSURE_WAVEFORM || !live_view_page()) return WAVEFORM_HIDDEN;
+    u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
+    u32 mode=WORD(SHOOTING_MODE);
+    /* Video standby and recording share the stock DISP histogram page. */
+    if (mode) return mode==1 && page==2 ? WAVEFORM_MOVIE : WAVEFORM_HIDDEN;
+    int overlays=z72_lcd_preset_overlays();
+    int visible=overlays==Z72_LCD_NATIVE ? page==2 || page==3 :
+                (overlays&Z72_LCD_HISTOGRAM) && (page==0 || page==3);
+    return visible ? WAVEFORM_PHOTO : WAVEFORM_HIDDEN;
+}
+
 static void before_live(void)
 {
     if (++gui_depth!=1) return;
     tick_before=WORD(DISPLAY_UPDATE_TICK);
     output_before=WORD(Z72_ACTIVE_OUTPUT_BITS);
-    int live=!WORD(0xb25519b8u) && live_photo_page();
+    int live=!WORD(SHOOTING_MODE) && live_view_page();
     u32 orientation=live ? histogram_lcd_orientation() : 0;
     u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
     int overlays=z72_lcd_preset_overlays();
@@ -195,7 +208,7 @@ static void before_live(void)
 
 static void update_if_due(void)
 {
-    if (WORD(0xb25519b8u) || !live_photo_page()) return;
+    if (WORD(SHOOTING_MODE) || !live_view_page()) return;
     const u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
     int overlays=z72_lcd_preset_overlays();
     u32 orientation=histogram_lcd_orientation();
@@ -237,5 +250,6 @@ static int ready(void)
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_histogram_horizon={
+    .setup=&histogram_menu,.load_settings=histogram_load_settings,
     .prepare_hooks=ready,.update_live=before_live,.after_live=after_live,
 };

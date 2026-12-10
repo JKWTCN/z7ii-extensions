@@ -14,6 +14,10 @@ In the Setup Menu, select **Export log** below **Custom firmware version**. The 
 
 `[movie_slow_shutter]` 记录慢门录像和封尾状态。按实际写入量判断容量时，`storage_budget_mib` 和 `storage_used_mib` 分别记录容量预算和已用量，单位为 MiB。The `[movie_slow_shutter]` section reports slow-shutter recording and finalization status. When byte-based capacity checks are active, `storage_budget_mib` and `storage_used_mib` report the byte budget and usage in MiB. [视频慢门 / Movie slow shutter](movie-slow-shutter.md)
 
+从 v0.33.0 起，慢门日志也记录设置读取与保存、时序重试和慢门退出原因。慢门异常时，请停录后在关机前导出。如果相机已经重启，导出的日志会记录本次开机的设置恢复状态。
+
+Starting with v0.33.0, the slow-shutter section also reports settings load and save results, timing retries, and why slow shutter disengaged. If slow shutter behaves unexpectedly, export the log after recording and before turning the camera off. After a restart, the log reports settings restoration for the current session.
+
 `[video_bitrate]` 记录当前档位、Hook 状态，以及最近一次原厂录像初始化使用的码率目标。The `[video_bitrate]` section reports the current setting, hook status, and targets from the most recent stock recording setup. [提升视频码率 / Increase video bitrate](movie-bitrate.md)
 
 `[flexible_color]` 记录配方数量、已选 B 槽编号，以及选择器和 f2 拨盘的接入状态。The `[flexible_color]` section reports the preset count, selected B slot, and selector and f2 dial hook status. [风味灵活颜色 / Flexible Color](flexible-color.md)

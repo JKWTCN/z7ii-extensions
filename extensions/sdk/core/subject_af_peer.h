@@ -38,6 +38,7 @@ extern __attribute__((visibility("hidden"))) z72_subject_af_infer *const
     z72_subject_af_slave_models[Z72_SUBJECT_AF_MODEL_COUNT];
 
 struct z72_subject_af_detector;
+int z72_subject_af_bird_peer_ready(void);
 int z72_subject_af_run_detector(const struct z72_subject_af_detector *detector,const unsigned char *frame,
                                 const struct z72_subject_af_roi *roi,uint32_t epoch,struct z72_subject_af_hit *hit);
 

@@ -34,16 +34,23 @@ static void subject_follow_hint(const struct z72_subject_af_detector *detector,u
 }
 
 static void subject_follow_offer(const struct z72_subject_af_detector *detector,u32 epoch,u32 source,
-                                 u32 completed,const struct z72_subject_af_hit *hit)
+                                 u32 completed,const unsigned char *pixels,const struct z72_subject_af_hit *hit,
+                                 int retry)
 {
     if (completed-source>MAX_SOURCE_MS) return;
     struct subject_patch patch;
     patch.x=(u32)hit->x*FACE_WIDTH>>16;
     patch.y=(u32)hit->y*FACE_HEIGHT>>16;
     patch.side=subject_patch_limit((int)((u32)hit->width*FACE_WIDTH>>16),12,detector->max_patch);
-    int sampled=subject_patch_sample(snapshot,patch.x,patch.y,patch.side,patch.pixels);
+    int sampled=subject_patch_sample(pixels,patch.x,patch.y,patch.side,patch.pixels);
     if (!sampled && !detector->fresh_fallback) return;
-    if (__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return;
+    /* The stock AF callback may be confirming a track as the reply arrives.
+     * The worker can yield briefly without holding up that callback. */
+    for (unsigned waits=0;__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE);++waits) {
+        if (!retry || waits==3u || z72_subject_af_tick()-completed>=4u) return;
+        if (!z72_subject_af_current(epoch)) return;
+        NATIVE(0x103dc539u,void,u32)(1u);
+    }
     if (epoch==LOAD(generation)) {
         if (detector->fresh_fallback) {
             recent.hit=*hit;

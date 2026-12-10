@@ -13,7 +13,8 @@ enum {
     VFR_MUX_POSITION=0x428u, VFR_MUX_FILE_LIMIT=0x4b8u,
     VFR_VOLUME_CONFIG=0xb2982518u, VFR_CLOSE_RESERVE=128u<<20,
     VFR_AAC_PACKET_UNITS=24u, VFR_AAC_UNIT_SAMPLES=1024u,
-    VFR_MAX_FRAMES=54000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u
+    VFR_MAX_FRAMES=54000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u,
+    VFR_MAX_INTERVAL_MS=1500u
 };
 enum { VFR_STOP_NATIVE=1, VFR_STOP_DURATION, VFR_STOP_CAPACITY, VFR_STOP_MUX_LOST };
 typedef unsigned long long vfr_u64;
@@ -266,7 +267,7 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
     /* Hold the last written picture over the measured time of any input
      * samples the recorder dropped at close. */
     const u32 unwritten_ms=vfr_tables->timestamps[recorded-1u]-vfr_tables->timestamps[samples-1u];
-    if (unwritten_ms>1500u*(recorded-samples)) {
+    if (unwritten_ms>VFR_MAX_INTERVAL_MS*(recorded-samples)) {
         TRACE(mux_status,MUX_UNWRITTEN_TIME);
         TRACE(mux_interval_ms,unwritten_ms);
         return finish(context,flags);
@@ -276,29 +277,39 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
     /* Match the native movie header's conversion from the 48 kHz track. */
     const u32 ticks_per_ms=scale/1000u;
     const u32 elapsed=stop-vfr.start_ms;
+    const u32 clock_total=stop && elapsed<=VFR_MAX_MS ? elapsed*ticks_per_ms : 0u;
     const u32 total=vfr.audio_mode ? audio/48u*ticks_per_ms+audio%48u*ticks_per_ms/48u :
-        stop && elapsed<=VFR_MAX_MS ? elapsed*ticks_per_ms : 0u;
+        clock_total;
     TRACE(mux_audio_samples,audio);
     if (total<samples) {
         TRACE(mux_status,MUX_AUDIO);
         return finish(context,flags);
     }
 
-    u32 ticks=0, runs=0, run_count=0, run_delta=0;
+    /* On a clean stop, a small clock difference accumulated over a long
+     * clip can make the audio endpoint exceed the last-frame hold limit.
+     * For drift within 0.2% and the existing closing allowance, check the
+     * final hold against the capture clock and spread the correction over
+     * the video track. */
+    const u32 lead=total>clock_total ? total-clock_total : 0u;
+    const u32 timeline_total=clean_stop && lead>VFR_MAX_INTERVAL_MS*ticks_per_ms &&
+        lead<=(VFR_MAX_MS-VFR_LIMIT_MS)*ticks_per_ms && lead<=clock_total/500u ?
+        clock_total : total;
+    u32 ticks=0, clock_ticks=0, runs=0, run_count=0, run_delta=0;
     for (u32 i=0;i<samples;++i) {
         const u32 remaining=samples-1u-i;
         u32 delta=nominal_delta;
         if (!remaining) {
-            delta=total>ticks ? total-ticks : 0u;
-            if (!delta || delta>(1500u+unwritten_ms)*ticks_per_ms) {
+            delta=timeline_total>clock_ticks ? timeline_total-clock_ticks : 0u;
+            if (!delta || delta>(VFR_MAX_INTERVAL_MS+unwritten_ms)*ticks_per_ms) {
                 TRACE(mux_status,MUX_TAIL);
-                TRACE(mux_video_ticks,ticks);
+                TRACE(mux_video_ticks,clock_ticks);
                 TRACE(mux_interval_ms,unwritten_ms);
                 return finish(context,flags);
             }
         } else if (i>=first) {
             const u32 interval=vfr_tables->timestamps[i+1u]-vfr_tables->timestamps[i];
-            if (interval>1500u) {
+            if (interval>VFR_MAX_INTERVAL_MS) {
                 TRACE(mux_status,MUX_FRAME_INTERVAL);
                 TRACE(mux_frame,i);
                 TRACE(mux_interval_ms,interval);
@@ -310,8 +321,14 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
          * endpoint. Keep earlier durations and leave each late sample a
          * positive duration inside the clip. */
         if (clean_stop && remaining) {
-            const u32 available=total-ticks-remaining;
+            const u32 available=timeline_total-clock_ticks-remaining;
             if (delta>available) delta=available;
+        }
+        clock_ticks+=delta;
+        if (timeline_total!=total) {
+            const u32 audio_ticks=(u32)CALL(0x10436e40u,vfr_u64,vfr_u64,vfr_u64)(
+                (vfr_u64)clock_ticks*total,timeline_total);
+            delta=audio_ticks-ticks;
         }
         if (run_count && delta!=run_delta) {
             vfr_tables->stts[2u*runs]=__builtin_bswap32(run_count);

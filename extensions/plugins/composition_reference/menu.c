@@ -102,16 +102,16 @@ static u32 back(u32 a,u32 b,u32 c,u32 d)
 static u32 target(u32 key)
 {
     u32 options=composition_options();
-    return (options&REFERENCE_BUTTON_MASK)==key+1 ? 1u+!!(options&REFERENCE_HOLD) : 0;
+    return composition_button(options)==key+1 ? 1u+!!(options&REFERENCE_HOLD) : 0;
 }
 
 static int save_target(u32 key,u32 selected)
 {
     u32 previous=composition_options();
     if (key>=Z72_F2_BUTTONS || selected>2) return 0;
-    if (!selected && (previous&REFERENCE_BUTTON_MASK)!=key+1) return 1;
+    if (!selected && composition_button(previous)!=key+1) return 1;
     u32 updated=previous&~(u32)(REFERENCE_BUTTON_MASK|REFERENCE_HOLD);
-    if (selected) updated|=(key+1)|(selected==2 ? REFERENCE_HOLD : 0);
+    if (selected) updated|=composition_button_bits(key+1)|(selected==2 ? REFERENCE_HOLD : 0);
     return composition_save(updated);
 }
 

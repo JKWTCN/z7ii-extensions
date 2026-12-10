@@ -110,8 +110,8 @@ static z72_u32 dispatch_live_key(z72_u32 key,z72_u32 a,z72_u32 b,z72_u32 c)
 
 static z72_u32 dispatch_input(z72_u32 packet,z72_u32 a,z72_u32 b,z72_u32 c)
 {
-    z72_features_observe_input(packet);
-    return Z72_INPUT_NATIVE(packet,a,b,c);
+    z72_f2_observe_input(packet);
+    return z72_f2_route_input(packet,a,b,c);
 }
 
 static z72_u32 dispatch_live(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)

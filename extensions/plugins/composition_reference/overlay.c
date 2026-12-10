@@ -133,7 +133,7 @@ static void composition_input(u32 packet)
         __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
         return;
     }
-    u32 options=composition_options(),button=options&REFERENCE_BUTTON_MASK;
+    u32 options=composition_options(),button=composition_button(options);
     if (!packet || !button || !composition_available()) return;
     --button;
     u32 pressed=z72_f2_pressed(packet,button);

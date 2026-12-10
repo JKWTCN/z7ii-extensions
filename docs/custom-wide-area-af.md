@@ -10,7 +10,7 @@
 
 在「f2 → 自定义控制」中，可以把 C1/C2 分配给 Fn1、Fn2、AF-ON、辅助选择器中央或照片模式下的录像键。按一下切换，松开后保持。通过快捷键切换到原厂区域时，相机会恢复该区域的对焦框和图标。[AF 区域快捷切换](af-area-shortcut.md)
 
-预设和当前选择保存在加载卡的 `EXTENSIONS/WIDEAF.CFG`。扩大后的取景框以轮廓显示。
+预设和当前选择保存在加载卡的 `EXTENSIONS/WIDEAF.CFG`。放大后的取景框在画面边缘留有少量显示余量。
 
 ## English
 
@@ -22,7 +22,7 @@ Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i me
 
 In **f2 → Custom controls**, assign C1/C2 to Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button in photo mode. Press once to select the preset. It stays selected after release. Selecting a native area with a shortcut restores that area's focus box and icon. [AF-area shortcuts](af-area-shortcut.md)
 
-Preset settings and the active selection are saved in `EXTENSIONS/WIDEAF.CFG` on the module card. Enlarged AF frames are drawn as outlines.
+Preset settings and the active selection are saved in `EXTENSIONS/WIDEAF.CFG` on the module card. Enlarged focus-area boxes leave a small display margin at the edges of the image.
 
 ## 实机截图 / Camera screenshots
 
@@ -45,6 +45,11 @@ These photos come from an earlier camera-tested build. The first row shows the f
 ![取景状态栏显示 C1，识别框覆盖人物眼部 / C1 in live view with subject detection over the eye](images/custom-wide-area-af/c1-live-view.jpeg)
 
 ## 版本更新 / Version history
+
+### v0.33.0
+
+- 修复放大 C1/C2 后，取景中的区域框和主体框可能消失的问题。Z 7 II 实机确认 C1 40×40 恢复显示两种框，边缘无色线。C2 20×20 正常显示区域框。
+- Fixed an issue where enlarged C1/C2 focus-area and subject boxes could disappear in live view. On a Z 7 II, C1 at 40 × 40 displayed both boxes without colored lines at the edges, and C2 at 20 × 20 displayed its focus-area box.
 
 ### v0.32.0
 

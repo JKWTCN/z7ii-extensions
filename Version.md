@@ -8,19 +8,40 @@
 
 建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-当前 v0.32.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+当前 v0.33.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
 We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-The v0.32.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The v0.33.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.33.0
+
+- 修正 Type A 水平仪的俯仰方向。向下压镜头时中央短线上移，向上抬镜头时短线下移。 [水平仪样式](docs/virtual-horizon.md)
+- 新增照片 AF-C 合焦反馈。合焦时对焦框变绿，开启蜂鸣音时播放一次原厂提示音。已通过 Z 7 II 实机验收。 [使用说明与实机照片](docs/afc-focus-feedback.md)
+- 修复 C1/C2 放大对焦区域后，取景中可能不显示区域框和主体框的问题。已在 Z 7 II 实机复验。 [自定义宽区域 AF](docs/custom-wide-area-af.md)
+- 优化双 E6 鸟类 AF 的取帧和派工。副 E6 推理期间，主 E6 可以预先保留下一帧。搜索和重捕获的最短采样间隔为 32 ms。 [鸟类 AF 实机对照](docs/bird-af.md#v0330)
+- 新增「曝光图表」。照片取景、视频待机和录制时可在直方图和亮度波形图之间选择，已通过 Z 7 II 实机验收。 [使用说明与实机照片](docs/histogram-horizon.md)
+- 照片 f2 新增播放、释放模式和删除键的自定义分配。Fn1／Fn2 原厂选项直接按「按下」和「按住转拨盘」分组，保存后返回总览，机身图随焦点高亮。已通过 Z 7 II 实机验收。 [使用说明与实机照片](docs/f2-custom-controls.md)
+- 修复 Open Gate 录制时下方的横向色带及 H.264 输出异常引起的停录。保留 FX 3:2 读出，成片为 2058 × 1372、25p，去除右侧和底部补边。另修复慢动作档位的原厂菜单事件表结束标记遗漏问题。 [Open Gate 视频](docs/movie-open-gate.md)
+- 修复录制中短暂的传感器时序偏差可能导致视频慢门退出的问题。「导出日志」增加慢门退出原因、时序重试和设置恢复状态。 [视频慢门](docs/movie-slow-shutter.md#v0330)
+- 修复 FX 4K 慢门 MP4 长录后视频轨可能被压短的问题。FX 4K 30p、1/4 秒实机录满 29:59，成片音视频轨等长。 [视频慢门](docs/movie-slow-shutter.md#v0330)
+- Corrected the Type A virtual horizon pitch direction. The center marks move up when the lens tilts down and down when it tilts up. [Virtual horizon style](docs/virtual-horizon.md#english)
+- Added focus confirmation in photo AF-C. The focus box turns green, and the camera plays its focus-confirmation tone when the beep is enabled. Verified on a Z 7 II. [Instructions and on-camera photo](docs/afc-focus-feedback.md#english)
+- Fixed an issue where the focus-area and subject boxes could disappear in live view when enlarging the C1/C2 focus area. Verified on a Z 7 II. [Custom wide-area AF](docs/custom-wide-area-af.md#english)
+- Improved capture and dispatch for dual EXPEED 6 Bird AF. The main processor can queue the next frame while the second processor runs inference. The minimum capture interval during search and reacquisition is 32 ms. [Bird AF on-camera comparison](docs/bird-af.md#v0330)
+- Added Exposure graph. Choose a histogram or luma waveform for photo live view, movie standby, and recording. Verified on a Z 7 II. [Instructions and on-camera photo](docs/histogram-horizon.md)
+- Added the playback, release mode, and delete buttons to photo f2 Custom controls. Stock Fn1/Fn2 assignments appear in the Press and Hold + turn command dials groups. Saving returns to the overview, where the camera diagram highlights the selected button. Verified on a Z 7 II. [Instructions and on-camera photos](docs/f2-custom-controls.md#english)
+- Fixed Open Gate horizontal banding during recording and a stop caused by invalid H.264 output metadata. FX 3:2 readout is retained, with padding removed from the right and bottom of the 2058 × 1372, 25p output. Also fixed missing menu event terminators for slow-motion presets. [Open Gate video](docs/movie-open-gate.md#english)
+- Fixed an issue where a brief sensor timing mismatch could disengage slow shutter during recording. **Export log** now reports the reason, timing retries, and settings restoration status. [Movie slow shutter](docs/movie-slow-shutter.md#v0330)
+- Fixed shortened video playback after a long FX 4K slow-shutter MP4 recording. An on-camera test at FX 4K 30p and 1/4 s reached the 29:59 recording limit and produced matching audio and video track durations. [Movie slow shutter](docs/movie-slow-shutter.md#v0330)
 
 ## v0.32.0
 

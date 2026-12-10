@@ -7,6 +7,9 @@ enum { OG_CHECK_READY, OG_CHECK_WAIT, OG_CHECK_MODE, OG_CHECK_BUFFERS, OG_CHECK_
 
 enum { OG_TRACE_SAMPLES=12u };
 static u32 og_trace_count;
+enum { OG_MESH_STANDBY, OG_MESH_RECORD };
+static u32 og_mesh_hook,og_mesh_step[2],og_metadata_hook,og_isp_calibration_hook;
+static u32 og_isp_aux_source_hook,og_isp_aux_sflt_hook;
 
 struct og_trace_sample {
     u32 sequence, point, value, time_us, stage, wide, frames, raster, sensor_mode, sensor_period, capture_class;
@@ -18,10 +21,19 @@ enum {
     OG_REC_START_US, OG_REC_STOP_US, OG_REC_FINISH_US, OG_REC_TASK_EVENTS, OG_REC_FIRST_STOP_EVENTS,
     OG_REC_ENCODER_DETAIL_A, OG_REC_ENCODER_DETAIL_B, OG_REC_CODEC_STOP_EVENTS,
     OG_REC_FRESH, OG_REC_REPEAT, OG_REC_NO_SLOT, OG_REC_COPY_FAILED, OG_REC_COPY_TIMEOUT,
-    OG_REC_BAND_TIMEOUT, OG_REC_INPUT_QUEUE_FULL, OG_REC_INPUT_QUEUE_FULL_US,
+    OG_REC_BAND_TIMEOUT, OG_REC_BAND_MAX_US, OG_REC_BAND_GAIN, OG_REC_BAND_CB, OG_REC_BAND_CR,
+    OG_REC_INPUT_QUEUE_FULL, OG_REC_INPUT_QUEUE_FULL_US,
     OG_REC_OUTPUT_NOTICES, OG_REC_LAST_OUTPUT_US, OG_REC_OUTPUT_FAILURE_EVENT,
     OG_REC_OUTPUT_REJECTED_US, OG_REC_OUTPUT_STATUS, OG_REC_OUTPUT_PAYLOAD,
-    OG_REC_LAYOUT_APPLIED, OG_REC_MUX_HEADER, OG_REC_FIELDS
+    OG_REC_OUTPUT_FRAMES, OG_REC_OUTPUT_NALS, OG_REC_OUTPUT_NAL_TYPES,
+    OG_REC_OUTPUT_AUD_BYTES, OG_REC_OUTPUT_AUD_ADDRESS, OG_REC_OUTPUT_VCL_BYTES,
+    OG_REC_METADATA_READS, OG_REC_METADATA_INVALID, OG_REC_METADATA_RECOVERED,
+    OG_REC_METADATA_BASE, OG_REC_METADATA_BAD_ADDRESS,
+    OG_REC_LAYOUT_APPLIED, OG_REC_MUX_HEADER, OG_REC_ISP_FLAGS, OG_REC_ISP_TOP,
+    OG_REC_ISP_ROWS, OG_REC_ISP_CALIBRATION_SOURCE_ROWS, OG_REC_ISP_VERTICAL_LAST_NODE,
+    OG_REC_ISP_VERTICAL_ROM, OG_REC_ISP_VERTICAL_BANKS,
+    OG_REC_ISP_AUX_SOURCE_ROWS, OG_REC_ISP_AUX_ROWS, OG_REC_ISP_AUX_HALF_ROWS,
+    OG_REC_ISP_AUX_COMMANDS, OG_REC_FIELDS
 };
 static u32 og_record_trace[OG_REC_FIELDS];
 
@@ -70,15 +82,43 @@ static void og_trace_collect(struct z72_diagnostic_log *log)
         [OG_REC_CODEC_STOP_EVENTS]="codec_stop_events", [OG_REC_FRESH]="record_inputs_fresh",
         [OG_REC_REPEAT]="record_inputs_repeated", [OG_REC_NO_SLOT]="record_no_free_slot",
         [OG_REC_COPY_FAILED]="record_copy_failed", [OG_REC_COPY_TIMEOUT]="record_copy_timeout",
-        [OG_REC_BAND_TIMEOUT]="record_band_timeout", [OG_REC_INPUT_QUEUE_FULL]="record_input_queue_full",
+        [OG_REC_BAND_TIMEOUT]="record_band_timeout", [OG_REC_BAND_MAX_US]="record_band_max_us",
+        [OG_REC_BAND_GAIN]="record_band_gain_x32", [OG_REC_BAND_CB]="record_band_cb_bias",
+        [OG_REC_BAND_CR]="record_band_cr_bias",
+        [OG_REC_INPUT_QUEUE_FULL]="record_input_queue_full",
         [OG_REC_INPUT_QUEUE_FULL_US]="record_first_input_queue_full_us",
         [OG_REC_OUTPUT_NOTICES]="codec_output_notices", [OG_REC_LAST_OUTPUT_US]="codec_last_output_us",
         [OG_REC_OUTPUT_FAILURE_EVENT]="codec_failure_notice", [OG_REC_OUTPUT_REJECTED_US]="codec_output_rejected_us",
         [OG_REC_OUTPUT_STATUS]="codec_rejected_output_status", [OG_REC_OUTPUT_PAYLOAD]="codec_rejected_output_payload",
+        [OG_REC_OUTPUT_FRAMES]="codec_rejected_group_frames", [OG_REC_OUTPUT_NALS]="codec_rejected_frame_nals",
+        [OG_REC_OUTPUT_NAL_TYPES]="codec_rejected_frame_nal_types",
+        [OG_REC_OUTPUT_AUD_BYTES]="codec_rejected_aud_bytes", [OG_REC_OUTPUT_AUD_ADDRESS]="codec_rejected_aud_address",
+        [OG_REC_OUTPUT_VCL_BYTES]="codec_rejected_vcl_bytes",
+        [OG_REC_METADATA_READS]="codec_metadata_reads", [OG_REC_METADATA_INVALID]="codec_metadata_invalid",
+        [OG_REC_METADATA_RECOVERED]="codec_metadata_recovered",
+        [OG_REC_METADATA_BASE]="codec_metadata_base",
+        [OG_REC_METADATA_BAD_ADDRESS]="codec_metadata_first_invalid_address",
         [OG_REC_LAYOUT_APPLIED]="og_encoder_configured", [OG_REC_MUX_HEADER]="og_mux_header_written",
+        [OG_REC_ISP_FLAGS]="record_isp_flags", [OG_REC_ISP_TOP]="record_isp_top",
+        [OG_REC_ISP_ROWS]="record_isp_rows",
+        [OG_REC_ISP_CALIBRATION_SOURCE_ROWS]="record_isp_calibration_source_rows",
+        [OG_REC_ISP_VERTICAL_LAST_NODE]="record_isp_vertical_last_node",
+        [OG_REC_ISP_VERTICAL_ROM]="record_isp_vertical_rom",
+        [OG_REC_ISP_VERTICAL_BANKS]="record_isp_vertical_banks",
+        [OG_REC_ISP_AUX_SOURCE_ROWS]="record_isp_aux_source_rows",
+        [OG_REC_ISP_AUX_ROWS]="record_isp_aux_sflt_rows",
+        [OG_REC_ISP_AUX_HALF_ROWS]="record_isp_aux_sflt_half_rows",
+        [OG_REC_ISP_AUX_COMMANDS]="record_isp_aux_sflt_commands",
     };
     for (u32 i=0;i<OG_REC_FIELDS;++i)
         z72_diagnostics_u32(log,recording[i],load(&og_record_trace[i]));
+    z72_diagnostics_u32(log,"codec_metadata_hook",load(&og_metadata_hook));
+    z72_diagnostics_u32(log,"isp_mesh_hook",load(&og_mesh_hook));
+    z72_diagnostics_u32(log,"isp_calibration_hook",load(&og_isp_calibration_hook));
+    z72_diagnostics_u32(log,"isp_aux_source_hook",load(&og_isp_aux_source_hook));
+    z72_diagnostics_u32(log,"isp_aux_sflt_hook",load(&og_isp_aux_sflt_hook));
+    z72_diagnostics_u32(log,"isp_mesh_standby_step",load(&og_mesh_step[OG_MESH_STANDBY]));
+    z72_diagnostics_u32(log,"isp_mesh_record_step",load(&og_mesh_step[OG_MESH_RECORD]));
 
     const u32 count=load(&og_trace_count);
     const u32 first=count>OG_TRACE_SAMPLES ? count-OG_TRACE_SAMPLES : 0u;

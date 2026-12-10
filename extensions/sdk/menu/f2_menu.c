@@ -1,35 +1,67 @@
 /* SPDX-License-Identifier: MIT */
-/* Photo f2's specialized layout has fixed ROM coordinates. Keep the native
- * overview and use its scrolling setup list for extended assignment pages. */
+/* Extend the native f2 overview and use scrolling lists for assignments. */
 #include "f2_menu.h"
 #include "setup_switch.h"
 #include "af_control_bindings.h"
 #include "display_state.h"
+#include "live_hooks.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
 #define CALL Z72_SWITCH_CALL
-enum { AF_MENU_BUTTONS=Z72_F2_BUTTONS, AF_MENU_ROWS=45+Z72_FEATURE_COUNT,
-       AF_MENU_EVENTS=16, AF_MENU_NONE_EVENTS=15, AF_MENU_TOTAL_ROWS=151+AF_MENU_BUTTONS*Z72_FEATURE_COUNT,
-       FIRST_ROW_ID=0x3400u, UNASSIGNED=0xd7u };
+enum { AF_MENU_BUTTONS=Z72_F2_BUTTONS, AF_NATIVE_BUTTONS=Z72_F2_NATIVE_BUTTONS,
+       AF_ACTIONS=Z72_FEATURE_COUNT+2, AF_MENU_ROWS=Z72_F2_STOCK_ROWS+1+AF_ACTIONS,
+       AF_MENU_EVENTS=16, AF_MENU_NONE_EVENTS=15,
+       AF_MENU_TOTAL_ROWS=151+(Z72_F2_STOCK_ROWS+1)*Z72_F2_EXTRA_BUTTONS+AF_MENU_BUTTONS*AF_ACTIONS,
+       FIRST_ROW_ID=0x3400u, FACTORY_ROW_ID=FIRST_ROW_ID-Z72_F2_EXTRA_BUTTONS, UNASSIGNED=0xd7u,
+       STOCK_ROW_ID=0x3600u,
+       F2_ROOT=0xb2bbb7d4u, F2_ROOT_ID=0x196u, F2_ROOT_NATIVE_ROWS=9,
+       F2_ROOT_ROWS=F2_ROOT_NATIVE_ROWS+Z72_F2_EXTRA_BUTTONS,
+       F2_BODY=0x86c, F2_REAR=0x1587, F2_BODY_DRAW=0x10650bd1u };
 static const u32 af_menu_pages[]={0xb2bbb800,0xb2bbb8b0,0xb2bbb960,0xb2bbba10,0xb2bbba68};
 static const u32 af_menu_headers[]={0xb1850b64,0xb1850bc4,0xb1850c24,0xb1850c84,0xb1850cb4};
 static const u32 af_menu_callback_tables[]={0x10968e54,0x10968ea4,0x10968ef4,0x10968f44,0x10968f6c};
 static const u32 af_menu_counts[]={45,45,11,24,26};
 static const u32 af_menu_none[]={0x106c8a71,0x106c9605,0x106c966d,0x106c9835,0x106c9969};
-static const u32 af_menu_root_rows[]={0,1,2,4,5};
+static const u32 af_menu_root_rows[]={0,1,2,4,5,9,10,11};
 static struct {
     u32 header[6],title[24],rows[AF_MENU_ROWS][7],maps[AF_MENU_ROWS],callbacks[5];
+    const struct z72_f2_action *row_action[AF_MENU_ROWS];
 } af_menus[AF_MENU_BUTTONS];
 static u32 af_menu_events[AF_MENU_TOTAL_ROWS][AF_MENU_EVENTS+1][4];
 
 static u32 af_root_callbacks[5],af_description_widget,af_description_native_draw;
-static const struct z72_f2_action *actions[Z72_FEATURE_COUNT];
+static u32 root_header[6],root_rows[F2_ROOT_ROWS][7];
+static u32 root_maps[F2_ROOT_ROWS],root_events[F2_ROOT_ROWS][AF_MENU_EVENTS][4],root_focus,stock_resume;
+static u32 root_layout[4],root_rects[3][F2_ROOT_ROWS][2];
+static const struct z72_f2_action *actions[AF_ACTIONS];
+static const struct z72_f2_extra_controls *extra;
 static u32 added;
 static const u32 properties[]={0x1145,0x114a,0x114f,0x1153,0x1156};
-static const unsigned char held_offsets[Z72_F2_BUTTONS]={0x04,0x2c,0x04,0x2c,0x18};
-static const u32 button_masks[Z72_F2_BUTTONS]={0x4000,0x4000,0x200000,0x8000,0x2000};
+static const unsigned char held_offsets[Z72_F2_BUTTONS]={0x04,0x2c,0x04,0x2c,0x18,0x18,0x18,0x18};
+static const u32 button_masks[Z72_F2_BUTTONS]={0x4000,0x4000,0x200000,0x8000,0x2000,2,0x08000000,0x4000};
+
+static int available(const struct z72_f2_action *action,u32 button)
+{
+    return !action->buttons || (action->buttons&(1u<<button));
+}
+
+void z72_f2_extend(const struct z72_f2_extra_controls *controls)
+{
+    extra=controls;
+}
+
+void z72_f2_observe_input(u32 packet)
+{
+    if (extra && extra->observe) extra->observe(packet);
+    else z72_features_observe_input(packet);
+}
+
+u32 z72_f2_route_input(u32 packet,u32 a,u32 b,u32 c)
+{
+    return extra ? extra->route(packet,a,b,c) : Z72_INPUT_NATIVE(packet,a,b,c);
+}
 
 int z72_f2_photo_context(void)
 {
@@ -52,9 +84,23 @@ int z72_f2_held(u32 packet,u32 button)
     return packet && button<Z72_F2_BUTTONS && (WORD(packet+held_offsets[button])&button_masks[button]);
 }
 
+int z72_f2_was_held(u32 packet,u32 button)
+{
+    return packet && button<Z72_F2_BUTTONS && (WORD(packet+held_offsets[button]+4)&button_masks[button]);
+}
+
+void z72_f2_clear_key(u32 *packet,u32 button)
+{
+    u32 *group=packet+held_offsets[button]/4;
+    for (u32 i=0;i<5;++i) group[i]&=~button_masks[button];
+}
+
 static u32 af_menu_button(u32 page)
 {
-    for (u32 i=0;i<AF_MENU_BUTTONS;++i) if (page==af_menu_pages[i]) return i;
+    for (u32 i=0;i<AF_NATIVE_BUTTONS;++i) if (page==af_menu_pages[i]) return i;
+    if (extra && page==F2_ROOT)
+        for (u32 i=AF_NATIVE_BUTTONS;i<AF_MENU_BUTTONS;++i)
+            if (WORD(page+0x28)==(u32)af_menus[i].header) return i;
     return AF_MENU_BUTTONS;
 }
 
@@ -65,18 +111,31 @@ u32 z72_f2_current_button(void)
 
 u32 z72_f2_native_assignment(u32 button)
 {
-    return CALL(0x1063c7d5u,u32,u32)(properties[button]);
+    return button<AF_NATIVE_BUTTONS ? CALL(0x1063c7d5u,u32,u32)(properties[button]) : 0;
+}
+
+static const struct z72_f2_action *active_action(u32 button,u32 *target)
+{
+    if (button>=(extra ? AF_MENU_BUTTONS : AF_NATIVE_BUTTONS) || z72_f2_native_assignment(button)) return 0;
+    /* Resolve any conflicting saved assignments in menu order. */
+    for (u32 i=0;i<added;++i) {
+        if (!available(actions[i],button)) continue;
+        *target=actions[i]->target(button);
+        if (*target) return actions[i];
+    }
+    return 0;
 }
 
 u32 z72_f2_active_target(const struct z72_f2_action *action,u32 button)
 {
-    if (button>=AF_MENU_BUTTONS || z72_f2_native_assignment(button)) return 0;
-    /* Resolve any conflicting saved assignments in menu order. */
-    for (u32 i=0;i<added;++i) {
-        u32 target=actions[i]->target(button);
-        if (target) return actions[i]==action ? target : 0;
-    }
-    return 0;
+    u32 target=0;
+    return active_action(button,&target)==action ? target : 0;
+}
+
+int z72_f2_has_assignment(u32 button)
+{
+    u32 target;
+    return active_action(button,&target)!=0;
 }
 
 static void af_menu_set_status(u32 widgets,u32 row,u32 value)
@@ -89,27 +148,33 @@ static void af_menu_set_status(u32 widgets,u32 row,u32 value)
 
 static void refresh_values(u32 button)
 {
-    u32 widgets=WORD(af_menu_pages[button]+0x24);
+    u32 page=button<AF_NATIVE_BUTTONS ? af_menu_pages[button] : F2_ROOT;
+    u32 widgets=WORD(page+0x28)==(u32)af_menus[button].header ? WORD(page+0x24) : 0;
     u32 native=z72_f2_native_assignment(button);
-    for (u32 i=0;i<added;++i) {
-        const struct z72_f2_action *action=actions[i];
+    u32 count=af_menus[button].header[5]&0xffffu;
+    for (u32 row=1;row<count;++row) {
+        const struct z72_f2_action *action=af_menus[button].row_action[row];
+        if (!action) break;
         u32 target=action->target(button);
         if (native && target) {
             action->save(button,0);
             target=0; /* The native assignment has priority even on a read-only card. */
         }
         u32 icon=target ? action->icon(target) : UNASSIGNED;
-        af_menus[button].rows[i+1][5]=icon;
-        af_menu_set_status(widgets,i+1,icon);
+        af_menus[button].rows[row][5]=icon;
+        af_menu_set_status(widgets,row,icon);
     }
 }
 
 static const struct z72_f2_action *selected(u32 button,u32 *index)
 {
-    for (u32 i=0;i<added;++i) {
-        if (af_menus[button].rows[i+1][5]!=UNASSIGNED) {
-            if (index) *index=i;
-            return actions[i];
+    u32 count=af_menus[button].header[5]&0xffffu;
+    for (u32 row=1;row<count;++row) {
+        const struct z72_f2_action *action=af_menus[button].row_action[row];
+        if (!action) break;
+        if (af_menus[button].rows[row][5]!=UNASSIGNED) {
+            if (index) *index=row;
+            return action;
         }
     }
     return 0;
@@ -121,11 +186,21 @@ static u32 af_description_label(const u32 *page)
     const u32 *header=(const u32 *)page[10];
     if (row>=(header[5]&0xffffu)) return 0;
     u32 id=WORD(header[3]+row*28+24);
-    for (u32 button=0;button<AF_MENU_BUTTONS;++button) {
-        if (id!=WORD(0x116e2040u+af_menu_root_rows[button]*28+24)) continue;
-        const struct z72_f2_action *action=selected(button,0);
-        u32 target=action ? action->target(button) : 0;
-        return target ? action->name(target) : 0;
+    u32 buttons=extra ? AF_MENU_BUTTONS : AF_NATIVE_BUTTONS;
+    for (u32 button=0;button<buttons;++button) {
+        u32 stable=button<AF_NATIVE_BUTTONS ? WORD(0x116e2040u+af_menu_root_rows[button]*28+24) :
+            FACTORY_ROW_ID+button-AF_NATIVE_BUTTONS;
+        if (id!=stable) continue;
+        u32 target=0;
+        const struct z72_f2_action *action;
+        if (button<AF_NATIVE_BUTTONS) {
+            action=selected(button,0);
+            if (action) target=action->target(button);
+        } else {
+            action=active_action(button,&target);
+        }
+        return action && target ? action->name(target) :
+            button>=AF_NATIVE_BUTTONS ? extra->factory_label : 0;
     }
     return 0;
 }
@@ -157,10 +232,18 @@ static void af_menu_description(const u32 *page)
 static void af_menu_summary(const u32 *page)
 {
     if (!page[9]) return;
-    for (u32 i=0;i<AF_MENU_BUTTONS;++i) {
+    u32 buttons=extra ? AF_MENU_BUTTONS : AF_NATIVE_BUTTONS;
+    for (u32 i=0;i<buttons;++i) {
         refresh_values(i);
         u32 index;
-        if (selected(i,&index)) af_menu_set_status(page[9],af_menu_root_rows[i],af_menus[i].rows[index+1][5]);
+        if (i>=AF_NATIVE_BUTTONS) {
+            u32 target;
+            const struct z72_f2_action *action=active_action(i,&target);
+            af_menu_set_status(page[9],af_menu_root_rows[i],action ? action->icon(target) :
+                               extra->factory_icon[i-AF_NATIVE_BUTTONS]);
+        } else if (selected(i,&index)) {
+            af_menu_set_status(page[9],af_menu_root_rows[i],af_menus[i].rows[index][5]);
+        }
     }
     af_menu_description(page);
 }
@@ -172,8 +255,25 @@ static void af_menu_root_init(const u32 *page)
 }
 static void af_menu_root_update(const u32 *page)
 {
+    if (extra && page[10]!=(u32)root_header) return;
     CALL(0x106c24bfu,void,const u32 *)(page);
     af_menu_summary(page);
+}
+
+static u32 af_stock_focus(u32 button,u32 id)
+{
+    u32 target,index;
+    const struct z72_f2_action *action=active_action(button,&target);
+    if (action==extra->stock->action) {
+        index=extra->stock->index(target);
+        return index<Z72_F2_STOCK_ROWS ? STOCK_ROW_ID+index : id;
+    }
+    if (action==extra->legacy_playback) {
+        /* F2KEYS from earlier builds can still hold the Playback shortcut. */
+        for (index=1;index<Z72_F2_STOCK_ROWS;++index)
+            if (extra->stock->choice(index).row[0]==action->title) return STOCK_ROW_ID+index;
+    }
+    return id;
 }
 
 static void af_menu_init(const u32 *page)
@@ -185,14 +285,20 @@ static void af_menu_init(const u32 *page)
      * This list uses only the generic native focus/scrollbar controller. */
     CALL(0x106230f7u,void,u32)(0);
     CALL(0x106230fdu,void,u32)(0);
-    u32 value=z72_f2_native_assignment(button);
-    const u32 *stock=(const u32 *)af_menu_headers[button];
-    u32 id=value<84 ? af_control_bindings[button][value] :
-                     WORD(stock[3]+(af_menu_counts[button]-1)*28+24);
+    u32 last=af_menus[button].rows[(af_menus[button].header[5]&0xffffu)-1][6];
+    u32 id=last;
+    if (button<AF_NATIVE_BUTTONS) {
+        u32 value=z72_f2_native_assignment(button);
+        if (value<84) id=af_control_bindings[button][value];
+    }
     u32 index;
-    if (selected(button,&index)) id=af_menus[button].rows[index+1][6];
+    if (selected(button,&index)) id=af_menus[button].rows[index][6];
+    if (button>=AF_NATIVE_BUTTONS) {
+        id=stock_resume ? stock_resume : af_stock_focus(button,id);
+        stock_resume=0;
+    }
     if ((int)CALL(0x10638957u,u32,const u32 *,u32)(page,id)<0)
-        id=WORD(stock[3]+(af_menu_counts[button]-1)*28+24);
+        id=last;
     CALL(0x10638983u,void,const u32 *,u32)(page,id);
     CALL(0x1063ac0du,void,const u32 *,u32,u32)(page,id,1);
 }
@@ -216,30 +322,57 @@ static void restore_displaced(u32 button,const u32 *displaced)
         if (displaced[i]) actions[i]->save(button,displaced[i]);
 }
 
+static void af_select_overview(void)
+{
+    /* Restore a grid index before the firmware reads the replacement header. */
+    HALF(F2_ROOT+0x16)=root_focus ? root_focus-1 : 0;
+    HALF(F2_ROOT+0x18)=0;
+    stock_resume=0;
+    WORD(F2_ROOT+0x28)=(u32)root_header;
+}
+
+static u32 af_extra_back(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a;(void)b;(void)c;(void)d;
+    af_select_overview();
+    CALL(0x1063ab75u,void,u32,u32)(2,F2_ROOT_ID);
+    return 0;
+}
+
+void z72_f2_stock_option_done(u32 button)
+{
+    if (button<AF_NATIVE_BUTTONS || button>=AF_MENU_BUTTONS || af_menu_button(F2_ROOT)!=button) return;
+    /* The parameter page's native Back event will reopen this page. */
+    root_focus=af_menu_root_rows[button]+1;
+    af_select_overview();
+}
+
 static u32 af_menu_clear(u32 a,u32 b,u32 c,u32 d)
 {
     u32 button=z72_f2_current_button();
     if (button>=AF_MENU_BUTTONS) return 1;
-    u32 displaced[Z72_FEATURE_COUNT]={0};
+    u32 displaced[AF_ACTIONS]={0};
     if (!clear_others(button,0,displaced)) {
         restore_displaced(button,displaced);
         return 1;
     }
-    u32 result=CALL(af_menu_none[button],u32,u32,u32,u32,u32)(a,b,c,d);
+    u32 result=button<AF_NATIVE_BUTTONS ?
+        CALL(af_menu_none[button],u32,u32,u32,u32,u32)(a,b,c,d) : 0;
     refresh_values(button);
-    return result;
+    return button>=AF_NATIVE_BUTTONS ? af_extra_back(a,b,c,d) : result;
 }
 
 int z72_f2_assign(const struct z72_f2_action *action,u32 button,u32 target,u32 a,u32 b,u32 c,u32 d)
 {
-    if (button>=AF_MENU_BUTTONS) return 0;
+    if (button>=AF_MENU_BUTTONS || !available(action,button)) return 0;
     u32 prior=action->target(button);
     if (!action->save(button,target)) return 0;
-    u32 displaced[Z72_FEATURE_COUNT]={0};
+    u32 displaced[AF_ACTIONS]={0};
     if (clear_others(button,action,displaced)) {
         /* Commit native None, including paired power-zoom cleanup, after
          * persisting the new binding and clearing the previous owner. */
-        CALL(af_menu_none[button],u32,u32,u32,u32,u32)(a,b,c,d);
+        if (button<AF_NATIVE_BUTTONS)
+            CALL(af_menu_none[button],u32,u32,u32,u32,u32)(a,b,c,d);
         if (!z72_f2_native_assignment(button)) {
             refresh_values(button);
             return 1;
@@ -254,10 +387,15 @@ int z72_f2_prepare(struct z72_menu_page *initial)
 {
     added=0;
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
-        if (z72_feature_registry[i]->f2) actions[added++]=z72_feature_registry[i]->f2;
+        for (const struct z72_f2_action *action=z72_feature_registry[i]->f2;action;action=action->next) {
+            if (added==AF_ACTIONS) return 0;
+            actions[added++]=action;
+        }
     if (!added) return 1;
     if (WORD(0xb2bbb7d4u+0x28)!=0xb1850b4c || WORD(0xb2bbb7d4u+0x10)!=0x10968e18) return 0;
-    for (u32 i=0;i<AF_MENU_BUTTONS;++i) {
+    if (extra && (WORD(0xb1850b4cu+0x14)!=0x90009u || WORD(0xb1850b4cu+0xc)!=0x116e2040u ||
+        WORD(0xb1850b4cu+0x10)!=0x1171e958u)) return 0;
+    for (u32 i=0;i<AF_NATIVE_BUTTONS;++i) {
         const u32 *header=(const u32 *)af_menu_headers[i];
         if (WORD(af_menu_pages[i]+0x28)!=af_menu_headers[i] ||
             WORD(af_menu_pages[i]+0x10)!=af_menu_callback_tables[i] ||
@@ -268,6 +406,7 @@ int z72_f2_prepare(struct z72_menu_page *initial)
             WORD(first+(AF_MENU_EVENTS-1)*16)!=0x31a) return 0;
     }
     for (u32 i=0;i<added;++i) {
+        if (!actions[i]->prepare_choice) continue;
         struct z72_menu_page choice=actions[i]->prepare_choice();
         if (!initial->header) *initial=choice;
     }
@@ -284,6 +423,217 @@ void z72_f2_add_right(u32 events[][4],u32 count,u32 callback,u32 destination)
     events[count-1][3]=destination;
 }
 
+static u32 af_direct_pick(u32 a,u32 b,u32 c,u32 d)
+{
+    u32 page=CALL(0x1063c2b3u,u32,void)(),button=af_menu_button(page);
+    if (button==AF_MENU_BUTTONS) return 1;
+    u32 row=HALF(page+0x16)+HALF(page+0x18);
+    if (row>=(af_menus[button].header[5]&0xffffu)) return 1;
+    const struct z72_f2_action *action=af_menus[button].row_action[row];
+    if (!action || action->open || !z72_f2_assign(action,button,1,a,b,c,d)) return 1;
+    return button>=AF_NATIVE_BUTTONS ? af_extra_back(a,b,c,d) : 0;
+}
+
+static u32 af_stock_pick(u32 a,u32 b,u32 c,u32 d)
+{
+    u32 button=z72_f2_current_button();
+    if (button<AF_NATIVE_BUTTONS || button>=AF_MENU_BUTTONS || !extra->stock->ready()) return 1;
+    u32 row=HALF(F2_ROOT+0x16)+HALF(F2_ROOT+0x18);
+    if (row>=(af_menus[button].header[5]&0xffffu)) return 1;
+    u32 id=af_menus[button].rows[row][6],index=id-STOCK_ROW_ID;
+    if (index>=Z72_F2_STOCK_ROWS) return 1;
+    struct z72_f2_stock_choice choice=extra->stock->choice(index);
+    if (!choice.value) return 1;
+    if (choice.open) {
+        u32 result=choice.open(button,choice.value);
+        if (!result) stock_resume=id;
+        return result;
+    }
+    if (!z72_f2_assign(extra->stock->action,button,choice.value,a,b,c,d)) return 1;
+    return af_extra_back(a,b,c,d);
+}
+
+static void af_grid_restore_layout(void)
+{
+    /* The native focus handler chooses an eight- or nine-cell lens layout. */
+    root_header[1]=(u32)root_layout;
+    root_header[5]=(F2_ROOT_ROWS<<16)|F2_ROOT_ROWS;
+}
+
+static int af_grid_row_available(u32 row)
+{
+    return row<F2_ROOT_ROWS && (row!=F2_ROOT_NATIVE_ROWS-1 || WORD(0xb182507cu)!=1);
+}
+
+static void af_grid_draw_patch(u32 widget,const struct z72_f2_picture_patch *patch)
+{
+    u32 x=HALF(widget+0x10)+patch->x,y=HALF(widget+0x12)+patch->y;
+    unsigned short rect[4]={x,y,x+patch->width,y+patch->height};
+    WORD(widget+8)=patch->icon;
+    CALL(0x1075428du,void,u32,const unsigned short *,u32,u32)(widget,rect,0,0);
+}
+
+static u32 af_grid_draw_rear(u32 widget,u32 predicate)
+{
+    u32 dirty=WORD(widget+0x44) && WORD(widget+0x28);
+    u32 result=CALL(F2_BODY_DRAW,u32,u32,u32)(widget,predicate);
+    if (!dirty || WORD(widget+8)!=F2_REAR || WORD(F2_ROOT+0x28)!=(u32)root_header ||
+        WORD(widget+0x48)!=WORD(F2_ROOT+0xc)) return result;
+    u32 key=HALF(F2_ROOT+0x16)+HALF(F2_ROOT+0x18)-F2_ROOT_NATIVE_ROWS;
+    if (key>=Z72_F2_EXTRA_BUTTONS) return result;
+
+    /* A hidden overlapping widget still clears its rectangle in the stock
+     * painter. Submit only the opaque patches in the body widget's draw pass. */
+    af_grid_draw_patch(widget,&extra->rear_cover);
+    af_grid_draw_patch(widget,&extra->rear_highlight[key]);
+    WORD(widget+8)=F2_REAR;
+    return result;
+}
+
+static void af_grid_picture(const u32 *page,u32 row)
+{
+    u32 window=page[3];
+    u32 body=CALL(0x10635cefu,u32,u32,u32)(F2_BODY,window);
+    if (row>=F2_ROOT_NATIVE_ROWS) {
+        u32 key=row-F2_ROOT_NATIVE_ROWS;
+        u32 title=CALL(0x10635cefu,u32,u32,u32)(0x86a,window);
+        u32 description=CALL(0x10635cefu,u32,u32,u32)(0x86b,window);
+        CALL(0x106361cdu,void,u32,u32)(title,extra->title[key]);
+        CALL(0x106361cdu,void,u32,u32)(description,af_description_label(page));
+        CALL(0x106361cdu,void,u32,u32)(body,F2_REAR);
+    }
+    if (body) {
+        WORD(body+0x4c)=row>=F2_ROOT_NATIVE_ROWS ? (u32)af_grid_draw_rear : F2_BODY_DRAW;
+        WORD(body+0x44)=1;
+        WORD(window+0x44)=1;
+    }
+}
+
+static void af_grid_focus(const u32 *page,u32 row)
+{
+    CALL(0x106c1f8du,void,const u32 *,u32)(page,row);
+    if (row<F2_ROOT_NATIVE_ROWS) {
+        CALL(0x106c1fb3u,void,const u32 *,int)(page,0);
+        af_grid_restore_layout();
+    }
+    af_grid_picture(page,row);
+}
+
+static void af_grid_root_init(const u32 *page)
+{
+    if (page[10]!=(u32)root_header) {
+        af_menu_init(page);
+        return;
+    }
+    u32 row=root_focus ? root_focus-1 : HALF((u32)page+0x16)+HALF((u32)page+0x18);
+    root_focus=0;
+    CALL(0x106c227bu,void,const u32 *)(page);
+    af_grid_restore_layout();
+    if (!af_grid_row_available(row)) row=0;
+    for (u32 i=0;i<Z72_F2_EXTRA_BUTTONS;++i) {
+        u32 index=F2_ROOT_NATIVE_ROWS+i;
+        u32 widget=CALL(0x10634623u,u32,u32,u32,u32)(page[9],1,index);
+        CALL(0x10637277u,void,u32)(widget);
+        WORD(widget+0xc)=0;
+        CALL(0x10636321u,void,u32)(widget);
+        CALL(0x106395b5u,void,const u32 *,const u32 *,u32,u32)(page,root_rows[index],widget,index);
+        CALL(0x106361cdu,void,u32,u32)(widget,extra->button_icon[i]);
+    }
+    CALL(0x10637dc7u,void,const u32 *,u32)(page,0);
+    if (!af_grid_row_available(F2_ROOT_NATIVE_ROWS-1)) {
+        u32 ring=CALL(0x10634623u,u32,u32,u32,u32)(page[9],1,F2_ROOT_NATIVE_ROWS-1);
+        CALL(0x106361b7u,void,u32,u32)(ring,0);
+    }
+    af_grid_focus(page,row);
+    af_menu_root_update(page);
+}
+
+static u32 af_grid_move(int step)
+{
+    const u32 *page=(const u32 *)CALL(0x1063c2b3u,u32,void)();
+    if ((u32)page!=F2_ROOT || page[10]!=(u32)root_header) return 1;
+    u32 row=HALF(F2_ROOT+0x16)+HALF(F2_ROOT+0x18);
+    if (row>=F2_ROOT_ROWS) row=0;
+    if (step) {
+        do {
+            row=(row+F2_ROOT_ROWS+step)%F2_ROOT_ROWS;
+        } while (!af_grid_row_available(row));
+    } else if (!af_grid_row_available(row)) {
+        row=0;
+    }
+    af_grid_focus(page,row);
+    CALL(0x1061db25u,void,const u32 *)(page);
+    return CALL(0x10635a8bu,u32,u32,u32,u32)(0x106355a1u,3,7);
+}
+
+static u32 af_grid_left(void) { return af_grid_move(-1); }
+static u32 af_grid_right(void) { return af_grid_move(1); }
+static u32 af_grid_up(void) { return af_grid_move(-2); }
+static u32 af_grid_down(void) { return af_grid_move(2); }
+static u32 af_grid_touch(void) { return af_grid_move(0); }
+
+static u32 af_extra_open(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a;(void)b;(void)c;(void)d;
+    u32 page=CALL(0x1063c2b3u,u32,void)();
+    if (page!=F2_ROOT || WORD(page+0x28)!=(u32)root_header) return 1;
+    u32 row=HALF(page+0x16)+HALF(page+0x18);
+    if (row<F2_ROOT_NATIVE_ROWS || row>=F2_ROOT_ROWS) return 1;
+    root_focus=row+1;
+    stock_resume=0;
+    WORD(page+0x28)=(u32)af_menus[AF_NATIVE_BUTTONS+row-F2_ROOT_NATIVE_ROWS].header;
+    CALL(0x1063ab75u,void,u32,u32)(2,F2_ROOT_ID);
+    return 0;
+}
+
+static void af_prepare_grid(void)
+{
+    const u32 *stock=(const u32 *)0xb1850b4cu;
+    const u32 *layout=(const u32 *)stock[1];
+    for (u32 i=0;i<6;++i) root_header[i]=stock[i];
+    root_layout[0]=F2_ROOT_ROWS;
+    for (u32 i=0;i<3;++i) root_layout[i+1]=(u32)root_rects[i];
+    af_grid_restore_layout();
+    root_header[3]=(u32)root_rows;
+    root_header[4]=(u32)root_maps;
+    for (u32 row=0;row<F2_ROOT_ROWS;++row) {
+        int added_button=row>=F2_ROOT_NATIVE_ROWS;
+        u32 source=added_button ? 0 : row;
+        const u32 *native=(const u32 *)WORD(stock[4]+4*source);
+        u32 *item=root_rows[row];
+        for (u32 i=0;i<7;++i) item[i]=WORD(stock[3]+28*source+4*i);
+        if (added_button) {
+            u32 key=row-F2_ROOT_NATIVE_ROWS;
+            item[0]=extra->title[key];
+            item[5]=extra->factory_icon[key];
+            item[6]=FACTORY_ROW_ID+key;
+        }
+        u32 y=166+43*(row/2);
+        for (u32 i=0;i<3;++i) {
+            const u32 *rect=(const u32 *)layout[i+1]+2*(row%2);
+            root_rects[i][row][0]=(rect[0]&0xffffu)|((y+(i!=0))<<16);
+            root_rects[i][row][1]=(rect[1]&0xffffu)|((y+40-(i!=0))<<16);
+        }
+        for (u32 i=0;i<AF_MENU_EVENTS;++i) {
+            u32 *entry=root_events[row][i];
+            for (u32 col=0;col<4;++col) entry[col]=native[4*i+col];
+            switch (entry[0]) {
+            case 0x254: case 0x26e: entry[1]=(u32)af_grid_up; break;
+            case 0x255: case 0x26f: entry[1]=(u32)af_grid_down; break;
+            case 0x256: case 0x271: entry[1]=(u32)af_grid_left; break;
+            case 0x257: case 0x270: entry[1]=(u32)af_grid_right; break;
+            case 0x2cc: entry[1]=(u32)af_grid_touch; break;
+            case 0x27d:
+                if (!added_button) break;
+                entry[1]=(u32)af_extra_open;
+                entry[3]=0x430;
+                break;
+            }
+        }
+        root_maps[row]=(u32)root_events[row];
+    }
+}
+
 void z72_f2_install(void)
 {
     if (!added) return;
@@ -292,70 +642,101 @@ void z72_f2_install(void)
     static const u32 titles[]={0x2b2,0x2b3,0x4ba,0x4d5,0x70b};
     const u32 *title=(const u32 *)WORD(0xb18545fcu+8);
     u32 offset=0;
-    for (u32 button=0;button<AF_MENU_BUTTONS;++button) {
-        const u32 *stock=(const u32 *)af_menu_headers[button];
-        u32 count=af_menu_counts[button];
+    u32 buttons=extra ? AF_MENU_BUTTONS : AF_NATIVE_BUTTONS;
+    for (u32 button=0;button<buttons;++button) {
+        int added_button=button>=AF_NATIVE_BUTTONS;
+        const u32 *stock=(const u32 *)af_menu_headers[added_button ? 0 : button];
+        u32 native_count=af_menu_counts[added_button ? 0 : button];
+        u32 count=added_button ? Z72_F2_STOCK_ROWS+1 : native_count;
         for (u32 i=0;i<6;++i) af_menus[button].header[i]=setup[i];
         for (u32 i=0;i<24;++i) af_menus[button].title[i]=title[i];
-        af_menus[button].title[0]=titles[button];
+        af_menus[button].title[0]=added_button ? extra->title[button-AF_NATIVE_BUTTONS] : titles[button];
         af_menus[button].title[1]=1;
-        for (u32 row=0;row<count+added;++row) {
-            /* Put the shortcuts immediately below the original Press heading.
-             * Original stable IDs, labels, icons and confirmation actions stay. */
-            u32 custom=row && row<=added;
-            u32 source=custom ? count-1 : row ? row-added : 0;
+        u32 choices=0;
+        for (u32 i=0;i<added;++i) {
+            const struct z72_f2_action *action=actions[i];
+            if (added_button && (action==extra->stock->action || action==extra->legacy_playback)) continue;
+            if (available(action,button)) af_menus[button].row_action[++choices]=action;
+        }
+        for (u32 row=0;row<count+choices;++row) {
+            /* Shortcuts follow the Press heading. The added keys then show
+             * the stock Fn choices and the key's original behaviour. */
+            const struct z72_f2_action *action=af_menus[button].row_action[row];
+            u32 source=action || (added_button && row) ? native_count-1 : row ? row-choices : 0;
+            struct z72_f2_stock_choice choice={0};
+            if (added_button && row>choices && row<count+choices-1)
+                choice=extra->stock->choice(row-choices);
+            const u32 *record=choice.row ? choice.row : (const u32 *)stock[3]+7*source;
             u32 *item=af_menus[button].rows[row];
-            for (u32 i=0;i<7;++i) item[i]=WORD(stock[3]+source*28+i*4);
-            if (custom) {
-                item[0]=actions[row-1]->title;
+            for (u32 i=0;i<7;++i) item[i]=record[i];
+            z72_menu_callback confirm=0;
+            if (action) {
+                item[0]=action->title;
                 item[1]=item[2]=0xffff;
                 item[4]=0x1001; item[5]=0xd7;
                 item[6]=FIRST_ROW_ID+(row-1)*AF_MENU_BUTTONS+button;
+                confirm=action->open ? action->open : af_direct_pick;
+            } else if (choice.row) {
+                item[1]=item[2]=0xffff;
+                item[6]=STOCK_ROW_ID+row-choices;
+                if (choice.value) confirm=af_stock_pick;
+                else item[0]=extra->dial_label;
+            } else if (added_button && row) {
+                item[0]=extra->factory_label;
+                item[4]=0x1001;
+                item[5]=extra->factory_icon[button-AF_NATIVE_BUTTONS];
+                item[6]=FACTORY_ROW_ID+button-AF_NATIVE_BUTTONS;
+                confirm=af_menu_clear;
             }
             const u32 *native=(const u32 *)WORD(stock[4]+source*4);
             for (u32 i=0;i<AF_MENU_EVENTS;++i) {
                 u32 *entry=af_menu_events[offset+row][i];
                 for (u32 col=0;col<4;++col) entry[col]=generic[i*4+col];
                 u32 ev=entry[0];
-                if (ev==0x257 || ev==0x25c || ev==0x27d || ev==0x252 || ev==0x27f) {
-                    /* The generic list owns focus, scrolling and Back. Only
-                     * confirmation/help routes come from the original row. */
+                int pick=ev==0x257 || ev==0x25c || ev==0x27d;
+                if (pick || ev==0x252 || ev==0x27f) {
                     entry[1]=entry[2]=0; entry[3]=0x430;
-                    u32 wanted=ev==0x25c ? 0x257 : ev;
-                    for (u32 j=0;j<AF_MENU_EVENTS;++j) {
-                        if (native[j*4]==0x31a) break;
-                        if (native[j*4]!=wanted) continue;
-                        for (u32 col=1;col<4;++col) entry[col]=native[j*4+col];
-                        break;
+                    if (added_button || action) {
+                        if (pick) entry[1]=(u32)confirm;
+                    } else {
+                        /* Preserve the original confirmation and help routes for stock keys. */
+                        u32 wanted=ev==0x25c ? 0x257 : ev;
+                        for (u32 j=0;j<AF_MENU_EVENTS && native[j*4]!=0x31a;++j) {
+                            if (native[j*4]!=wanted) continue;
+                            for (u32 col=1;col<4;++col) entry[col]=native[j*4+col];
+                            break;
+                        }
+                        if (pick && source==native_count-1) entry[1]=(u32)af_menu_clear;
                     }
-                    if (custom) {
-                        entry[1]=entry[2]=0; entry[3]=0x430;
-                        if (ev==0x257 || ev==0x25c || ev==0x27d)
-                            entry[1]=(u32)actions[row-1]->open;
-                    } else if (source==count-1 && (ev==0x257 || ev==0x25c || ev==0x27d))
-                        entry[1]=(u32)af_menu_clear;
+                }
+                if (added_button && (ev==0x256 || ev==0x271 || ev==0x2cf)) {
+                    entry[1]=(u32)af_extra_back;
+                    entry[2]=0;
+                    entry[3]=0x430;
                 }
             }
-            if (custom)
-                z72_f2_add_right(af_menu_events[offset+row],AF_MENU_EVENTS,(u32)actions[row-1]->open,0x430);
+            if (confirm)
+                z72_f2_add_right(af_menu_events[offset+row],AF_MENU_EVENTS,(u32)confirm,0x430);
             af_menus[button].maps[row]=(u32)af_menu_events[offset+row];
         }
-        offset+=count+added;
+        offset+=count+choices;
         for (u32 i=0;i<5;++i)
-            af_menus[button].callbacks[i]=WORD(af_menu_callback_tables[button]+i*4);
+            af_menus[button].callbacks[i]=added_button ? 0 : WORD(af_menu_callback_tables[button]+i*4);
         af_menus[button].callbacks[0]=(u32)af_menu_init;
         af_menus[button].header[2]=(u32)af_menus[button].title;
         af_menus[button].header[3]=(u32)af_menus[button].rows;
         af_menus[button].header[4]=(u32)af_menus[button].maps;
-        af_menus[button].header[5]=0x80000u|(count+added);
+        af_menus[button].header[5]=0x80000u|(count+choices);
     }
+    if (extra) af_prepare_grid();
     for (u32 i=0;i<5;++i) af_root_callbacks[i]=WORD(0x10968e18u+i*4);
-    af_root_callbacks[0]=(u32)af_menu_root_init;
+    af_root_callbacks[0]=extra ? (u32)af_grid_root_init : (u32)af_menu_root_init;
     af_root_callbacks[4]=(u32)af_menu_root_update;
     __asm__ volatile("dmb sy" ::: "memory");
-    for (u32 i=0;i<AF_MENU_BUTTONS;++i) {
+    for (u32 i=0;i<AF_NATIVE_BUTTONS;++i) {
         WORD(af_menu_pages[i]+0x10)=(u32)af_menus[i].callbacks;
         WORD(af_menu_pages[i]+0x28)=(u32)af_menus[i].header;
     }
-    WORD(0xb2bbb7d4u+0x10)=(u32)af_root_callbacks;
+    if (extra) WORD(F2_ROOT+0x28)=(u32)root_header;
+    WORD(F2_ROOT+0x10)=(u32)af_root_callbacks;
 }

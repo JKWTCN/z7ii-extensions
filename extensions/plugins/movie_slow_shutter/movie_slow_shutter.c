@@ -92,6 +92,7 @@ static struct {
 } timing;
 static u32 codec_state, codec_input_mode;
 
+static void encoder_task(u32 events);
 #include "movie_slow_shutter_diagnostics.h"
 
 static u32 tick(void) { return CALL(0x1062e59du,u32,void)(); }
@@ -208,6 +209,13 @@ static void encoder_task(u32 events)
         TRACE(storage_budget_mib,0u);
         TRACE(storage_used_mib,0u);
         TRACE(stop_condition,0u);
+        TRACE(live_failure,0u);
+        TRACE(live_failure_ms,0u);
+        TRACE(timing_retries,0u);
+        TRACE(last_retry_ms,0u);
+        TRACE(last_retry_result,0u);
+        TRACE(last_selection_ms,0u);
+        TRACE(last_selection,0u);
     }
     /* The native task dispatches event bits, including a coalesced start. */
     if ((events&1u) && !powering_off() && !BYTE(RAW_ENCODER_PHASE) && !WORD(PENDING_STOP) &&
@@ -597,20 +605,30 @@ static int video_stalled(u32 applied_at)
         last==__atomic_load_n(&output.last_frame_ms,__ATOMIC_ACQUIRE);
 }
 
+static int live_failed(u32 reason)
+{
+    TRACE(live_failure_ms,WORD(RECORDED_MS));
+    TRACE(live_failure,reason);
+    return VIDEO_FAILED;
+}
+
 static int wait_for_video(u32 duration,int active)
 {
     const u32 start=tick();
-    u32 last_check=start-100u,last_post=start,changed_at=start;
+    u32 last_check=start-100u,last_post=start,retry_since=start;
     u32 selected=supported_shutter(clip_rate);
     do {
         if (powering_off() || !recording()) return VIDEO_STOPPED;
-        if (!target_sensor()) return stopping() ? VIDEO_STOPPED : VIDEO_FAILED;
+        if (!target_sensor()) {
+            if (stopping()) return VIDEO_STOPPED;
+            return active ? live_failed(LIVE_SENSOR) : VIDEO_FAILED;
+        }
         if (active) {
             isp_early_poll();
-            if (__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE)) return VIDEO_FAILED;
+            if (__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE)) return live_failed(LIVE_QUEUE);
             if (WORD(GRAPH_SLOT)!=(u32)video_graph || !owns_codec() || !codec_accepts_input() ||
-                (vfr_active() && !vfr_owns_hooks())) return stopping() ? VIDEO_STOPPED : VIDEO_FAILED;
-            if (video_stalled(start)) return stopping() ? VIDEO_STOPPED : VIDEO_FAILED;
+                (vfr_active() && !vfr_owns_hooks())) return stopping() ? VIDEO_STOPPED : live_failed(LIVE_HOOKS);
+            if (video_stalled(start)) return stopping() ? VIDEO_STOPPED : live_failed(LIVE_STALLED);
             const u32 now=tick();
             if (!stopping() && now-last_check>=100u) {
                 last_check=now;
@@ -619,16 +637,22 @@ static int wait_for_video(u32 duration,int active)
                     isp_early.paused=1u;
                     isp_early_retire_row();
                     selected=current;
-                    changed_at=now;
+                    TRACE(last_selection,selected);
+                    TRACE(last_selection_ms,WORD(RECORDED_MS));
+                    retry_since=now;
                     last_post=now-250u;
                 }
                 if (sensor_shutter_matches(clip_rate,selected)) {
+                    /* A later native timing refresh gets its own recovery window. */
+                    retry_since=now;
                     if (selected!=NO_SLOW_TV) TRACE(period_us,measured_period());
                 } else {
-                    if (now-changed_at>=1500u) return VIDEO_FAILED;
+                    if (now-retry_since>=1500u) return live_failed(LIVE_TIMING);
                     if (now-last_post>=250u) {
                         last_post=now;
-                        if (post_timing(clip_rate)) return stopping() ? VIDEO_STOPPED : VIDEO_FAILED;
+                        TRACE(last_retry_ms,WORD(RECORDED_MS));
+                        TRACE(last_retry_result,post_timing(clip_rate));
+                        __atomic_add_fetch(&trace.timing_retries,1u,__ATOMIC_RELAXED);
                     }
                 }
             }

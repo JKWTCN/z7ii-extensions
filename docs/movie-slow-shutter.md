@@ -34,6 +34,13 @@ If the stock estimate would end a clip before 29:59 on a card that supports larg
 
 ## 版本更新 / Version history
 
+### v0.33.0
+
+- 修复持续录制时短暂的传感器时序偏差可能导致慢门提前退出的问题。模块会尝试重新应用所选快门。「导出日志」记录慢门设置恢复、录制中的换档和重试，以及慢门退出原因。
+- 修复 FX 4K 慢门 MP4 长录后视频轨可能被压短的问题。封尾时将录制时钟与 AAC 音轨之间的小幅偏差分摊到视频时间表中。在 1.70-r5 宿主上以 FX 4K 30p、1/4 秒实拍至 29:59 自动停录，6,773 帧全部写入，成片音视频轨均为 30 分 1.280 秒。
+- Fixed a brief sensor timing mismatch that could cause slow shutter to disengage during recording. The module retries the selected shutter speed. **Export log** reports settings restoration, shutter changes and retries during recording, and the reason slow shutter disengaged.
+- Fixed shortened video playback after a long FX 4K slow-shutter MP4 recording. Finalization distributes small differences between the recording clock and the AAC track across the video timeline. An on-camera test on host firmware 1.70-r5 at FX 4K 30p and 1/4 s stopped automatically at 29:59. The clip contained all 6,773 frames, and both tracks ran for 30 minutes 1.280 seconds.
+
 ### v0.32.0
 
 - 修复了因录制中裁剪 AAC 批次而提前停录的问题。在 1.70-r5 宿主上，以 FX 4K 30p、MP4／AAC 和 1/4 秒实拍 10 分 23 秒，音画等长并完整解码。

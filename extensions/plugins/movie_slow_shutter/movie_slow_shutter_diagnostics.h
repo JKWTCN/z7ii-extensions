@@ -9,6 +9,9 @@ enum {
     MUX_NOT_REACHED, MUX_CONTEXT, MUX_FORMAT, MUX_SAMPLES, MUX_UNWRITTEN_TIME,
     MUX_AUDIO, MUX_FRAME_INTERVAL, MUX_TAIL, MUX_NATIVE_FAILED, MUX_WRITTEN
 };
+enum {
+    LIVE_SENSOR=1, LIVE_QUEUE, LIVE_HOOKS, LIVE_STALLED, LIVE_TIMING
+};
 
 static struct {
     u32 checkpoint, start_events, arguments, tv, post_status, timing_status,
@@ -17,6 +20,8 @@ static struct {
         mux_audio_samples, mux_elapsed_ms, mux_video_ticks, mux_frame, mux_interval_ms,
         mux_writer_events;
     u32 native_limit_ms, storage_budget_mib, storage_used_mib, stop_condition;
+    u32 live_failure, live_failure_ms, timing_retries, last_retry_ms, last_retry_result;
+    u32 last_selection_ms, last_selection;
 } trace;
 
 #define TRACE(field,value) __atomic_store_n(&trace.field,(value),__ATOMIC_RELAXED)
@@ -24,6 +29,17 @@ static struct {
 static void collect_trace(struct z72_diagnostic_log *log)
 {
 #define FIELD(field) z72_diagnostics_u32(log,#field,__atomic_load_n(&trace.field,__ATOMIC_RELAXED))
+    z72_slow_shutter_collect_settings(log);
+    z72_diagnostics_u32(log,"enabled",z72_slow_shutter_enabled());
+    z72_diagnostics_u32(log,"capture_fault",__atomic_load_n(&capture_fault,__ATOMIC_ACQUIRE));
+    z72_diagnostics_u32(log,"encoder_hook",WORD(ENCODER_SLOT)==(u32)encoder_task);
+    FIELD(live_failure);
+    FIELD(live_failure_ms);
+    FIELD(timing_retries);
+    FIELD(last_retry_ms);
+    FIELD(last_retry_result);
+    FIELD(last_selection_ms);
+    FIELD(last_selection);
     FIELD(checkpoint);
     FIELD(start_events);
     FIELD(arguments);

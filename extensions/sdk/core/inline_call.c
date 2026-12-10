@@ -128,9 +128,12 @@ static void write_site(u32 address,u32 value)
 static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 target,int install,int link)
 {
     const u32 site=patch->site,island=patch->island;
+    const u32 branch_kind=patch->original&0xd000f800u;
+    const int narrow_prologue=(patch->original&0xff00ff00u)==0x4600b500u;
     if (!(target&1u) || (site&1u) || (island&7u) || !code_table() ||
         !mapped(site) || !mapped(site+7u) || !mapped(island) || !mapped(island+7u) ||
-        (link ? (patch->original&0xd000f800u)!=0xd000f000u : (patch->original&0xffffu)!=0xe92du))
+        (link ? branch_kind!=0xd000f000u :
+         ((patch->original&0xffffu)!=0xe92du && !narrow_prologue)))
         return Z72_INLINE_MISMATCH;
 
     /* The entire checked code cache fits within the signed branch range. */

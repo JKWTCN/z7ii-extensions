@@ -3,7 +3,8 @@
 enum {
     OG_SIZE_HEADER=0xb185279cu, OG_SIZE_PAGE=0xb2bb9e64u,
     OG_SIZE_ROWS=15u, OG_SIZE_FHD25=10u, OG_SIZE_INSERT=OG_SIZE_FHD25+1u,
-    OG_SIZE_EVENTS=18u, OG_SIZE_ITEM=0x2eb0u, OG_SIZE_FHD25_PICK=0x105941c3u
+    OG_SIZE_EVENTS=18u, OG_STOCK_EVENTS=19u, OG_EVENT_END=0x31au,
+    OG_SIZE_ITEM=0x2eb0u, OG_SIZE_FHD25_PICK=0x105941c3u
 };
 
 static struct {
@@ -19,7 +20,7 @@ static u32 og_size_preset(void)
 
 #include "open_gate_mode_icons.h"
 
-static u32 og_stock_events[OG_SIZE_ROWS][OG_SIZE_EVENTS][4];
+static u32 og_stock_events[OG_SIZE_ROWS][OG_STOCK_EVENTS][4];
 
 /* The native callbacks receive the UI event context, not the preset index. */
 #define OG_STOCK_PICK(index) \
@@ -77,20 +78,21 @@ static int og_size_prepare(void)
         WORD(OG_SIZE_HEADER+16u)!=(u32)maps || WORD(OG_SIZE_HEADER+20u)!=0x8000fu ||
         rows[OG_SIZE_FHD25][0]!=0x6e8u || rows[OG_SIZE_FHD25][6]!=0x196bu ||
         maps[OG_SIZE_FHD25]!=(u32)events || events[6u*4u+1u]!=OG_SIZE_FHD25_PICK ||
-        events[(OG_SIZE_EVENTS-1u)*4u]!=0x31au) return 0;
+        events[(OG_SIZE_EVENTS-1u)*4u]!=OG_EVENT_END) return 0;
 
     if (!og_icons_prepare()) return 0;
     for (u32 i=0;i<OG_SIZE_ROWS;++i) {
         const u32 to=i+(i>=OG_SIZE_INSERT);
         CALL(0x10360facu,void,void *,const void *,u32)(og_size_menu.rows[to],rows[i],sizeof(rows[i]));
-        og_size_menu.maps[to]=maps[i];
         const u32 (*native)[4]=(const u32 (*)[4])maps[i];
         if (native[6][0]!=0x257u) return 0;
-        for (u32 j=0;j<OG_SIZE_EVENTS;++j) {
+        u32 j=0;
+        for (;j<OG_STOCK_EVENTS;++j) {
             for (u32 k=0;k<4;++k) og_stock_events[i][j][k]=native[j][k];
             if (native[j][1]==native[6][1]) og_stock_events[i][j][1]=og_stock_pickers[i];
-            if (native[j][0]==0x31au) break;
+            if (native[j][0]==OG_EVENT_END) break;
         }
+        if (j==OG_STOCK_EVENTS) return 0;
         og_size_menu.maps[to]=(u32)og_stock_events[i];
     }
     u32 *item=og_size_menu.rows[OG_SIZE_INSERT];

@@ -53,7 +53,69 @@ static int isp_fx_hd_capture(u32 capture)
         BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==5u;
 }
 
+/* The calibration builder reads its own dimensions, copied from the
+ * unexpanded RAW descriptor at 0x102672ca. The vertical table repeats its
+ * last sample at floor(height / 32). Feed the recording height at the
+ * original calibration call without changing the descriptor or its owner. */
+static u32 isp_calibrate_capture(const u32 *args,const u32 *outputs)
+{
+    u32 (*const native)(const u32 *,const u32 *)=CALL(0x10274545u,u32,const u32 *,const u32 *);
+    if (!load(&raw_kept) || !load(&wide_input) || WORD(PENDING_STOP) ||
+        args[3]!=(RAW_WIDTH|(RAW_HEIGHT<<16))) return native(args,outputs);
+    const u32 work=args[0];
+    if (!known_ram(work,0x148u) || BYTE(work+0xdu)!=RAW_TYPE) return native(args,outputs);
+    const u32 capture=WORD(work+0x144u);
+    if (!isp_fx_hd_capture(capture) || BYTE(capture+0x2794u) || BYTE(capture+0x2795u) ||
+        outputs[2]!=capture+0x1500u) return native(args,outputs);
+
+    u32 expanded[7];
+    for (u32 i=0;i<6u;++i) expanded[i]=args[i];
+    expanded[3]=RAW_WIDTH|(RAW_TEST<<16);
+    expanded[6]=BYTE((u32)args+0x18u);
+    const u32 result=native(expanded,outputs);
+    if (result) store(&og_record_trace[OG_REC_ISP_CALIBRATION_SOURCE_ROWS],RAW_HEIGHT);
+    return result;
+}
+
+static void install_isp_calibration_hook(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x102673eau,.original=0xf8abf00du,.continuation=0xf7fc4620u,.island=0x100fff18u
+    };
+    if (load(&og_isp_calibration_hook)!=Z72_INLINE_READY)
+        store(&og_isp_calibration_hook,z72_inline_call_install(&site,(u32)isp_calibrate_capture));
+}
+
 #include "open_gate_mipu.h"
+
+/* 0x102be6b0 uses this ROM row while constructing the ISP's spatial
+ * parameters. Keep its origin and node counts and extend the vertical span. */
+static const unsigned short *og_isp_mesh_table(u32 config)
+{
+    static const unsigned short standby[]={11915u,11915u*(CFB_STOCK-27u)/(CFB_TEST-27u),
+                                           0x213bu,41u,27u};
+    static const unsigned short record[]={7710u,7710u*(RAW_HEIGHT-23u)/(RAW_TEST-23u),
+                                          0x213bu,33u,23u};
+    const unsigned short *const native=CALL(0x102c0967u,const unsigned short *,u32)(config);
+    if (config!=ISP_CONTEXT || !load(&wide_input) || WORD(PENDING_STOP)) return native;
+    const u32 source=WORD(config+8u);
+    if (native==(const unsigned short *)0x118e5362u && og_standby_window() &&
+        stock_raster(source,CFB_WIDTH,CFB_PITCH,CFB_TEST)) return standby;
+    if (native==(const unsigned short *)0x118e5376u && load(&raw_kept) && load(&mipu_active) &&
+        stock_raster(source,RAW_WIDTH,RAW_STRIDE,RAW_TEST)) return record;
+    return native;
+}
+
+static void install_isp_mesh_hook(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x102be6cau,.original=0xf94cf002u,.continuation=0x2100882au,.island=0x100fff48u
+    };
+    if (load(&og_mesh_hook)!=Z72_INLINE_READY)
+        store(&og_mesh_hook,z72_inline_call_install(&site,(u32)og_isp_mesh_table));
+    store(&og_mesh_step[OG_MESH_STANDBY],0u);
+    store(&og_mesh_step[OG_MESH_RECORD],0u);
+}
 
 static u32 isp_source_set(u32 config)
 {
@@ -76,6 +138,7 @@ static void isp_init_input(u32 engine,u32 config,u32 callback)
         store(&og_standby_frame,0u);
         const int prepared=og_standby_configure_isp(config,WORD(config+0x37cu),1);
         CALL(ISP_INIT_NATIVE,void,u32,u32,u32)(engine,config,callback);
+        if (prepared) store(&og_mesh_step[OG_MESH_STANDBY],WORD(config+0x1cu) ? HALF(config+0x396u) : 0u);
         store(&og_standby_ready,prepared);
         return;
     }
@@ -105,6 +168,25 @@ static void isp_init_input(u32 engine,u32 config,u32 callback)
         }
     }
     CALL(ISP_INIT_NATIVE,void,u32,u32,u32)(engine,config,callback);
+    if (!engine && config==ISP_CONTEXT && load(&mipu_active)) {
+        store(&og_mesh_step[OG_MESH_RECORD],WORD(config+0x1cu) ? HALF(config+0x396u) : 0u);
+        const u32 common=WORD(ISP_COMMON_PTR);
+        if (known_ram(common,0x44u)) {
+            store(&og_record_trace[OG_REC_ISP_FLAGS],BYTE(common+0x3eu));
+            store(&og_record_trace[OG_REC_ISP_TOP],HALF(common+0x2eu));
+            store(&og_record_trace[OG_REC_ISP_ROWS],HALF(common+0x32u));
+        }
+        /* The ISP config points at capture+0x93c. The table generator
+         * consumes the calibration descriptor at capture+0x1500. */
+        const u32 calibration=WORD(config+0x35cu)+0x1500u-0x93cu;
+        if (known_ram(calibration,0x5cu)) {
+            store(&og_record_trace[OG_REC_ISP_VERTICAL_LAST_NODE],HALF(calibration+0x5au));
+            store(&og_record_trace[OG_REC_ISP_VERTICAL_ROM],BYTE(calibration+0xeu));
+        }
+        const u32 table=WORD(ISP_COMMON_PTR+0x44u);
+        if (known_ram(table,8u))
+            store(&og_record_trace[OG_REC_ISP_VERTICAL_BANKS],(WORD(table)!=0u)|((WORD(table+4u)!=0u)<<1));
+    }
 }
 
 static void isp_task(u32 events)

@@ -597,6 +597,7 @@ static void og_record_attach_notice(void);
 static void og_record_detach_notice(void);
 #include "open_gate_live_codec.h"
 #include "open_gate_isp_input.h"
+#include "open_gate_isp_aux.h"
 #include "open_gate_band.h"
 
 static u32 apply_raster(const u32 *config,u32 flags)
@@ -712,6 +713,7 @@ static int raw_capture_active(void)
 static void reset_recording_setup(void)
 {
     for (u32 i=0;i<OG_REC_FIELDS;++i) store(&og_record_trace[i],0u);
+    og_band_gain_filtered=-1;
     store(&og_record_trace[OG_REC_START_US],clock_us());
     isp_prepared=0;
     store(&native_pool_ready,0u);
@@ -886,6 +888,10 @@ static int arm_expand(void)
     }
     if (!start_worker() || !install_replay_hook()) goto failed;
     if (!og_record_prepare() || !install()) goto failed;
+    install_isp_mesh_hook();
+    install_isp_calibration_hook();
+    install_isp_aux_hooks();
+    install_live_metadata_hook();
 
     og_record_reset_inputs();
     store(&recording_buffers_ready,1u);
@@ -942,7 +948,7 @@ static int og_prepare(void)
 static const unsigned short *og_label(u32 language,u32 offset)
 {
     (void)language;
-    return offset ? u"Open Gate 2070x1380 25p" : u"2070x1380; 25p";
+    return offset ? u"Open Gate 2058x1372 25p" : u"2058x1372; 25p";
 }
 
 static void og_bind(u32 text,u32 icon)
