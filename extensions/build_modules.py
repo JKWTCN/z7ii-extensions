@@ -91,6 +91,7 @@ FEATURES = {
         "composition_reference/overlay.c", "composition_reference/menu.c",
         "composition_reference/picker.c", "composition_reference/settings.c",
     ),
+    "z72_i_menu_page2": ("i_menu_page2/page2.c", "i_menu_page2/menu.c"),
     "z72_wifi_settings": ("wifi_settings/radio.c", "wifi_settings/menu.c", "wifi_settings/settings.c"),
     "z72_ftp_upload": ("ftp_upload/service.c", "ftp_upload/settings.c", "ftp_upload/menu.c",
                       "ftp_upload/grid.c", "ftp_upload/grid_catalog.c", "ftp_upload/keyboard.c"),
