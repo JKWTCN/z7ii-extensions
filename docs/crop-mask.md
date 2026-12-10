@@ -9,7 +9,7 @@
 
 设定菜单右侧显示当前选择，例如 **OFF** 或 **16:9**。进入子菜单时聚焦当前选项，确认并保存成功后更新。选择保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/CROPDEV.CFG`。
 
-**状态：** 尚未通过实机验证。目前仅支持后屏，取景器中不显示遮挡。
+**状态：** 已在 Z 7 II（C 1.70）上实机验证。目前仅支持后屏，取景器中不显示遮挡。
 
 ## English
 
@@ -22,4 +22,4 @@ Choose **OFF**, **1:1**, **4:3**, **16:9**, **2:1**, or **65:24 XPan** in **Setu
 
 The Setup Menu shows the active choice, such as **OFF** or **16:9**. The picker opens with the current choice highlighted and updates it after a successful save. The setting is stored in `EXTENSIONS/CROPDEV.CFG` on the card that loaded `Z72APP.BIN`.
 
-**Status:** Not yet verified on a camera. Only the rear screen is supported; the viewfinder shows no mask.
+**Status:** Verified on a Z 7II (C 1.70). Only the rear screen is supported; the viewfinder shows no mask.
