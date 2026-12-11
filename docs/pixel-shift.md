@@ -21,6 +21,8 @@
 
 启用后，取景会显示当前张数。 [照片拍摄状态图标](photo-capture-status.md)
 
+在自定义设定 **f1 自定义 i 菜单** 中可把 **像素变化拍摄** 放入照片 i 菜单。图块显示当前模式：**ON**（连续）、**ONCE**（单组）或 **OFF**，开启时右上角显示像素变化图标。转动指令拨盘切换模式；按 OK 或点按图块直接打开照片拍摄菜单中的「像素变化拍摄」页面。i 菜单在后屏信息显示上打开时（例如取景器优先、后屏关闭时按 i）同样可用。
+
 ### 机内合成
 
 在 **照片拍摄菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。每组的原片须完整存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG 或 DNG**。
@@ -69,6 +71,8 @@ Pixel shift shooting on the Nikon Z 7II C 1.70 moves the sensor between exposure
 | Shot interval    | 0 s, 1 s, 2 s, 3 s, 5 s, 10 s, Off    | 0 s     |
 
 In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `EXTENSIONS/PIXELDEV.CFG` on the card that loads the module. Single-set mode can be armed again after power-up.
+
+You can put **Pixel shift shooting** in the photo i menu from Custom Settings **f1 Customize i menu**. The tile shows the mode, **ON** (continuous), **ONCE** (single set) or **OFF**, with a pixel shift icon in its top-right corner while it is on. Turn a command dial to change the mode; press OK or tap the tile to open the **Pixel shift shooting** page of the Photo Shooting Menu. The tile also works when the i menu opens over the information display on the rear screen (for example, pressing i with viewfinder priority while the rear screen is off).
 
 ### In-camera merge
 
