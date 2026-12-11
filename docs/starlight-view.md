@@ -50,6 +50,8 @@ Flexible Color 在预设间切换时直接调用 RGB 上传的快速路径也经
 测试覆盖两个 65 节点布局、曲线插值、填充节点、输入表不变、重复上传、OFF 恢复、照片/录像隔离、原生返回错误、设置失败、队列重试、入口拒绝和共享入口。
 互斥锁、队列、文件 SDK、双核补丁事务及最终 ISP 调用由测试提供；未验证真实缓存一致性、双核时序、完整 NP3 场景、LCD/EVF 外观、开关响应、实拍文件或故障恢复。
 原 Z7 的 `fcdc6e46` 相机结果仅为参考，不能作为 Z 7II 证据。
+
+**实机验证（2026-12-11）：** 在 Z 7II（C 1.70，`1.70-r5` 宿主由源码构建，SHA-256 与上游公布值一致）上，从 CFexpress 卡加载本分支主模块（SHA-256 `3c12bbd4ebc422f597ba736b60bdda78ecebca73c1eeb76b12a16d3b7aa2abdc`）。设定菜单显示「星光视图」，开启后暗光照片取景明显提亮，功能正常。NP3 组合、双核时序和故障恢复未单独测试。
 没有下载或读取原厂固件、生成升级包、访问存储卡或操作相机。
 
 ## English
@@ -159,8 +161,13 @@ only the slave loader. No screenshot or visual parity claim is supplied.
 Unverified: LCD and EVF brightness/font coverage, actual queue refresh timing,
 real cache behavior, NP3 combinations, photo/video output integrity, hardware
 performance and recovery. The original-Z7 `fcdc6e46` camera result establishes
-none of these on a Z 7II. No stock firmware was opened/downloaded, no host update
-package built, and no card or camera accessed.
+none of these on a Z 7II.
+
+**Camera check (2026-12-11):** on a Z 7II (C 1.70, `1.70-r5` host built from
+source, SHA-256 matching upstream's published value), this branch's master module
+(SHA-256 `3c12bbd4ebc422f597ba736b60bdda78ecebca73c1eeb76b12a16d3b7aa2abdc`) loaded
+from CFexpress. The Setup row appears and ON visibly brightens dim photo live
+view. NP3 combinations, dual-core timing and recovery were not tested separately.
 
 Provenance: only the mathematical curve/interpolation approach from tylermcm's
 MIT `WonderLanternZ7/z7-native-modules/plugins/lv_boost.h` is ported. The
