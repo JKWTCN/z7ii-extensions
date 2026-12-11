@@ -1,6 +1,6 @@
 # i 菜单第 2 页 / i menu page 2
 
-在照片取景中按住 **i** 按钮约 0.8 秒，打开 i 菜单第 2 页：另一组 12 个项目，操作与原厂 i 菜单相同。短按 **i** 仍打开第 1 页。触摸屏幕上的 i 图标始终打开第 1 页。视频模式下不提供第 2 页。
+在照片取景中按住 **i** 按钮约 0.5 秒，打开 i 菜单第 2 页：另一组 12 个项目，操作与原厂 i 菜单相同。短按 **i** 仍打开第 1 页。触摸屏幕上的 i 图标始终打开第 1 页。视频模式下不提供第 2 页。
 
 **编辑第 2 页：**
 
@@ -21,7 +21,7 @@
 
 ## English
 
-Hold the **i** button for about 0.8 s in photo live view to open i menu page 2: a second set of 12 items that works like the camera's own i menu. A short press of **i** still opens page 1, and tapping the i icon on the touch screen always opens page 1. Page 2 is not available in movie mode.
+Hold the **i** button for about 0.5 s in photo live view to open i menu page 2: a second set of 12 items that works like the camera's own i menu. A short press of **i** still opens page 1, and tapping the i icon on the touch screen always opens page 1. Page 2 is not available in movie mode.
 
 **To edit page 2:**
 

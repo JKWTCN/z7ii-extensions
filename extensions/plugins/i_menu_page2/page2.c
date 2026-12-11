@@ -24,7 +24,7 @@ enum { I_KEY=0x1fu, I_BUTTON=0x400u, OK_BUTTON=0x1u, MENU_BUTTON=0x8000u, PRESS_
 /* The key arrives about 100 ms after the press. A release older than
  * STALE_MS belongs to an i press the live view never resolved. OK and MENU
  * close the i menu within BUTTON_CLOSE_MS of their press. */
-enum { HOLD_MS=800, KEY_AFTER_PRESS_MS=300, STALE_MS=300, BUTTON_CLOSE_MS=300 };
+enum { HOLD_MS=500, KEY_AFTER_PRESS_MS=300, STALE_MS=300, BUTTON_CLOSE_MS=300 };
 enum { SHOOTING_MODE=0xb25519b8u, PHOTO_MODE=0 };
 
 static const u32 slot_settings[SLOTS]={
@@ -40,6 +40,7 @@ static int recovery_pending,item_settings_open;
 /* Written by the input task, read by the GUI task. */
 static u32 button_held,pressed_at,released_at,ok_pressed_at,menu_pressed_at;
 static u32 key_pending;
+static int open_requested;
 
 static u32 now(void) { return CALL(0x1062e59du,u32,void)(); }
 
@@ -159,7 +160,9 @@ static int consume_key(u32 key,u32 *result)
     return 1;
 }
 
-static void open_i_menu(void) { Z72_LIVE_KEY_NATIVE(I_KEY,0,0,0); }
+/* Opened once the live pass has drawn: opened before it, the viewfinder's
+ * live-view redraw in the same pass wipes the new i menu. */
+static void open_i_menu(void) { open_requested=1; }
 
 /* The live pass also runs under menus and overlays; act only in plain live view. */
 static int live_view_on_top(void)
@@ -197,6 +200,13 @@ static void update_live(void)
     if (__atomic_load_n(&key_pending,__ATOMIC_ACQUIRE)) resolve_key();
 }
 
+static void after_live(void)
+{
+    if (!open_requested) return;
+    open_requested=0;
+    if (live_view_on_top()) Z72_LIVE_KEY_NATIVE(I_KEY,0,0,0);
+}
+
 static int pressed_just_now(const u32 *pressed_at_time)
 {
     return now()-__atomic_load_n(pressed_at_time,__ATOMIC_ACQUIRE)<=BUTTON_CLOSE_MS;
@@ -218,5 +228,5 @@ static const struct z72_photo_i_client photo_i={.notify=observe_photo_i};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_i_menu_page2={
     .load_settings=load_settings,.observe_input=observe_input,.consume_live_key=consume_key,
-    .update_live=update_live,.photo_i=&photo_i
+    .update_live=update_live,.after_live=after_live,.photo_i=&photo_i
 };
