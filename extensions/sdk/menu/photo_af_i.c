@@ -228,10 +228,24 @@ static z72_u32 af_i_open_through_copy(z72_u32 row)
     return 0;
 }
 
+/* As native root OK does for Interval timer shooting: 10613c72 readies the
+ * i menu to close, then the item switches to the menu app. */
+static z72_u32 af_i_open_item_menu(z72_u32 row,const struct z72_i_menu_item *item)
+{
+    z72_u32 status[2];
+    CALL(0x1060262bu,void,z72_u32 *,z72_u32)(status,row);
+    if (status[1]) return CALL(0x105c2193u,z72_u32,void)();
+    CALL(0x10613c73u,void,void)();
+    item->open_menu();
+    return 0;
+}
+
 static z72_u32 af_i_root_ok(void)
 {
     z72_u32 row=CALL(0x10601e77u,z72_u32,void)(),status[2];
-    if (z72_i_menu_items_in_tile(row)) {
+    const struct z72_i_menu_item *item=z72_i_menu_items_in_tile(row);
+    if (item) {
+        if (item->open_menu) return af_i_open_item_menu(row,item);
         z72_i_menu_item_panel_opening();
         return af_i_open_through_copy(row);
     }

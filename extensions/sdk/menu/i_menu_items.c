@@ -10,12 +10,14 @@
  * - the photo item list {item, tile kind, function} turns slots into live
  *   i-menu tiles; its per-mode descriptors are reached through two literals.
  * An item's tile is Choose image area's tile kind and function, so OK opens
- * that panel, which i_menu_item_panel.c redraws with the item's choices. The
+ * that panel, which i_menu_item_panel.c redraws with the item's choices,
+ * unless the item opens its own menu page (photo_af_i.c, root OK). The
  * command dials on the tile never reach the camera's own handlers. */
 #include "i_menu_items.h"
 #include "features.h"
 #include "feature_labels.h"
 #include "inline_call.h"
+#include "info_i_menu.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -312,10 +314,26 @@ u32 z72_i_menu_items_first_tile_text(const struct z72_i_menu_item *item)
     return found ? found->label+item->first_tile_label : 0;
 }
 
+/* Both i menus share the tiles and the focused-tile state. */
+static int tile_page_shown(void)
+{
+    if (WORD(SHOOTING_MODE)) return 0;
+    if (z72_info_i_active()) return z72_info_i_root_shown();
+    return BYTE(I_MENU_PAGE)==I_MENU_ROOT;
+}
+
 const struct z72_i_menu_item *z72_i_menu_items_focused(void)
 {
-    if (WORD(SHOOTING_MODE) || BYTE(I_MENU_PAGE)!=I_MENU_ROOT) return 0;
+    if (!tile_page_shown()) return 0;
     return z72_i_menu_items_in_tile(CALL(FOCUSED_TILE,u32,void)());
+}
+
+void z72_i_menu_items_step(const struct z72_i_menu_item *item,int forward)
+{
+    u32 choice=item->current();
+    if (forward) choice=choice+1<item->choice_count ? choice+1 : 0;
+    else choice=(choice ? choice : item->choice_count)-1;
+    item->select(choice);
 }
 
 /* The tile is drawn as a camera item, so its dials must not reach that item's
@@ -325,10 +343,7 @@ int z72_i_menu_items_consume_input(u32 key,u32 *result)
     if (key<DIAL_FIRST_KEY || key>DIAL_LAST_KEY) return 0;
     const struct z72_i_menu_item *item=z72_i_menu_items_focused();
     if (!item) return 0;
-    u32 choice=item->current();
-    if (key==DIAL_FIRST_KEY || key==DIAL_LAST_KEY) choice=(choice ? choice : item->choice_count)-1;
-    else choice=choice+1<item->choice_count ? choice+1 : 0;
-    item->select(choice);
+    z72_i_menu_items_step(item,key!=DIAL_FIRST_KEY && key!=DIAL_LAST_KEY);
     *result=0;
     return 1;
 }

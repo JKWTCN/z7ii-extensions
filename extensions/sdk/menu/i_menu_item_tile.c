@@ -8,6 +8,7 @@
  * cursor, the root's name bar shows the item's name instead of Choose image area's. */
 #include "i_menu_item_tile.h"
 #include "i_menu_items.h"
+#include "info_i_menu.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -24,9 +25,14 @@ enum {
     FIRST_TEXT_SLOT=281u, TEXT_STYLE=4u, TEXT_KIND=2u, ICON_KIND=0u,
     CORNER_WIDTH=18u, CORNER_HEIGHT=12u
 };
-/* The root's name bar, page entry 0: a text widget the native code fills
- * from the focused tile's function, which items borrow from Choose image area. */
-enum { NAME_WIDGET=0x8000u, CONTENT=8, CONTENT_KIND=0xc, TEXT_ID_KIND=1u };
+/* The root's name bar, page entry 0: a text widget the native code fills on
+ * every redraw from a RAM list of {tile kind, 1, text id, 0, 0}, keyed by the
+ * focused tile's kind. Items borrow Choose image area's kind 0, so its entry
+ * carries the item's name while an item's tile has the cursor. */
+enum {
+    NAME_WIDGET=0x8000u, CONTENT=8, CONTENT_KIND=0xc, TEXT_ID_KIND=1u,
+    NAME_LIST=0xb1828d78u, IMAGE_AREA_KIND=0u, IMAGE_AREA_NAME=0x380u
+};
 /* Widget fields. */
 enum { PARENT=0x48, PAINTER=0x4c, DIRTY=0x44, VISIBLE=0x28, STYLE=0x34, STYLE_BYTES=16, LEFT=0x10, RIGHT=0x14,
        TEXT_LEFT=0x98, TEXT_RIGHT=0x9c, WIDGET_BYTES=0x120 };
@@ -133,21 +139,41 @@ static int apply(u32 root,struct item_tile *tile,u32 record,const struct z72_i_m
     return 1;
 }
 
-/* Runs after every input and update, so it follows the cursor onto the item's tile. */
+static u32 listed_name;
+
+/* 0 restores Choose image area's name. */
+static void list_name(u32 text)
+{
+    volatile u32 *entry=(volatile u32 *)NAME_LIST;
+    if (entry[0]!=IMAGE_AREA_KIND || entry[1]!=TEXT_ID_KIND) return;
+    if (entry[2]!=IMAGE_AREA_NAME && entry[2]!=listed_name) return;
+    entry[2]=text ? text : IMAGE_AREA_NAME;
+    listed_name=text;
+}
+
+/* Runs after every input and update, so it follows the cursor onto the item's
+ * tile. The list keeps the name for the native redraws; the widget is set now
+ * because the bar was already drawn for the new cursor. A text widget lays its
+ * text out when the content is set, so a plain store of the text id doesn't
+ * change what it draws: set it as the native list refresh (1060fe32) does. */
 static int show_focused_name(u32 root)
 {
     const struct z72_i_menu_item *item=z72_i_menu_items_focused();
+    u32 text=item ? z72_i_menu_items_name(item) : 0;
+    list_name(text);
     if (!item) return 0;
-    u32 name=CALL(0x10635cefu,u32,u32,u32)(NAME_WIDGET,root),text=z72_i_menu_items_name(item);
+    u32 name=CALL(0x10635cefu,u32,u32,u32)(NAME_WIDGET,root);
     if (!ram(name) || WORD(name+PARENT)!=root || WORD(name+CONTENT_KIND)!=TEXT_ID_KIND ||
         !text || WORD(name+CONTENT)==text) return 0;
-    WORD(name+CONTENT)=text;
-    WORD(name+DIRTY)=1;
+    CALL(0x106361c9u,void,u32,u32,u32)(name,text,TEXT_ID_KIND);
+    CALL(0x1063618bu,void,u32,u32)(name,1);
     return 1;
 }
 
+/* The information display's i menu shares the tile records and plane 0. */
 static int root_shown(void)
 {
+    if (z72_info_i_root_shown()) return 1;
     u32 app=BYTE(ACTIVE_APP),variant=BYTE(I_MENU_STATE+1);
     return !WORD(SHOOTING_MODE) && (app==3 || app==4) && WORD(APP_SLOTS+app*4)==I_MENU_APP &&
         !BYTE(I_MENU_STATE) && (variant==0 || variant==ROOT_VARIANT);
@@ -179,6 +205,7 @@ void z72_i_menu_item_tiles_refresh(void)
 /* The tiles' widgets go with the i menu. */
 void z72_i_menu_item_tiles_release(void)
 {
+    list_name(0);
     for (u32 plane=0;plane<PLANES;++plane)
         for (u32 index=0;index<ITEMS;++index) reset(&tiles[plane][index]);
 }

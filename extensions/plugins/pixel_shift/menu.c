@@ -114,12 +114,23 @@ static u32 show(u32 next)
     return result;
 }
 
+static void prepare_root(void)
+{
+    view=root_row=cal_row=0;
+    refresh_page(ROOT);
+}
+
 static u32 open(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a;(void)b;(void)c;(void)d;
-    view=root_row=cal_row=0;
-    refresh_page(ROOT);
+    prepare_root();
     return open_page(views[ROOT].header,callbacks);
+}
+
+static void open_from_i_menu(void)
+{
+    prepare_root();
+    z72_photo_menu_launch(views[ROOT].header,callbacks);
 }
 
 static u32 back(u32 a,u32 b,u32 c,u32 d)
@@ -294,7 +305,7 @@ static const char *item_text(u32 choice)
 __attribute__((visibility("hidden"))) struct z72_i_menu_item pixel_i_menu_item={
     .item=Z72_I_MENU_FIRST_ITEM+1,
     .choice_count=ITEM_CHOICES,.first_choice_label=PIXEL_REPEAT_TEXT,.first_tile_label=PIXEL_I_REPEAT_TEXT,
-    .current=item_choice,.select=select_item_choice,.value_text=item_text
+    .current=item_choice,.select=select_item_choice,.value_text=item_text,.open_menu=open_from_i_menu
 };
 
 const struct z72_feature_setup pixel_shift_menu={

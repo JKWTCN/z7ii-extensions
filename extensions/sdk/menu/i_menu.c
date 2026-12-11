@@ -3,6 +3,7 @@
 #include "i_menu_item_panel.h"
 #include "i_menu_item_tile.h"
 #include "i_menu_items.h"
+#include "info_i_menu.h"
 #include "photo_af.h"
 #include "photo_af_i.h"
 
@@ -134,7 +135,7 @@ int z72_i_menu_prepare(void)
             setting_direction_map=photo->map_setting_direction;
         }
     }
-    if (!z72_i_menu_items_prepare()) return 0;
+    if (!z72_i_menu_items_prepare() || !z72_info_i_prepare()) return 0;
     /* Item tiles redraw on every phase. */
     observes_photo |= z72_i_menu_items_registered();
     /* Item panels are drawn and driven through the photo AF picker's private copy. */
@@ -153,6 +154,7 @@ int z72_i_menu_prepare(void)
 void z72_i_menu_publish(void)
 {
     z72_i_menu_items_publish();
+    z72_info_i_publish();
     if (observes_photo) {
         __atomic_store_n(&WORD(OPEN_SLOT),(z72_u32)photo_i_open,__ATOMIC_RELEASE);
         __atomic_store_n(&WORD(CLOSE_SLOT),(z72_u32)photo_i_close,__ATOMIC_RELEASE);

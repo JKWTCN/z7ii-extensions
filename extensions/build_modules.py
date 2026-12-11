@@ -46,6 +46,7 @@ CORE = (
     "menu/i_menu_items.c",
     "menu/i_menu_item_panel.c",
     "menu/i_menu_item_tile.c",
+    "menu/info_i_menu.c",
     "menu/photo_af_i.c",
     "menu/f2_menu.c",
     "menu/movie_options.c",

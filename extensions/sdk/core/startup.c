@@ -69,6 +69,23 @@ z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks)
     return z72_setup_menu_show_child(choice_header,header,callbacks);
 }
 
+/* The native i menu opens Interval timer shooting this way (root OK 105c2192):
+ * 1062e624 stores the menu's start page and its menu, and 105b64c6 switches
+ * to the menu app, whose event 8 (1044e952) opens that page. A back key from
+ * there leaves the menu app instead of going up to the menu's list. */
+enum {
+    MENU_START=0x1062e625u, MENU_APP_SWITCH=0x105b64c7u, MENU_APP_FROM_I_MENU=0x20008u,
+    PHOTO_SHOOTING_MENU=0x14e6u
+};
+
+void z72_photo_menu_launch(const z72_u32 *header,const z72_u32 *callbacks)
+{
+    setup_page_select(header,callbacks);
+    __asm__ volatile("dmb sy" ::: "memory");
+    Z72_SWITCH_CALL(MENU_START,void,z72_u32,z72_u32)(ROTATION_PAGE_ID,PHOTO_SHOOTING_MENU);
+    Z72_SWITCH_CALL(MENU_APP_SWITCH,void,z72_u32)(MENU_APP_FROM_I_MENU);
+}
+
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup)
 {
     z72_u32 row=0;

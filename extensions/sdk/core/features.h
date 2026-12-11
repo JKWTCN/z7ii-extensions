@@ -133,6 +133,9 @@ z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *ro
 struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 rows[][7],z72_u32 first,
                                                         z72_u32 text,z72_open_setup_choice open);
 z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
+/* From the photo i menu: closes it and opens a Photo Shooting menu feature
+ * page as the menu's first page. */
+void z72_photo_menu_launch(const z72_u32 *header,const z72_u32 *callbacks);
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup);
 z72_u32 z72_setup_menu_show_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);
 z72_u32 z72_setup_menu_try_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);
