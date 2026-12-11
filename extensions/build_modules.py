@@ -25,6 +25,7 @@ CORE = (
     "core/inline_call.c",
     "core/shutter_input.c",
     "display/display_packets.c",
+    "display/color_publisher.c",
     "display/frame_producers.c",
     "display/graphics.c",
     "display/lcd_orientation.c",
@@ -54,6 +55,7 @@ CORE = (
 )
 # Keep accepted features here and add only the group currently under camera test.
 FEATURES = {
+    "z72_starlight_view": ("starlight_view/boost.c", "starlight_view/menu.c"),
     "z72_iso_double_click": ("iso_double_click/iso.c", "iso_double_click/menu.c"),
     "z72_movie_limit": ("movie_limit/movie_limit.c",),
     "z72_movie_rotation": ("movie_rotation/movie_rotation.c",),

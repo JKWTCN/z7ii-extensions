@@ -4,6 +4,7 @@
 #include "extension_settings.h"
 #include "flexible_live_color.h"
 #include "np3_calibration.h"
+#include "color_publisher.h"
 
 #define CLOUD_PC_PHOTO_DESCRIPTOR 0xb29a33d0u
 #define SHOOTING_MODE 0xb25519b8u
@@ -26,11 +27,6 @@ static enum z72_style_chroma_mode cloud_active_chroma(void);
 #define CLOUD_ROOT_WORDS 53u
 #define CLOUD_PUBLISH_TARGETS 0xb18095c4u
 
-/* Both workers and the two running-update upload helpers call this entry.
- * The island shares the unused code-cache padding with the f2 island. */
-static const struct z72_inline_site cloud_publish_site={
-    .site=0x102e49feu,.original=0x41f0e92du,.continuation=0x4604460du,.island=0x100fffc8u
-};
 /* Hook the running update inside the writer shared by photo and movie. */
 static const struct z72_inline_site cloud_update_site={
     .site=0x10268cc0u,.original=0xfc01f057u,.continuation=0x1144f8d6u,.island=0x100fffb8u
@@ -110,26 +106,14 @@ static u32 cloud_publish_target(u32 bank)
     return WORD(CLOUD_PUBLISH_TARGETS+4u*(bank+1u));
 }
 
-/* Replay the checked PUSH.W in module text and continue at the next Thumb
- * instruction. The publisher's original entry can now branch to the hook. */
-__attribute__((naked,noinline,aligned(4)))
-static u32 cloud_publish_original(u32,const u32 *,u32,u32);
-
-static u32 cloud_publish_original(u32 handle __attribute__((unused)),
-                                  const u32 *root __attribute__((unused)),
-                                  u32 a __attribute__((unused)),u32 b __attribute__((unused)))
-{
-    __asm__ volatile("push.w {r4-r8,lr}\n ldr.w pc,[pc,#0]\n .word 0x102e4a03");
-}
-
 static u32 cloud_publish(u32 handle,const u32 *root,u32 a,u32 b)
 {
     if(!__atomic_load_n(&cloud_publisher_active,__ATOMIC_ACQUIRE) || !cloud_pipeline_photo())
-        return cloud_publish_original(handle,root,a,b);
+        return z72_color_publisher_forward(handle,root,a,b);
     FN(0x103d5919u,void,u32 *)(cloud_style_mutex);
     if(!cloud_pipeline_photo()) {
         FN(0x103d58fbu,void,u32 *)(cloud_style_mutex);
-        return cloud_publish_original(handle,root,a,b);
+        return z72_color_publisher_forward(handle,root,a,b);
     }
     u32 target=2;
     if((handle==cloud_publish_target(0) || handle==cloud_publish_target(1)) &&
@@ -145,7 +129,7 @@ static u32 cloud_publish(u32 handle,const u32 *root,u32 a,u32 b)
                 root,cloud_active_style(),cloud_style_enabled,cloud_active_chroma());
     }
     const u32 *forward=prepared==1 ? cloud_style->transaction.root : root;
-    u32 result=cloud_publish_original(handle,forward,a,b);
+    u32 result=z72_color_publisher_forward(handle,forward,a,b);
     if(!result && prepared>=0) {
         z72_style_commit(&cloud_style->states[target],&cloud_style->transaction);
         if(!target) cloud_live_published(root,&cloud_style->transaction);
@@ -167,7 +151,7 @@ static u32 cloud_running_update(u32 bank,const void *request)
 
 static u32 cloud_pipeline_prepare(void)
 {
-    if(CLOUD_CAPTURE_POLICY>2 || z72_np3_hash((const void *)cloud_publish_site.site,1372)!=0x4e0c5884u ||
+    if(CLOUD_CAPTURE_POLICY>2 || !z72_color_publisher_prepare() ||
        z72_np3_hash((const void *)0x103d58d0u,140)!=0x555f2eddu ||
        z72_np3_hash((const void *)0x103d1e5cu,58)!=0x3099b367u)
         return 1;
@@ -338,7 +322,7 @@ static void cloud_publish_live(u32 previous,u32 index)
         FN(0x10361035u,void,void *,u32)(root,sizeof(root));
         if(z72_style_prepare(&cloud_style->states[0],&cloud_style->transaction,root,cloud_active_style(),
                               1,cloud_active_chroma())==1 && cloud_style->transaction.applied) {
-            FN(0x102e56c9u,void,u32,const u32 *)(handle,cloud_style->transaction.rgb_pointers);
+            z72_color_publisher_rgb(handle,cloud_style->transaction.rgb_pointers,cloud_style->states[0].matrix);
             for(u32 i=0;i<12;++i)
                 FN(0x1036bf89u,void,u32,u32,u32)(handle,i,cloud_style->transaction.cpxs_pointers[i]);
             /* Stock live action finishes with this target's commit. Do not
@@ -558,7 +542,14 @@ static int cloud_install_publisher(void)
 {
     const u32 update=(u32)cloud_running_update;
     if(!cloud_install_hook(&cloud_update_site,update,0)) return 0;
-    if(cloud_install_hook(&cloud_publish_site,(u32)cloud_publish,1)) return 1;
+    for(u32 attempt=0;attempt<4;++attempt) {
+        while(!cloud_photo_live_ready()) FN(0x103dc539u,void,u32)(50);
+        if(!cloud_menu_ready()) break;
+        enum z72_inline_result result=z72_color_publisher_install();
+        if(result==Z72_INLINE_READY) { z72_color_publisher_bind(cloud_publish);return 1; }
+        if(result==Z72_INLINE_MISMATCH) break;
+        FN(0x103dc539u,void,u32)(50);
+    }
     z72_inline_call_restore(&cloud_update_site,update);
     return 0;
 }
