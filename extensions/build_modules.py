@@ -99,6 +99,7 @@ FEATURES = {
     "z72_subject_tracking": ("subject_tracking/tracking.c",),
     # Reacquisition consumes the live session published by subject_tracking.
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
+    "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),
     # Bird AF also supplies a subject option for the custom wide-area presets.
@@ -120,6 +121,7 @@ SLAVE_MODELS = (
     ("BIRD", "bird_af/slave.c", "z72_bird_af_infer"),
     ("AIRCRAFT", "aircraft_af/detector.c", "z72_aircraft_af_infer"),
     ("VEHICLE", "vehicle_af/detect.c", "z72_vehicle_af_infer"),
+    ("PEOPLE", "people_af/slave.c", "z72_people_af_infer"),
 )
 
 def build_wireless(directory):

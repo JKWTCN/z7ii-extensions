@@ -10,9 +10,9 @@
 
 在「f2 → 自定义控制」中，可以把 C1/C2 分配给 Fn1、Fn2、AF-ON、辅助选择器中央或照片模式下的录像键。按一下切换，松开后保持。通过快捷键切换到原厂区域时，相机会恢复该区域的对焦框和图标。[AF 区域快捷切换](af-area-shortcut.md)
 
-预设和当前选择保存在加载卡的 `EXTENSIONS/WIDEAF.CFG`。放大后的取景框在画面边缘留有少量显示余量。
+预设和当前选择保存在加载卡的[配置目录](quick-start.md#配置目录)下的 `WIDEAF.CFG`。放大后的取景框在画面边缘留有少量显示余量。
 
-如果放大后仍有彩线，请在关机前选择「设定菜单 → 导出日志」。将加载卡 `EXTENSIONS/` 下最新的 `Z72DGnnn.LOG` 发给维护者，并注明使用的是 C1 还是 C2、区域宽高、主体识别设置，以及彩线出现在哪个显示端（后屏或电子取景器）和哪个操作之后。[日志字段说明](firmware-version.md#导出日志--export-log)
+如果放大后仍有彩线，请在关机前选择「设定菜单 → 导出日志」。将同一目录下最新的 `Z72DGnnn.LOG` 发给维护者，并注明使用的是 C1 还是 C2、区域宽高、主体识别设置，以及彩线出现在哪个显示端（后屏或电子取景器）和哪个操作之后。[日志字段说明](firmware-version.md#导出日志--export-log)
 
 ## English
 
@@ -24,9 +24,9 @@ Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i me
 
 In **f2 → Custom controls**, assign C1/C2 to Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button in photo mode. Press once to select the preset. It stays selected after release. Selecting a native area with a shortcut restores that area's focus box and icon. [AF-area shortcuts](af-area-shortcut.md)
 
-Preset settings and the active selection are saved in `EXTENSIONS/WIDEAF.CFG` on the module card. Enlarged focus-area boxes leave a small display margin at the edges of the image.
+Preset settings and the active selection are saved in `WIDEAF.CFG` in the module card’s [settings folder](quick-start.md#settings-folder). Enlarged focus-area boxes leave a small display margin at the edges of the image.
 
-If colored lines still appear, select **Setup Menu → Export log** before turning the camera off. Send the latest `Z72DGnnn.LOG` from `EXTENSIONS/` on the module card. Include the preset (C1 or C2), area width and height, subject detection setting, whether you saw the lines on the monitor or in the viewfinder, and what you did just before they appeared. [Log fields](firmware-version.md#导出日志--export-log)
+If colored lines still appear, select **Setup Menu → Export log** before turning the camera off. Send the latest `Z72DGnnn.LOG` from the same folder. Include the preset (C1 or C2), area width and height, subject detection setting, whether you saw the lines on the monitor or in the viewfinder, and what you did just before they appeared. [Log fields](firmware-version.md#导出日志--export-log)
 
 ## 实机截图 / Camera screenshots
 

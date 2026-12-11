@@ -137,7 +137,9 @@ static const unsigned char information_groups[DISP_WIDGETS]={
     [13]=Z72_DISP_STATUS,[14]=Z72_DISP_STATUS,[DISP_COUNT_WIDGET]=Z72_DISP_STATUS,[17]=Z72_DISP_STATUS,
     [26]=Z72_DISP_STATUS,[27]=Z72_DISP_STATUS,[34]=Z72_DISP_STATUS,[38]=Z72_DISP_STATUS,
     [40]=Z72_DISP_STATUS, /* Native shutter type, separate from shutter speed. */
-    [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,[50]=Z72_DISP_STATUS,
+    [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,
+    [48]=Z72_DISP_STATUS, /* Silent photography replaces the native shutter type icon. */
+    [50]=Z72_DISP_STATUS,
     [52]=Z72_DISP_STATUS, /* Native VR indicator beside focal length. */
     [53]=Z72_DISP_STATUS,[60]=Z72_DISP_FOCAL};
 

@@ -38,7 +38,8 @@ int z72_subject_af_start_task(struct z72_subject_af_task *task,unsigned affinity
 int z72_subject_af_prepare(void);
 void z72_subject_af_set(const struct z72_subject_af_detector *detector,z72_u32 area);
 int z72_subject_af_active(const struct z72_subject_af_detector *detector);
-int z72_subject_af_current(z72_u32 epoch);
+int z72_subject_af_custom_mode(void);
+__attribute__((visibility("hidden"))) int z72_subject_af_current(z72_u32 epoch);
 int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,unsigned char *pixels,
                              struct z72_subject_af_frame *frame,z72_u32 *age,z72_u32 max_age);
 int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi);

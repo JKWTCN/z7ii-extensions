@@ -346,6 +346,11 @@ int z72_subject_af_active(const struct z72_subject_af_detector *detector)
     return (epoch&AREA_MASK) && detector_at(epoch)==detector;
 }
 
+int z72_subject_af_custom_mode(void)
+{
+    return subject_mode(LOAD(generation));
+}
+
 void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area)
 {
     u32 epoch=LOAD(generation);

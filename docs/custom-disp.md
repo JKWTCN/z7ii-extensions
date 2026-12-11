@@ -42,7 +42,7 @@ The global battery percentage setting also applies to movie LCD standby and reco
 | Shooting mode / 拍摄模式 | P, A, S, M, and related modes / P、A、S、M 等模式 |
 | Release mode / 释放模式 | Single-frame, continuous, and related release information / 单张、连拍等释放模式信息 |
 | Focus information / 对焦信息 | Native focus-mode information / 原厂对焦模式信息 |
-| Other information / 其他信息 | Shutter type, white balance, vibration reduction, remaining shot count, and other status widgets / 快门类型、白平衡、防抖、剩余可拍摄张数及其余状态控件 |
+| Other information / 其他信息 | Shutter type, Silent photography icon, white balance, vibration reduction, remaining shot count, and other status widgets / 快门类型、静音拍摄图标、白平衡、防抖、剩余可拍摄张数及其余状态控件 |
 | Focal length display / 焦距显示 | Live focal length reported by an electronic lens, when enabled under **Setup Menu → Focal length display** / 电子镜头报告的实时焦距，需开启「设定菜单 → 焦距显示」 |
 
 In **Framing grid**, choose Off, Follow d12, 2×2, 3×3, 4×4, or Golden ratio for each preset. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when d12 is off. A grid enabled in an older configuration becomes Follow d12. Highlight pattern and threshold come from Photo shooting highlights.
@@ -86,6 +86,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 本地检查执行原厂可见性及按键指令，覆盖 153 个原有显示组合、240 个细分信息组合、两组 LCD 掩码、参数页往返及退出恢复；菜单和配置检查覆盖 48 次选择、旧记录、v8 保存、恢复预设和最后一页保护。原厂列表检查覆盖末项选择、滚动条范围、显示及两页间移动。语言检查覆盖 36 个语言表、864 条标签及 165 个字形轮廓。
 
 ## 版本更新 / Version history
+
+### v0.33.2
+
+- 修复照片后屏自定义 DISP 开启水平仪时，切换到「静音拍摄」后静音图标消失的问题。静音图标跟随当前预设的「其他信息」开关。
+- Fixed a missing Silent photography icon on custom photo DISP pages when the virtual horizon was enabled. The icon follows the current preset’s Other information setting.
 
 ### v0.33.1
 

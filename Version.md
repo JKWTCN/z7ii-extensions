@@ -8,19 +8,32 @@
 
 建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-当前 v0.33.1 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+当前 v0.33.2 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
 We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-The v0.33.1 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The v0.33.2 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.33.2
+
+- 修复 FX 4K 视频慢门再次开录时快门可能回到 1/30 秒、片头先暗后亮的问题。开录时沿用取景时选定的慢门曝光。[视频慢门](docs/movie-slow-shutter.md#v0332)
+- 缩短片头第一张画面的停留时间，改善 MP4／AAC 封装兼容性。若遇到异常，请在停录后、下次开录前[导出日志](docs/firmware-version.md#导出日志--export-log)。
+- 修复从 FAT32 SD 卡加载模块后无法保存设置或导出日志的问题。已在 Z 7II 上通过实机复测。FAT32 使用 `Z72EXT/`，exFAT 仍使用 `EXTENSIONS/`。[配置目录与迁移](docs/quick-start.md#配置目录)
+- 修复照片后屏自定义 DISP 开启水平仪时，切换到「静音拍摄」后静音图标消失的问题。静音图标跟随当前预设的「其他信息」开关。 [自定义 DISP 页面](docs/custom-disp.md#v0332)
+- 新增照片拍摄菜单「增强人脸识别」。首次使用为 ON。支持在人像自动区域 AF 中补充人头和眼睛候选，可在菜单关闭。[增强人脸识别](docs/enhanced-face-detection.md)
+- FX 4K recording now keeps the slow shutter speed selected in live view. This fixes a return to 1/30 s on subsequent takes and a dark start followed by a jump in brightness. [Movie slow shutter](docs/movie-slow-shutter.md#v0332)
+- Reduced the initial frame hold and improved MP4/AAC compatibility. If a problem occurs, [export the log](docs/firmware-version.md#导出日志--export-log) after stopping and before the next take.
+- Fixed an issue that prevented the camera from saving settings or exporting logs when it loaded the module from a FAT32 SD card. Verified on a Z 7II. FAT32 cards now use `Z72EXT/`. The exFAT folder remains `EXTENSIONS/`. [Settings and migration](docs/quick-start.md#settings-folder)
+- Fixed a missing Silent photography icon on custom photo DISP pages when the virtual horizon was enabled. The icon follows the current preset’s Other information setting. [Custom DISP pages](docs/custom-disp.md#v0332)
+- Added **Enhanced face detection** to the Photo Shooting Menu. It starts ON on first use and can supplement head and eye candidates in Auto-area AF (people).  [Enhanced face detection](docs/enhanced-face-detection.md#english)
 
 ## v0.33.1
 
