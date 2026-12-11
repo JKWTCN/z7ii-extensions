@@ -2,6 +2,7 @@
 #ifndef Z72_CROP_MASK_H
 #define Z72_CROP_MASK_H
 #include "features.h"
+#include "i_menu_items.h"
 
 /* Index 0 is Off. Add a ratio here and its menu row follows; native choice
  * pages have 2 to 6 rows. The index is the saved setting. */
@@ -15,6 +16,7 @@ struct crop_ratio {
 
 extern __attribute__((visibility("hidden"))) const struct crop_ratio crop_ratios[CROP_RATIO_COUNT];
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup crop_mask_menu;
+extern __attribute__((visibility("hidden"))) const struct z72_i_menu_item crop_mask_i_menu_item;
 
 z72_u32 crop_mask_ratio(void);
 int crop_mask_save(z72_u32 ratio);

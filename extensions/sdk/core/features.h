@@ -21,6 +21,7 @@ struct z72_movie_options;
 struct z72_diagnostics_source;
 struct z72_menu_dynamic_text;
 struct z72_lcd_underlay;
+struct z72_i_menu_item;
 struct z72_menu_page {
     const z72_u32 *header,*callbacks;
 };
@@ -108,6 +109,7 @@ struct z72_feature {
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
     const struct z72_lcd_underlay *lcd_underlay; /* Rear-screen live view layer, see lcd_underlay.h. */
+    const struct z72_i_menu_item *i_menu_item; /* Own photo i-menu item, see i_menu_items.h. */
 };
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const

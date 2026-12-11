@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
+#include "i_menu_items.h"
 #include "photo_af.h"
 #include "photo_af_i.h"
 
@@ -71,12 +72,15 @@ static z72_u32 dispatch_i_update(void)
 static z72_u32 dispatch_i_input(z72_u32 key)
 {
     z72_u32 mode=WORD(0xb25519b8u);
-    if (!mode)
+    if (!mode) {
+        z72_u32 result=0;
+        if (z72_i_menu_items_consume_input(key,&result)) return result;
         for (z72_u32 i=0;i<photo_count;++i) {
             const struct z72_photo_i_client *client=photo_clients[i];
             z72_u32 result=0;
             if (client->consume_input && client->consume_input(key,&result)) return result;
         }
+    }
     z72_u32 result=mode<2 && clients[mode] ? clients[mode]->input(key) : Z72_I_NATIVE_INPUT(key);
     if (!mode) notify_photo(Z72_PHOTO_I_INPUT_DONE);
     return result;
@@ -105,6 +109,7 @@ int z72_i_menu_prepare(void)
 {
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
+        consumes_photo |= feature->i_menu_item!=0;
         const struct z72_i_menu_client *movie=feature->movie_i;
         if (movie) {
             if (clients[1]) return 0;
@@ -133,11 +138,13 @@ int z72_i_menu_prepare(void)
         WORD(CLOSE_SLOT)!=(z72_u32)NATIVE_CLOSE)) return 0;
     if ((observes_photo || clients[1]) && WORD(UPDATE_SLOT)!=(z72_u32)NATIVE_UPDATE) return 0;
     if (handles_picture_key && WORD(PICTURE_KEY_SLOT)!=(z72_u32)Z72_PICTURE_NATIVE_KEY) return 0;
+    if (!z72_i_menu_items_prepare()) return 0;
     return !clients[0] || z72_photo_af_i_prepare();
 }
 
 void z72_i_menu_publish(void)
 {
+    z72_i_menu_items_publish();
     if (observes_photo) {
         __atomic_store_n(&WORD(OPEN_SLOT),(z72_u32)photo_i_open,__ATOMIC_RELEASE);
         __atomic_store_n(&WORD(CLOSE_SLOT),(z72_u32)photo_i_close,__ATOMIC_RELEASE);

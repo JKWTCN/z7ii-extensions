@@ -109,5 +109,6 @@ static const struct z72_lcd_underlay mask_layer={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_crop_mask={
-    .setup=&crop_mask_menu,.prepare_hooks=prepare,.load_settings=restore,.lcd_underlay=&mask_layer
+    .setup=&crop_mask_menu,.prepare_hooks=prepare,.load_settings=restore,.lcd_underlay=&mask_layer,
+    .i_menu_item=&crop_mask_i_menu_item
 };

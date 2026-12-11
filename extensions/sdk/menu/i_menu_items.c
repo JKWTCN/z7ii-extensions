@@ -1,0 +1,258 @@
+/* SPDX-License-Identifier: MIT */
+/* Feature items in the photo i menu (C 1.70). The tables involved are
+ * read-only firmware data, except the f1 list page record, so the module
+ * keeps extended copies and points the firmware at them:
+ * - the f1 Customize i menu list page (a RAM record) gets one row per item,
+ *   whose handler writes the item number into the slot being edited;
+ * - the f1 item table {item, name, icon, list row} draws the slot overview
+ *   and places the list cursor; it is reached through one literal-pool word;
+ * - the photo item list {item, tile kind, function} turns slots into live
+ *   i-menu tiles; its per-mode descriptors are reached through two literals.
+ * Input on such a tile never reaches the camera's own handlers. */
+#include "i_menu_items.h"
+#include "features.h"
+#include "feature_labels.h"
+#include "inline_call.h"
+
+typedef z72_u32 u32;
+#define WORD(a) (*(volatile u32 *)(a))
+#define HALF(a) (*(volatile unsigned short *)(a))
+#define BYTE(a) (*(volatile unsigned char *)(a))
+#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
+
+/* The f1 item table holds 49 entries, a count fixed in its lookup code. Entry
+ * 48 is item 58, absent from both the photo and movie lists, so it is the
+ * one entry an item can take. More items need that lookup replaced. */
+enum { MAX_ITEMS=1, SLOTS=12, ROW_WORDS=7, ROW_EVENTS=15, EVENT_WORDS=4 };
+enum {
+    CUSTOMIZE_PAGE=0xb1850b34u, CUSTOMIZE_ROWS=0x116e1bfcu, CUSTOMIZE_MAPS=0x1171e8bcu,
+    CUSTOMIZE_ROW_COUNT=39, CUSTOMIZE_VISIBLE=7, PAGE_ROWS=3, PAGE_MAPS=4, PAGE_SHAPE=5,
+    /* Row 0's handler, as event 0x257 in its map; each stock row writes its own item. */
+    FIRST_ROW_HANDLER=0x106c7e87u, HANDLER_EVENT=5, FIRST_ROW_ID=0x2f00u,
+    /* The slot being edited (0-11) and the photo slot table {.., u16 setting at +4, ..}. */
+    EDITED_SLOT=0xb1825064u, SLOT_TABLE=0x10957f54u, SLOT_ENTRY_BYTES=12, SLOT_SETTING_OFFSET=4
+};
+enum {
+    ITEM_TABLE=0x10957fe4u, ITEM_TABLE_LITERAL=0x106c1eccu, ITEM_TABLE_COUNT=49,
+    SPARE_ENTRY=48, SPARE_ITEM=58, NO_ROW=0x274cu,
+    /* The lookup code also reaches the photo slot table just before the item table. */
+    SLOT_TABLE_WORDS=(ITEM_TABLE-SLOT_TABLE)/4
+};
+enum { ENTRY_ITEM, ENTRY_LABEL, ENTRY_ICON, ENTRY_ROWS, ENTRY_WORDS };
+/* Per-mode descriptors {mode, tiles, slot ids, 12, item list, count}; modes 0
+ * and 1 share the photo list of {item, tile kind, function} entries. */
+enum {
+    DESCRIPTORS=0x109556ecu, DESCRIPTOR_LITERALS=2, DESCRIPTOR_WORDS=6, MODES=3, PHOTO_MODES=2,
+    DESCRIPTOR_LIST=4, DESCRIPTOR_COUNT=5, PHOTO_LIST=0x10956a24u, PHOTO_LIST_COUNT=39, LIST_WORDS=3
+};
+static const u32 descriptor_literals[DESCRIPTOR_LITERALS]={0x10602434u,0x10603574u};
+enum {
+    SHOOTING_MODE=0xb25519b8u, I_MENU_PAGE=0xb20327b4u, I_MENU_ROOT=1,
+    FOCUSED_TILE=0x10601e77u, GET_SETTING=0x10100491u, SET_SETTING=0x1063c7e1u, FIRST_SLOT_SETTING=0x1139u,
+    OK_KEY=0x1b, TOUCH_KEY=0x50, DIAL_FIRST_KEY=0x41, DIAL_LAST_KEY=0x44
+};
+
+struct registered_item {
+    const struct z72_i_menu_item *item;
+    u32 label;
+};
+
+static struct registered_item registered[MAX_ITEMS];
+static u32 registered_count;
+static struct {
+    u32 rows[CUSTOMIZE_ROW_COUNT+MAX_ITEMS][ROW_WORDS];
+    u32 maps[CUSTOMIZE_ROW_COUNT+MAX_ITEMS];
+    u32 events[MAX_ITEMS][ROW_EVENTS][EVENT_WORDS];
+} customize;
+static struct {
+    u32 slots[SLOT_TABLE_WORDS];
+    u32 entries[ITEM_TABLE_COUNT][ENTRY_WORDS];
+} item_table;
+static u32 descriptors[MODES][DESCRIPTOR_WORDS];
+static u32 photo_list[PHOTO_LIST_COUNT+MAX_ITEMS][LIST_WORDS];
+
+static void copy_words(u32 *to,const volatile u32 *from,u32 count)
+{
+    for (u32 i=0;i<count;++i) to[i]=from[i];
+}
+
+static u32 edited_slot_setting(void)
+{
+    u32 slot=(u32)(short)HALF(EDITED_SLOT);
+    if (slot>=SLOTS) slot=0;
+    return HALF(SLOT_TABLE+slot*SLOT_ENTRY_BYTES+SLOT_SETTING_OFFSET);
+}
+
+/* The stock row handlers end in the same setter with their own item number. */
+static u32 choose(u32 index)
+{
+    return CALL(SET_SETTING,u32,u32,u32)(edited_slot_setting(),registered[index].item->item);
+}
+
+static u32 choose0(void) { return choose(0); }
+static u32 (*const choosers[MAX_ITEMS])(void)={choose0};
+
+static const volatile u32 *photo_entry(u32 item)
+{
+    for (u32 i=0;i<PHOTO_LIST_COUNT;++i) {
+        const volatile u32 *entry=(const volatile u32 *)PHOTO_LIST+i*LIST_WORDS;
+        if (entry[0]==item) return entry;
+    }
+    return 0;
+}
+
+static const struct z72_i_menu_item *find_item(u32 item)
+{
+    for (u32 i=0;i<registered_count;++i)
+        if (registered[i].item->item==item) return registered[i].item;
+    return 0;
+}
+
+static int register_items(void)
+{
+    u32 label=Z72_FIRST_FEATURE_LABEL;
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        const struct z72_i_menu_item *item=feature->i_menu_item;
+        if (item) {
+            /* The row shows the feature's Setup title, so it needs one. */
+            if (!feature->setup || registered_count==MAX_ITEMS || item->item<Z72_I_MENU_FIRST_ITEM ||
+                item->item>Z72_I_MENU_LAST_ITEM || find_item(item->item) || !photo_entry(item->tile_as)) return 0;
+            registered[registered_count++]=(struct registered_item){item,label};
+        }
+        label+=z72_feature_label_count(i);
+    }
+    return 1;
+}
+
+static int tables_are_stock(void)
+{
+    const volatile u32 *page=(const volatile u32 *)CUSTOMIZE_PAGE;
+    const volatile u32 *first_map=(const volatile u32 *)WORD(CUSTOMIZE_MAPS);
+    const volatile u32 *spare=(const volatile u32 *)ITEM_TABLE+SPARE_ENTRY*ENTRY_WORDS;
+    if (page[PAGE_ROWS]!=CUSTOMIZE_ROWS || page[PAGE_MAPS]!=CUSTOMIZE_MAPS ||
+        page[PAGE_SHAPE]!=((CUSTOMIZE_VISIBLE<<16)|CUSTOMIZE_ROW_COUNT) ||
+        first_map[HANDLER_EVENT*EVENT_WORDS+1]!=FIRST_ROW_HANDLER ||
+        WORD(ITEM_TABLE_LITERAL)!=ITEM_TABLE || spare[ENTRY_ITEM]!=SPARE_ITEM || spare[ENTRY_ICON]) return 0;
+    for (u32 i=0;i<DESCRIPTOR_LITERALS;++i) if (WORD(descriptor_literals[i])!=DESCRIPTORS) return 0;
+    for (u32 mode=0;mode<PHOTO_MODES;++mode) {
+        const volatile u32 *descriptor=(const volatile u32 *)DESCRIPTORS+mode*DESCRIPTOR_WORDS;
+        if (descriptor[DESCRIPTOR_LIST]!=PHOTO_LIST || descriptor[DESCRIPTOR_COUNT]!=PHOTO_LIST_COUNT) return 0;
+    }
+    return 1;
+}
+
+int z72_i_menu_items_prepare(void)
+{
+    if (!register_items()) return 0;
+    return !registered_count || tables_are_stock();
+}
+
+static void build_customize_rows(void)
+{
+    copy_words(customize.rows[0],(const volatile u32 *)CUSTOMIZE_ROWS,CUSTOMIZE_ROW_COUNT*ROW_WORDS);
+    copy_words(customize.maps,(const volatile u32 *)CUSTOMIZE_MAPS,CUSTOMIZE_ROW_COUNT);
+    const volatile u32 *first_map=(const volatile u32 *)WORD(CUSTOMIZE_MAPS);
+    for (u32 i=0;i<registered_count;++i) {
+        u32 *row=customize.rows[CUSTOMIZE_ROW_COUNT+i];
+        copy_words(row,(const volatile u32 *)CUSTOMIZE_ROWS,ROW_WORDS);
+        row[0]=registered[i].label;
+        row[5]=registered[i].item->icon;
+        row[6]=FIRST_ROW_ID+i;
+        copy_words(customize.events[i][0],first_map,ROW_EVENTS*EVENT_WORDS);
+        for (u32 event=0;event<ROW_EVENTS;++event)
+            if (customize.events[i][event][1]==FIRST_ROW_HANDLER) customize.events[i][event][1]=(u32)choosers[i];
+        customize.maps[CUSTOMIZE_ROW_COUNT+i]=(u32)customize.events[i];
+    }
+}
+
+static void build_item_table(void)
+{
+    copy_words(item_table.slots,(const volatile u32 *)SLOT_TABLE,SLOT_TABLE_WORDS);
+    copy_words(item_table.entries[0],(const volatile u32 *)ITEM_TABLE,ITEM_TABLE_COUNT*ENTRY_WORDS);
+    const struct registered_item *own=&registered[0];
+    u32 *entry=item_table.entries[SPARE_ENTRY];
+    entry[ENTRY_ITEM]=own->item->item;
+    entry[ENTRY_LABEL]=own->label;
+    entry[ENTRY_ICON]=own->item->icon;
+    entry[ENTRY_ROWS]=((u32)NO_ROW<<16)|FIRST_ROW_ID; /* Movie row, photo row. */
+}
+
+static void build_photo_list(void)
+{
+    copy_words(descriptors[0],(const volatile u32 *)DESCRIPTORS,MODES*DESCRIPTOR_WORDS);
+    copy_words(photo_list[0],(const volatile u32 *)PHOTO_LIST,PHOTO_LIST_COUNT*LIST_WORDS);
+    for (u32 i=0;i<registered_count;++i) {
+        const volatile u32 *look=photo_entry(registered[i].item->tile_as);
+        u32 *entry=photo_list[PHOTO_LIST_COUNT+i];
+        entry[0]=registered[i].item->item;
+        entry[1]=look[1];
+        entry[2]=look[2];
+    }
+    for (u32 mode=0;mode<PHOTO_MODES;++mode) {
+        descriptors[mode][DESCRIPTOR_LIST]=(u32)photo_list;
+        descriptors[mode][DESCRIPTOR_COUNT]=PHOTO_LIST_COUNT+registered_count;
+    }
+}
+
+static int redirect_tables(void)
+{
+    if (z72_inline_literal_install(ITEM_TABLE_LITERAL,ITEM_TABLE,(u32)item_table.entries)!=Z72_INLINE_READY)
+        return 0;
+    for (u32 i=0;i<DESCRIPTOR_LITERALS;++i)
+        if (z72_inline_literal_install(descriptor_literals[i],DESCRIPTORS,(u32)descriptors)!=Z72_INLINE_READY)
+            return 0;
+    return 1;
+}
+
+/* Either every table knows the items or none does; a slot holding an item
+ * then shows as an unknown item, as on a camera without the module. */
+static void restore_tables(void)
+{
+    for (u32 i=0;i<DESCRIPTOR_LITERALS;++i)
+        z72_inline_literal_install(descriptor_literals[i],(u32)descriptors,DESCRIPTORS);
+    z72_inline_literal_install(ITEM_TABLE_LITERAL,(u32)item_table.entries,ITEM_TABLE);
+    registered_count=0;
+}
+
+void z72_i_menu_items_publish(void)
+{
+    if (!registered_count) return;
+    build_customize_rows();
+    build_item_table();
+    build_photo_list();
+    __asm__ volatile("dmb sy" ::: "memory");
+    if (!redirect_tables()) {
+        restore_tables();
+        return;
+    }
+    volatile u32 *page=(volatile u32 *)CUSTOMIZE_PAGE;
+    page[PAGE_ROWS]=(u32)customize.rows;
+    page[PAGE_MAPS]=(u32)customize.maps;
+    page[PAGE_SHAPE]=(CUSTOMIZE_VISIBLE<<16)|(CUSTOMIZE_ROW_COUNT+registered_count);
+}
+
+static const struct z72_i_menu_item *focused_item(void)
+{
+    if (WORD(SHOOTING_MODE) || BYTE(I_MENU_PAGE)!=I_MENU_ROOT) return 0;
+    u32 tile=CALL(FOCUSED_TILE,u32,void)();
+    if (tile>=SLOTS) return 0;
+    return find_item(CALL(GET_SETTING,u32,u32)(FIRST_SLOT_SETTING+tile));
+}
+
+/* The tile is drawn as a camera item, so its keys must not reach that item's handlers. */
+int z72_i_menu_items_consume_input(u32 key,u32 *result)
+{
+    if (!registered_count) return 0;
+    const struct z72_i_menu_item *item=focused_item();
+    if (!item) return 0;
+    if (key>=DIAL_FIRST_KEY && key<=DIAL_LAST_KEY) {
+        item->step(key==DIAL_FIRST_KEY || key==DIAL_LAST_KEY ? -1 : 1);
+    } else if (key==OK_KEY || key==TOUCH_KEY) {
+        item->open();
+    } else {
+        return 0;
+    }
+    *result=0;
+    return 1;
+}

@@ -43,6 +43,7 @@ CORE = (
     "display/photo_status.c",
     "display/lcd_presets.c",
     "menu/i_menu.c",
+    "menu/i_menu_items.c",
     "menu/photo_af_i.c",
     "menu/f2_menu.c",
     "menu/movie_options.c",

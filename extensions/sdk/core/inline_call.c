@@ -171,6 +171,18 @@ static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 tar
     return result;
 }
 
+/* A literal-pool word is read as data, so one aligned store through the
+ * writable alias replaces it atomically; no core needs parking. */
+enum z72_inline_result z72_inline_literal_install(u32 address,u32 expected,u32 value)
+{
+    if ((address&3u) || !code_table() || !mapped(address)) return Z72_INLINE_MISMATCH;
+    if (same(address,value)) return Z72_INLINE_READY;
+    if (!same(address,expected)) return Z72_INLINE_MISMATCH;
+    __atomic_store_n(&WORD(alias(address)),value,__ATOMIC_RELEASE);
+    publish(alias(address),4);
+    return same(address,value) ? Z72_INLINE_READY : Z72_INLINE_MISMATCH;
+}
+
 enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *site,u32 target)
 {
     return modify(site,target,1,1);

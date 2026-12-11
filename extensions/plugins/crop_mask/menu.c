@@ -105,6 +105,25 @@ static const unsigned short *label(u32 language,u32 offset)
     return ratio==CROP_OFF ? off[language] : crop_ratios[ratio].label;
 }
 
+static void step(int direction)
+{
+    u32 ratio=(u32)((int)crop_mask_ratio()+direction+CROP_RATIO_COUNT)%CROP_RATIO_COUNT;
+    save(ratio);
+}
+
+/* A Setup choice page can't open over the live i menu (the camera locks up),
+ * so OK steps forward until the item gets its own i-menu ratio panel. */
+static void open_from_i_menu(void) { step(1); }
+
+enum { IMAGE_AREA_ITEM=7, IMAGE_AREA_ICON=0x133bu };
+
+__attribute__((visibility("hidden"))) const struct z72_i_menu_item crop_mask_i_menu_item={
+    .item=Z72_I_MENU_FIRST_ITEM,
+    /* Choose image area's icon and tile: the nearest native meaning. */
+    .icon=IMAGE_AREA_ICON,.tile_as=IMAGE_AREA_ITEM,
+    .step=step,.open=open_from_i_menu
+};
+
 __attribute__((visibility("hidden"))) const struct z72_feature_setup crop_mask_menu={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,
     .open=open,.value=status,.bind_page=bind_page,.value_text_slot=status_text_slot,
