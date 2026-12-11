@@ -8,19 +8,32 @@
 
 建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-当前 v0.33.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+当前 v0.33.1 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
 We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-The v0.33.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The v0.33.1 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.33.1
+
+- 修复 C1/C2 放大区域框换色时，取景画面可能出现彩线的问题。已通过 Z 7 II 实机验证。「导出日志」保留了区域框诊断信息。[自定义宽区域 AF](docs/custom-wide-area-af.md#v0331) · [导出日志](docs/firmware-version.md#导出日志--export-log)
+- 修复进入实时取景后，照片 f2 自定义控制可能导致「视频慢门 (M)」无法切换到 ON 的问题。[视频慢门](docs/movie-slow-shutter.md#v0331)
+- 修复波形图与 Open Gate 的冲突。现在可以按任意顺序启用两者，同时保留 Open Gate 录像时的编码元数据重读功能。[曝光图表](docs/histogram-horizon.md#v0331) · [Open Gate 视频](docs/movie-open-gate.md#v0331)
+- 修复照片后屏息屏唤醒后自定义 DISP 可能回到第一页的问题。已在 Z 7 II 上确认唤醒后仍显示极简页。[自定义 DISP 页面](docs/custom-disp.md#v0331)
+- 主核组合模块构建时自动检查 Inline Hook 冲突，发现入口或跳板重叠、直接读取被改写的指令等问题时报告地址和源码位置并停止构建。[构建检查](docs/inline-hook-checks.md)
+- Fixed colored lines that could appear in live view when an enlarged C1/C2 focus-area box changed color. Verified on a Z 7 II. **Export log** includes diagnostics for the focus-area box. [Custom wide-area AF](docs/custom-wide-area-af.md#english) · [Export log](docs/firmware-version.md#导出日志--export-log)
+- Fixed an issue where photo f2 Custom controls could prevent **Extended shutter speeds (mode M)** from switching on after entering live view. [Movie slow shutter](docs/movie-slow-shutter.md#v0331)
+- Fixed a conflict between Waveform and Open Gate. Either can now be enabled first, and Open Gate can still retry reads of invalid encoder metadata during recording. [Exposure graph](docs/histogram-horizon.md#v0331) · [Open Gate](docs/movie-open-gate.md#v0331)
+- Fixed an issue that could reset Custom DISP to the first page when the rear monitor woke up in photo mode. Verified on a Z 7 II with the Minimal page selected. [Custom DISP pages](docs/custom-disp.md#v0331)
+- Main module builds now check for inline hook conflicts. Overlapping sites or branch islands and direct reads of patched instructions stop the build with the affected addresses and source locations. [Build checks](docs/inline-hook-checks.md#english)
 
 ## v0.33.0
 

@@ -8,9 +8,21 @@ Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the mo
 
 ## 导出日志 / Export log
 
-在设定菜单「自定义固件版本」下方选择「导出日志」。右侧显示保存结果。每次成功导出会在加载卡的 `EXTENSIONS/` 新建一份 `Z72DGnnn.LOG`，其中包括版本、启动计时和可用的录像诊断。
+在设定菜单「自定义固件版本」下方选择「导出日志」。右侧显示保存结果。每次成功导出会在加载卡的 `EXTENSIONS/` 新建一份 `Z72DGnnn.LOG`，其中包括版本、启动计时、对焦框和录像等诊断信息。
 
-In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` under `EXTENSIONS/` on the module card with version, startup timing, and available movie diagnostics.
+In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` under `EXTENSIONS/` on the module card with version, startup timing, focus-area box diagnostics, and movie diagnostics.
+
+从 v0.33.1 起，`[wide_af_bitmap]` 记录[自定义宽区域 AF](custom-wide-area-af.md) 的取景框绘制情况。C1 和 C2 共用本次开机的峰值和计数。若出现彩线，请在关机前导出日志。
+
+Starting with v0.33.1, `[wide_af_bitmap]` reports how [custom wide-area AF](custom-wide-area-af.md#english) boxes are drawn. The peaks and counts cover both C1 and C2 since power-on. If colored lines appear, export the log before turning the camera off.
+
+| 字段 / Field | 含义 | Meaning |
+| --- | --- | --- |
+| `bitmap_hook` | 0 等待安装，1 已就绪，2 安装条件不匹配 | 0 pending, 1 ready, 2 installation mismatch |
+| `lcd_peak_bytes`、`evf_peak_bytes` | 后屏和电子取景器各自的放大框位图峰值，单位为字节 | Largest enlarged bitmap in bytes for the monitor and viewfinder, respectively |
+| `large_draws` | 位图超过单槽容量的绘制次数 | Draws that needed more than one buffer slot |
+| `bank_switches` | 模块额外触发的缓冲换组次数 | Extra buffer bank switches requested by the module |
+| `fallbacks` | 可用容量不足时改用原厂框尺寸的次数 | Draws that reverted to the stock box size because the enlarged bitmap did not fit |
 
 `[movie_slow_shutter]` 记录慢门录像和封尾状态。按实际写入量判断容量时，`storage_budget_mib` 和 `storage_used_mib` 分别记录容量预算和已用量，单位为 MiB。The `[movie_slow_shutter]` section reports slow-shutter recording and finalization status. When byte-based capacity checks are active, `storage_budget_mib` and `storage_used_mib` report the byte budget and usage in MiB. [视频慢门 / Movie slow shutter](movie-slow-shutter.md)
 

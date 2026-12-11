@@ -12,6 +12,8 @@
 
 预设和当前选择保存在加载卡的 `EXTENSIONS/WIDEAF.CFG`。放大后的取景框在画面边缘留有少量显示余量。
 
+如果放大后仍有彩线，请在关机前选择「设定菜单 → 导出日志」。将加载卡 `EXTENSIONS/` 下最新的 `Z72DGnnn.LOG` 发给维护者，并注明使用的是 C1 还是 C2、区域宽高、主体识别设置，以及彩线出现在哪个显示端（后屏或电子取景器）和哪个操作之后。[日志字段说明](firmware-version.md#导出日志--export-log)
+
 ## English
 
 1. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Custom wide-area AF** and select **Wide-area AF (C1)** or **Wide-area AF (C2)**.
@@ -23,6 +25,8 @@ Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i me
 In **f2 → Custom controls**, assign C1/C2 to Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button in photo mode. Press once to select the preset. It stays selected after release. Selecting a native area with a shortcut restores that area's focus box and icon. [AF-area shortcuts](af-area-shortcut.md)
 
 Preset settings and the active selection are saved in `EXTENSIONS/WIDEAF.CFG` on the module card. Enlarged focus-area boxes leave a small display margin at the edges of the image.
+
+If colored lines still appear, select **Setup Menu → Export log** before turning the camera off. Send the latest `Z72DGnnn.LOG` from `EXTENSIONS/` on the module card. Include the preset (C1 or C2), area width and height, subject detection setting, whether you saw the lines on the monitor or in the viewfinder, and what you did just before they appeared. [Log fields](firmware-version.md#导出日志--export-log)
 
 ## 实机截图 / Camera screenshots
 
@@ -45,6 +49,11 @@ These photos come from an earlier camera-tested build. The first row shows the f
 ![取景状态栏显示 C1，识别框覆盖人物眼部 / C1 in live view with subject detection over the eye](images/custom-wide-area-af/c1-live-view.jpeg)
 
 ## 版本更新 / Version history
+
+### v0.33.1
+
+- 修复放大 C1/C2 区域框后，框线换色时可能出现的彩线。大框换色时使用独立的缓冲区，避免覆盖前一种颜色的位图。已通过 Z 7 II 实机验证。
+- Fixed colored lines that could appear when an enlarged C1/C2 focus-area box changed color. Large boxes now use separate buffers so a color change leaves the previous bitmap intact. Verified on a Z 7 II.
 
 ### v0.33.0
 

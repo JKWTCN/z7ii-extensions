@@ -5,9 +5,9 @@ from pathlib import Path
 import tempfile
 
 if __package__:
-    from .tools import module, wifi_aux
+    from .tools import inline_hooks, module, wifi_aux
 else:
-    from tools import module, wifi_aux
+    from tools import inline_hooks, module, wifi_aux
 
 EXTENSIONS = Path(__file__).resolve().parent
 SDK = EXTENSIONS / "sdk"
@@ -156,7 +156,8 @@ def build(*, defines=()):
                             f'const struct z72_feature *const z72_feature_registry[] = '
                             f'{{{entries}}};\n', encoding="ascii")
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=(*SDK_INCLUDE_DIRS, directory),
-                            defines=(f"Z72_MENU_EXTRA_ROWS={len(FEATURES)}", *defines))
+                            defines=(f"Z72_MENU_EXTRA_ROWS={len(FEATURES)}", *defines),
+                            check_sources=inline_hooks.check)
 
 
 def main():
@@ -166,7 +167,10 @@ def main():
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
-    image, report = build()
+    try:
+        image, report = build()
+    except inline_hooks.HookConflict as error:
+        parser.exit(1, f"error: {error}\n")
     if args.slave_output:
         slave, slave_report = build_slave()
     args.output.parent.mkdir(parents=True, exist_ok=True)

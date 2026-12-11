@@ -1,6 +1,6 @@
 # 视频慢门
 
-在 **视频拍摄菜单 → 扩展快门速度范围(M 模式)** 选择 **ON**。开关默认 **OFF**，保存在加载卡的 `EXTENSIONS/SLOWDEV.CFG`，重启后保留。
+在 **视频拍摄菜单 → 视频慢门 (M)** 选择 **ON**。开关默认 **OFF**，保存在加载卡的 `EXTENSIONS/SLOWDEV.CFG`，重启后保留。
 
 使用视频 **M 档、FX 画幅、机内普通录像**。用主指令拨盘从原厂下限继续向慢拨。取景会跟随所选曝光，录制中也可用主指令拨盘换档。开录和停录时，相机会切换采集模式，画面可能有短暂过渡。
 
@@ -33,6 +33,11 @@ Use **movie mode M**, **FX**, and ordinary in-camera recording. Turn the main co
 If the stock estimate would end a clip before 29:59 on a card that supports large files, the module checks the available space and uses actual bytes written to decide when to stop for capacity. It reserves space to finalize the file. Cards that require files to be split follow the stock limit. The camera displays the stock estimate, and each 4K slow-shutter clip remains limited to 29:59.
 
 ## 版本更新 / Version history
+
+### v0.33.1
+
+- 修复照片 f2 自定义控制接入后，进入实时取景再开启视频慢门时开关可能停留在 OFF 的问题。已在 Z 7II 实机确认可以开启、保存并在重启后恢复 ON。原有 f2 按键分配可以继续使用。
+- Fixed an issue where the switch could stay OFF after entering live view with photo f2 Custom controls active. On-camera testing on a Z 7II confirmed that the switch turns on, saves the setting and restores it after a restart. Existing f2 assignments can be kept.
 
 ### v0.33.0
 

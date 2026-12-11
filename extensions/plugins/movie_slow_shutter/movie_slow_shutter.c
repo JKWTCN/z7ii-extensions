@@ -904,7 +904,7 @@ static int slow_shutter_ready(void)
 {
     return WORD(0x11901f2cu)==SHOOTING_MODE && HALF(NATIVE_TIMING&~1u)==0xe92du &&
         HALF(0x103606e4u)==0x3020u && WORD(0x101011f4u)==0x4615b538u &&
-        HALF(0x101017d8u)==0xb538u && HALF(0x1010142eu)==0xb508u &&
+        z72_property_reader_ready() && HALF(0x1010142eu)==0xb508u &&
         HALF(0x106342deu)==0xb510u && shutter_hud_ready();
 }
 
