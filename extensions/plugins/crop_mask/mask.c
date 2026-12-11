@@ -17,7 +17,7 @@ const struct crop_ratio crop_ratios[CROP_RATIO_COUNT]={
     [CROP_4_3]={4,3,"4:3",u"4:3"},
     [CROP_16_9]={16,9,"16:9",u"16:9"},
     [CROP_2_1]={2,1,"2:1",u"2:1"},
-    [CROP_65_24]={65,24,"65:24",u"65:24 XPan"},
+    [CROP_65_24]={65,24,"XPan",u"XPan"},
 };
 
 static u32 selected_ratio;
@@ -109,6 +109,6 @@ static const struct z72_lcd_underlay mask_layer={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_crop_mask={
-    .setup=&crop_mask_menu,.prepare_hooks=prepare,.load_settings=restore,.lcd_underlay=&mask_layer,
+    .setup=&crop_mask_menu,.resources=&crop_mask_resources,.prepare_hooks=prepare,.load_settings=restore,.lcd_underlay=&mask_layer,
     .i_menu_item=&crop_mask_i_menu_item
 };

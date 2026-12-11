@@ -1,6 +1,6 @@
 # 取景遮挡 / Crop mask
 
-在 **设定菜单 → 取景遮挡** 中选择 **关闭**、**1:1**、**4:3**、**16:9**、**2:1** 或 **65:24 XPan**。选择比例后，照片后屏取景会用 75% 不透明的黑色遮挡画框以外的区域，画框外的景物仍隐约可见。比 3:2 更宽的比例（16:9、2:1、65:24）遮挡上下两侧，更窄的比例（1:1、4:3）遮挡左右两侧。遮挡只用于构图参考，不改变拍摄的照片，也不改变相机的影像区域设置。
+在 **设定菜单 → 取景遮挡** 中选择 **关闭**、**1:1**、**4:3**、**16:9**、**2:1** 或 **XPan**（65:24）。选择比例后，照片后屏取景会用 75% 不透明的黑色遮挡画框以外的区域，画框外的景物仍隐约可见。比 3:2 更宽的比例（16:9、2:1、65:24）遮挡上下两侧，更窄的比例（1:1、4:3）遮挡左右两侧。遮挡只用于构图参考，不改变拍摄的照片，也不改变相机的影像区域设置。
 
 - 遮挡位于拍摄信息之下，不会挡住快门速度、光圈等显示。
 - 与[构图辅助](composition-reference.md)同时开启时，遮挡叠在参考图之上。
@@ -13,7 +13,7 @@
 
 ## English
 
-Choose **OFF**, **1:1**, **4:3**, **16:9**, **2:1**, or **65:24 XPan** in **Setup Menu → Crop mask**. With a ratio selected, photo live view on the rear screen darkens everything outside that frame with 75% black, so you can still see what lies just outside it. Ratios wider than 3:2 (16:9, 2:1, 65:24) mask the top and bottom; narrower ones (1:1, 4:3) mask the sides. The mask is a framing guide only: it does not change captured images or the camera's image area setting.
+Choose **OFF**, **1:1**, **4:3**, **16:9**, **2:1**, or **XPan** (65:24) in **Setup Menu → Crop mask**. With a ratio selected, photo live view on the rear screen darkens everything outside that frame with 75% black, so you can still see what lies just outside it. Ratios wider than 3:2 (16:9, 2:1, 65:24) mask the top and bottom; narrower ones (1:1, 4:3) mask the sides. The mask is a framing guide only: it does not change captured images or the camera's image area setting.
 
 - The mask sits under the shooting information, so shutter speed, aperture, and other readouts stay visible.
 - When [Composition reference](composition-reference.md#english) is also shown, the mask covers the reference image.

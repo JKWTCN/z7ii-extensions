@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "crop_mask.h"
 #include "setup_switch.h"
+#include "icons.h"
 
 typedef z72_u32 u32;
 enum { TITLE, FIRST_CHOICE, LABEL_COUNT=FIRST_CHOICE+CROP_RATIO_COUNT };
@@ -105,23 +106,27 @@ static const unsigned short *label(u32 language,u32 offset)
     return ratio==CROP_OFF ? off[language] : crop_ratios[ratio].label;
 }
 
-static void step(int direction)
-{
-    u32 ratio=(u32)((int)crop_mask_ratio()+direction+CROP_RATIO_COUNT)%CROP_RATIO_COUNT;
-    save(ratio);
-}
+static u32 current(void) { return crop_mask_ratio(); }
+static void select_ratio(u32 ratio) { save(ratio); }
+static const char *ratio_text(u32 ratio) { return crop_ratios[ratio<CROP_RATIO_COUNT ? ratio : CROP_OFF].status; }
 
-/* A Setup choice page can't open over the live i menu (the camera locks up),
- * so OK steps forward until the item gets its own i-menu ratio panel. */
-static void open_from_i_menu(void) { step(1); }
-
-enum { IMAGE_AREA_ITEM=7, IMAGE_AREA_ICON=0x133bu };
-
-__attribute__((visibility("hidden"))) const struct z72_i_menu_item crop_mask_i_menu_item={
+/* Icons are bound before the i-menu item is registered. */
+__attribute__((visibility("hidden"))) struct z72_i_menu_item crop_mask_i_menu_item={
     .item=Z72_I_MENU_FIRST_ITEM,
-    /* Choose image area's icon and tile: the nearest native meaning. */
-    .icon=IMAGE_AREA_ICON,.tile_as=IMAGE_AREA_ITEM,
-    .step=step,.open=open_from_i_menu
+    .choice_count=CROP_RATIO_COUNT,.first_choice_label=FIRST_CHOICE,
+    .current=current,.select=select_ratio,.value_text=ratio_text
+};
+
+static void bind_icons(u32 first_label,u32 first_icon)
+{
+    (void)first_label;
+    crop_mask_i_menu_item.icon=first_icon;
+    crop_mask_i_menu_item.tile_icon=first_icon+1;
+}
+#define IMAGE(data) {0x100,sizeof(data),{0,0},data}
+static const struct z72_icon_resource images[]={IMAGE(crop_mask_item),IMAGE(crop_mask_badge)};
+__attribute__((visibility("hidden"))) const struct z72_menu_resources crop_mask_resources={
+    .icons=sizeof(images)/sizeof(*images),.images=images,.bind=bind_icons
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature_setup crop_mask_menu={

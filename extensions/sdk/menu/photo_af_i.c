@@ -3,6 +3,8 @@
  * currently available registered areas; the camera filters its own rows. */
 #include "photo_af.h"
 #include "photo_af_i.h"
+#include "i_menu_item_panel.h"
+#include "i_menu_items.h"
 #include "setup_switch.h"
 #define WORD Z72_SWITCH_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
@@ -110,25 +112,25 @@ static void af_i_extend(z72_u32 count)
     WORD(AF_I_NAV+4)=selected;
 }
 
-static void af_i_refresh(void)
+static void af_i_refresh(z72_u32 count)
 {
     for (z72_u32 display=0;display<2;++display) {
         CALL(0x1060d03fu,void,z72_u32)(display);
         if (!WORD(AF_I_SETTING+0x6c)) continue;
-        CALL(0x106101c1u,void,z72_u32,z72_u32,z72_u32,z72_u32)(0,1,page_count+1,1);
+        CALL(0x106101c1u,void,z72_u32,z72_u32,z72_u32,z72_u32)(0,1,count+1,1);
         CALL(0x1060dcbfu,void,void)();
     }
     CALL(0x1060d03fu,void,z72_u32)(0);
 }
 
-static z72_u32 af_i_render(void)
+static z72_u32 af_i_render(z72_u32 count)
 {
     /* Layout 0x1c uses the full body count and a separate footer. Layout
      * 0x10 fixes the body at 14 tiles and uses entry 15 for the footer. The
      * native display switch clears +6c when the secondary page is absent. */
     CALL(0x106230f7u,void,z72_u32)(0);
     CALL(0x106230fdu,void,z72_u32)(0);
-    WORD(AF_I_SETTING+0x2c)=page_count;
+    WORD(AF_I_SETTING+0x2c)=count;
     for (z72_u32 display=0;display<2;++display) {
         CALL(0x1060d03fu,void,z72_u32)(display);
         z72_u32 page=WORD(AF_I_SETTING+0x6c);
@@ -136,20 +138,43 @@ static z72_u32 af_i_render(void)
         const z72_u32 (*entries)[2]=(const z72_u32 (*)[2])WORD(page+4);
         WORD(AF_I_SETTING+0x24)=CALL(0x10604783u,z72_u32,void)();
         WORD(AF_I_SETTING+0x28)=CALL(0x10604963u,z72_u32,void)();
-        CALL(0x106119fbu,void,z72_u32,z72_u32)(entries[page_count+1][0],entries[page_count+1][1]);
+        CALL(0x106119fbu,void,z72_u32,z72_u32)(entries[count+1][0],entries[count+1][1]);
         CALL(0x106119fbu,void,z72_u32,z72_u32)(entries[0][0],entries[0][1]);
         CALL(0x1061006bu,void,z72_u32,z72_u32)(WORD(entries[0][0]),0);
         CALL(0x10612d09u,void,void)();
         CALL(0x106127cdu,void,void)();
         CALL(0x10612b8bu,void,void)();
     }
-    af_i_refresh();
+    af_i_refresh(count);
     return 1;
+}
+
+z72_u32 z72_photo_i_panel_first_display(void)
+{
+    z72_u32 display=CALL(0x10631947u,z72_u32,void)();
+    return display==1 || (display==4 && CALL(0x10632495u,z72_u32,void)());
+}
+
+/* Stock 10613a3c scene initialization, with a private page in place of the stock one. */
+z72_u32 z72_photo_i_panel_show(z72_u32 scene,z72_u32 page,z72_u32 count,z72_u32 lcd,z72_u32 evf,
+    z72_u32 pool,z72_u32 parent)
+{
+    CALL(0x1060cfa5u,void,void)();
+    AF_I_BYTE(AF_I_SETTING)=scene;
+    WORD(AF_I_SETTING+0x30)=parent;
+    WORD(AF_I_SETTING+0x6c)=page;
+    WORD(AF_I_SETTING+0x70)=page;
+    WORD(AF_I_SETTING+0x74)=0;
+    WORD(AF_I_SETTING+0x78)=lcd;
+    WORD(AF_I_SETTING+0x7c)=evf;
+    WORD(AF_I_SETTING+0x80)=pool;
+    return af_i_render(count);
 }
 
 static z72_u32 af_i_draw(z72_u32 scene,z72_u32 lcd,z72_u32 evf,z72_u32 pool,z72_u32 parent)
 {
-    z72_u32 count=HALF(AF_I_VALUES+2);
+    z72_u32 count=HALF(AF_I_VALUES+2),result;
+    if (z72_i_menu_item_panel_draw(scene,lcd,evf,pool,parent,&result)) return result;
     if (!lcd || !evf || !pool || WORD(0xb25519b8u) ||
         (scene!=AF_I_AF_S_SCENE && scene!=AF_I_AF_C_SCENE) || AF_I_BYTE(AF_I_VALUES)!=scene-0x24 ||
         (count!=AF_I_STOCK && (page_scene!=scene || page_count<=AF_I_STOCK || count!=page_count)) ||
@@ -157,11 +182,8 @@ static z72_u32 af_i_draw(z72_u32 scene,z72_u32 lcd,z72_u32 evf,z72_u32 pool,z72_
         return CALL(0x10613a3du,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32)(
             scene,lcd,evf,pool,parent);
 
-    /* Stock 10613a3c scene initialization for the photo AF view. Substitute
-     * the private descriptor before its first render, inside native open. */
-    z72_u32 display=CALL(0x10631947u,z72_u32,void)();
-    z72_u32 first=display==1 || (display==4 && CALL(0x10632495u,z72_u32,void)());
-    z72_u32 variant=(first ? 0u : 2u)+scene-AF_I_AF_S_SCENE;
+    /* Substitute the private descriptor before its first render, inside native open. */
+    z72_u32 variant=(z72_photo_i_panel_first_display() ? 0u : 2u)+scene-AF_I_AF_S_SCENE;
     if (count==AF_I_STOCK) {
         page_scene=scene;
         page_count=AF_I_STOCK+z72_photo_af_available_targets(page_ids);
@@ -177,17 +199,7 @@ static z72_u32 af_i_draw(z72_u32 scene,z72_u32 lcd,z72_u32 evf,z72_u32 pool,z72_
         view->title_rows[i][2]=z72_photo_af_name(id);
         view->icons[i][2]=z72_photo_af_icon(id);
     }
-    z72_u32 page=(z72_u32)view->header;
-    CALL(0x1060cfa5u,void,void)();
-    AF_I_BYTE(AF_I_SETTING)=scene;
-    WORD(AF_I_SETTING+0x30)=parent;
-    WORD(AF_I_SETTING+0x6c)=page;
-    WORD(AF_I_SETTING+0x70)=page;
-    WORD(AF_I_SETTING+0x74)=0;
-    WORD(AF_I_SETTING+0x78)=lcd;
-    WORD(AF_I_SETTING+0x7c)=evf;
-    WORD(AF_I_SETTING+0x80)=pool;
-    return af_i_render();
+    return z72_photo_i_panel_show(scene,(z72_u32)view->header,page_count,lcd,evf,pool,parent);
 }
 
 static z72_u32 af_i_photo_af_tile(z72_u32 row)
@@ -199,9 +211,30 @@ static z72_u32 af_i_photo_af_tile(z72_u32 row)
 
 #include "photo_af_i_wheel.h"
 
+/* The generic branch of native root OK 105c2192, run through the private
+ * copy so the panel's draw reaches af_i_draw: tile kind -> panel state. */
+static z72_u32 af_i_open_through_copy(z72_u32 row)
+{
+    z72_u32 status[2],state=0;
+    CALL(0x1060262bu,void,z72_u32 *,z72_u32)(status,row);
+    if (status[1]) return CALL(0x105c2193u,z72_u32,void)();
+    int alternate=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x168c)==1;
+    CALL(0x106ef29bu,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32 *)(
+        alternate ? WORD(0x105c265cu) : WORD(0x105c224cu),alternate ? 0x1d : 0x30,
+        CALL(0x10602087u,z72_u32,z72_u32)(row),&state);
+    CALL(0x10613c73u,void,void)();
+    CALL(0x10606f1du,void,z72_u32)(CALL(0x106020edu,z72_u32,void)());
+    CALL(af_i_local(0x105c1215u),void,z72_u32)(state&0xffu);
+    return 0;
+}
+
 static z72_u32 af_i_root_ok(void)
 {
     z72_u32 row=CALL(0x10601e77u,z72_u32,void)(),status[2];
+    if (z72_i_menu_items_in_tile(row)) {
+        z72_i_menu_item_panel_opening();
+        return af_i_open_through_copy(row);
+    }
     if (!af_i_photo_af_tile(row)) return CALL(0x105c2193u,z72_u32,void)();
     CALL(0x1060262bu,void,z72_u32 *,z72_u32)(status,row);
     if (status[1]) return CALL(0x105c2193u,z72_u32,void)();
@@ -221,6 +254,8 @@ static z72_u32 af_i_confirm(void)
         } else if (selected<AF_I_STOCK && !z72_photo_af_leave_extensions()) {
             return 0;
         }
+    } else if (z72_i_menu_item_panel_open() && !CALL(0x1060e05fu,z72_u32,void)()) {
+        z72_i_menu_item_panel_choose(CALL(0x10601e77u,z72_u32,void)());
     }
     return CALL(0x105c2055u,z72_u32,void)();
 }
@@ -268,35 +303,63 @@ static z72_u32 af_i_stick_down(void) { return af_i_direction(1,0x105c24c5u,1); }
 static z72_u32 af_i_stick_right(void) { return af_i_direction(2,0x105c24fdu,1); }
 static z72_u32 af_i_stick_left(void) { return af_i_direction(3,0x105c24e1u,1); }
 
+/* A tap on tiles first to count-1 of a private page: the press moves the
+ * cursor and a release on the same tile confirms. */
+static int af_i_tap(z72_u32 first,z72_u32 count,z72_u32 *result)
+{
+    z72_u32 page=WORD(AF_I_SETTING+0x6c),touch,widget;
+    if (!page) return 0;
+    CALL(0x10623521u,void,z72_u32 *,z72_u32 *)(&touch,&widget);
+    if (!widget || AF_I_BYTE(touch+9)!=1 || CALL(0x10623147u,z72_u32,void)()) return 0;
+    const z72_u32 (*entries)[2]=(const z72_u32 (*)[2])WORD(page+4);
+    for (z72_u32 i=first;i<count;++i) {
+        /* Match the hit-tested widget to the same descriptor as
+         * the renderer. Title, footer and other gestures stay native. */
+        if (WORD(WORD(entries[i+1][0]+4))!=WORD(widget)) continue;
+        if (AF_I_BYTE(touch+8)) {
+            struct z72_i_menu_item_panel_guard guard;
+            WORD(AF_I_APP_STATE+0x30)=widget;
+            z72_i_menu_item_panel_guard_begin(&guard,1);
+            af_i_cursor_set(i);
+            z72_i_menu_item_panel_guard_end(&guard);
+            *result=1;
+            return 1;
+        }
+        z72_u32 pressed=WORD(AF_I_APP_STATE+0x30);
+        WORD(AF_I_APP_STATE+0x30)=0;
+        /* Confirm a tap on the same tile even if it moved the cursor.
+         * The native handler compares against the previous tile. */
+        *result=pressed==widget && WORD(AF_I_CURSOR+0xc)==i &&
+            CALL(0x106375b7u,z72_u32,z72_u32,z72_u32)(widget,touch+0x12) ? af_i_confirm() : 0;
+        return 1;
+    }
+    return 0;
+}
+
 static z72_u32 af_i_settings_touch(void)
 {
-    z72_u32 page=WORD(AF_I_SETTING+0x6c);
-    if (page && af_i_is_open()) {
-        z72_u32 touch,widget;
-        CALL(0x10623521u,void,z72_u32 *,z72_u32 *)(&touch,&widget);
-        if (widget && AF_I_BYTE(touch+9)==1 && !CALL(0x10623147u,z72_u32,void)()) {
-            const z72_u32 (*entries)[2]=(const z72_u32 (*)[2])WORD(page+4);
-            for (z72_u32 i=AF_I_STOCK;i<page_count;++i) {
-                /* Match the hit-tested widget to the same descriptor as
-                 * the renderer. Title, footer and other gestures stay native. */
-                if (WORD(WORD(entries[i+1][0]+4))!=WORD(widget)) continue;
-                if (AF_I_BYTE(touch+8)) {
-                    WORD(AF_I_APP_STATE+0x30)=widget;
-                    af_i_cursor_set(i);
-                    return 1;
-                }
-                z72_u32 pressed=WORD(AF_I_APP_STATE+0x30);
-                WORD(AF_I_APP_STATE+0x30)=0;
-                /* Confirm a tap on the same tile even if it moved the cursor.
-                 * The native handler compares against the previous tile. */
-                if (pressed==widget && WORD(AF_I_CURSOR+0xc)==i &&
-                    CALL(0x106375b7u,z72_u32,z72_u32,z72_u32)(widget,touch+0x12))
-                    return af_i_confirm();
-                return 0;
-            }
-        }
-    }
+    z72_u32 result;
+    if (af_i_is_open() && af_i_tap(AF_I_STOCK,page_count,&result)) return result;
+    if (z72_i_menu_item_panel_open() && af_i_tap(0,z72_i_menu_item_panel_count(),&result)) return result;
     return CALL(af_i_local(0x105c254du),z72_u32,void)();
+}
+
+/* Setting-state keys whose native handlers move the panel cursor:
+ * multi-selector, sub-selector and command dials. */
+static int af_i_moves_cursor(z72_u32 key)
+{
+    return (key>=2 && key<=9) || (key>=0x30 && key<=0x33) ||
+        (key>=AF_I_WHEEL_FIRST_KEY && key<=AF_I_WHEEL_LAST_KEY);
+}
+
+/* Item panels open and run through the private copy: OK on an item's tile,
+ * any root tap (it may land on an item's tile) and keys on an item panel. */
+static int af_i_item_input(z72_u32 key)
+{
+    if (!z72_i_menu_items_registered()) return 0;
+    if (z72_i_menu_item_panel_open()) return 1;
+    if (AF_I_BYTE(AF_I_APP_STATE)) return 0;
+    return key==AF_I_TOUCH || (key==AF_I_OK && z72_i_menu_items_in_tile(CALL(0x10601e77u,z72_u32,void)()));
 }
 
 static z72_u32 af_i_input(z72_u32 key)
@@ -309,22 +372,36 @@ static z72_u32 af_i_input(z72_u32 key)
     if (key>=AF_I_WHEEL_FIRST_KEY && key<=AF_I_WHEEL_LAST_KEY &&
         (af_i_wheel_active() || af_i_wheel_available()))
         controller=af_i_local((z72_u32)Z72_I_NATIVE_INPUT);
+    if (af_i_item_input(key)) controller=af_i_local((z72_u32)Z72_I_NATIVE_INPUT);
+    struct z72_i_menu_item_panel_guard guard;
+    z72_i_menu_item_panel_guard_begin(&guard,af_i_moves_cursor(key));
+    int item_panel_was_open=z72_i_menu_item_panel_open();
     z72_u32 result=CALL(controller,z72_u32,z72_u32)(key);
-    if (was_open && af_i_is_open()) af_i_refresh();
+    z72_i_menu_item_panel_guard_end(&guard);
+    if (was_open && af_i_is_open()) af_i_refresh(page_count);
+    if (item_panel_was_open && z72_i_menu_item_panel_open()) af_i_refresh(z72_i_menu_item_panel_count());
     return result;
 }
 
 static z72_u32 af_i_event(z72_u32 event)
 {
-    if (event!=2 || !af_i_is_open()) {
+    if (event!=2 || (!af_i_is_open() && !z72_i_menu_item_panel_open())) {
+        struct z72_i_menu_item_panel_guard guard;
+        z72_i_menu_item_panel_guard_begin(&guard,0);
         z72_u32 result=Z72_I_NATIVE_EVENT(event);
-        if (af_i_is_open()) af_i_refresh();
+        z72_i_menu_item_panel_guard_end(&guard);
+        if (af_i_is_open()) af_i_refresh(page_count);
+        else if (z72_i_menu_item_panel_open()) af_i_refresh(z72_i_menu_item_panel_count());
         return result;
     }
     /* Match the native event 2 admission before using its private rebuild. */
     if (!CALL(0x1061dd6du,z72_u32,z72_u32)(0x2c) &&
-        (CALL(0x10631501u,z72_u32,void)()!=4 || !CALL(0x1069577du,z72_u32,void)()))
+        (CALL(0x10631501u,z72_u32,void)()!=4 || !CALL(0x1069577du,z72_u32,void)())) {
+        struct z72_i_menu_item_panel_guard guard;
+        z72_i_menu_item_panel_guard_begin(&guard,0);
         CALL(af_i_local(0x105c1d87u),void,void)();
+        z72_i_menu_item_panel_guard_end(&guard);
+    }
     return 0;
 }
 

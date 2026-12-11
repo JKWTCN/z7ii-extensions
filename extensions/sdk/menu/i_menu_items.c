@@ -8,7 +8,9 @@
  *   and places the list cursor; it is reached through one literal-pool word;
  * - the photo item list {item, tile kind, function} turns slots into live
  *   i-menu tiles; its per-mode descriptors are reached through two literals.
- * Input on such a tile never reaches the camera's own handlers. */
+ * An item's tile is Choose image area's tile kind and function, so OK opens
+ * that panel, which i_menu_item_panel.c redraws with the item's choices. The
+ * command dials on the tile never reach the camera's own handlers. */
 #include "i_menu_items.h"
 #include "features.h"
 #include "feature_labels.h"
@@ -34,7 +36,7 @@ enum {
 };
 enum {
     ITEM_TABLE=0x10957fe4u, ITEM_TABLE_LITERAL=0x106c1eccu, ITEM_TABLE_COUNT=49,
-    SPARE_ENTRY=48, SPARE_ITEM=58, NO_ROW=0x274cu,
+    SPARE_ENTRY=48, SPARE_ITEM=58, NO_ROW=0x274cu, BORROWED_ITEM=7,
     /* The lookup code also reaches the photo slot table just before the item table. */
     SLOT_TABLE_WORDS=(ITEM_TABLE-SLOT_TABLE)/4
 };
@@ -49,7 +51,7 @@ static const u32 descriptor_literals[DESCRIPTOR_LITERALS]={0x10602434u,0x1060357
 enum {
     SHOOTING_MODE=0xb25519b8u, I_MENU_PAGE=0xb20327b4u, I_MENU_ROOT=1,
     FOCUSED_TILE=0x10601e77u, GET_SETTING=0x10100491u, SET_SETTING=0x1063c7e1u, FIRST_SLOT_SETTING=0x1139u,
-    OK_KEY=0x1b, TOUCH_KEY=0x50, DIAL_FIRST_KEY=0x41, DIAL_LAST_KEY=0x44
+    DIAL_FIRST_KEY=0x41, DIAL_LAST_KEY=0x44
 };
 
 struct registered_item {
@@ -101,11 +103,18 @@ static const volatile u32 *photo_entry(u32 item)
     return 0;
 }
 
-static const struct z72_i_menu_item *find_item(u32 item)
+static const struct registered_item *find_item(u32 item)
 {
     for (u32 i=0;i<registered_count;++i)
-        if (registered[i].item->item==item) return registered[i].item;
+        if (registered[i].item->item==item) return &registered[i];
     return 0;
+}
+
+static int valid_item(const struct z72_i_menu_item *item)
+{
+    return item->item>=Z72_I_MENU_FIRST_ITEM && item->item<=Z72_I_MENU_LAST_ITEM &&
+        item->choice_count>=2 && item->choice_count<=Z72_I_MENU_MAX_CHOICES &&
+        item->current && item->select && item->value_text && !find_item(item->item);
 }
 
 static int register_items(void)
@@ -116,8 +125,8 @@ static int register_items(void)
         const struct z72_i_menu_item *item=feature->i_menu_item;
         if (item) {
             /* The row shows the feature's Setup title, so it needs one. */
-            if (!feature->setup || registered_count==MAX_ITEMS || item->item<Z72_I_MENU_FIRST_ITEM ||
-                item->item>Z72_I_MENU_LAST_ITEM || find_item(item->item) || !photo_entry(item->tile_as)) return 0;
+            if (!feature->setup || registered_count==MAX_ITEMS || !valid_item(item) ||
+                !photo_entry(BORROWED_ITEM)) return 0;
             registered[registered_count++]=(struct registered_item){item,label};
         }
         label+=z72_feature_label_count(i);
@@ -183,7 +192,7 @@ static void build_photo_list(void)
     copy_words(descriptors[0],(const volatile u32 *)DESCRIPTORS,MODES*DESCRIPTOR_WORDS);
     copy_words(photo_list[0],(const volatile u32 *)PHOTO_LIST,PHOTO_LIST_COUNT*LIST_WORDS);
     for (u32 i=0;i<registered_count;++i) {
-        const volatile u32 *look=photo_entry(registered[i].item->tile_as);
+        const volatile u32 *look=photo_entry(BORROWED_ITEM);
         u32 *entry=photo_list[PHOTO_LIST_COUNT+i];
         entry[0]=registered[i].item->item;
         entry[1]=look[1];
@@ -232,27 +241,38 @@ void z72_i_menu_items_publish(void)
     page[PAGE_SHAPE]=(CUSTOMIZE_VISIBLE<<16)|(CUSTOMIZE_ROW_COUNT+registered_count);
 }
 
+int z72_i_menu_items_registered(void) { return registered_count!=0; }
+
+const struct z72_i_menu_item *z72_i_menu_items_in_tile(u32 tile)
+{
+    if (!registered_count || tile>=SLOTS) return 0;
+    const struct registered_item *found=find_item(CALL(GET_SETTING,u32,u32)(FIRST_SLOT_SETTING+tile));
+    return found ? found->item : 0;
+}
+
+u32 z72_i_menu_items_first_choice_text(const struct z72_i_menu_item *item)
+{
+    const struct registered_item *found=find_item(item->item);
+    return found ? found->label+item->first_choice_label : 0;
+}
+
 static const struct z72_i_menu_item *focused_item(void)
 {
     if (WORD(SHOOTING_MODE) || BYTE(I_MENU_PAGE)!=I_MENU_ROOT) return 0;
-    u32 tile=CALL(FOCUSED_TILE,u32,void)();
-    if (tile>=SLOTS) return 0;
-    return find_item(CALL(GET_SETTING,u32,u32)(FIRST_SLOT_SETTING+tile));
+    return z72_i_menu_items_in_tile(CALL(FOCUSED_TILE,u32,void)());
 }
 
-/* The tile is drawn as a camera item, so its keys must not reach that item's handlers. */
+/* The tile is drawn as a camera item, so its dials must not reach that item's
+ * handlers. OK and touch go on to the camera, which opens the item's panel. */
 int z72_i_menu_items_consume_input(u32 key,u32 *result)
 {
-    if (!registered_count) return 0;
+    if (key<DIAL_FIRST_KEY || key>DIAL_LAST_KEY) return 0;
     const struct z72_i_menu_item *item=focused_item();
     if (!item) return 0;
-    if (key>=DIAL_FIRST_KEY && key<=DIAL_LAST_KEY) {
-        item->step(key==DIAL_FIRST_KEY || key==DIAL_LAST_KEY ? -1 : 1);
-    } else if (key==OK_KEY || key==TOUCH_KEY) {
-        item->open();
-    } else {
-        return 0;
-    }
+    u32 choice=item->current();
+    if (key==DIAL_FIRST_KEY || key==DIAL_LAST_KEY) choice=(choice ? choice : item->choice_count)-1;
+    else choice=choice+1<item->choice_count ? choice+1 : 0;
+    item->select(choice);
     *result=0;
     return 1;
 }

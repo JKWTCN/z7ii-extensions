@@ -16,7 +16,8 @@ struct crop_ratio {
 
 extern __attribute__((visibility("hidden"))) const struct crop_ratio crop_ratios[CROP_RATIO_COUNT];
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup crop_mask_menu;
-extern __attribute__((visibility("hidden"))) const struct z72_i_menu_item crop_mask_i_menu_item;
+extern __attribute__((visibility("hidden"))) struct z72_i_menu_item crop_mask_i_menu_item;
+extern __attribute__((visibility("hidden"))) const struct z72_menu_resources crop_mask_resources;
 
 z72_u32 crop_mask_ratio(void);
 int crop_mask_save(z72_u32 ratio);

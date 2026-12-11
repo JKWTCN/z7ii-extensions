@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
+#include "i_menu_item_panel.h"
+#include "i_menu_item_tile.h"
 #include "i_menu_items.h"
 #include "photo_af.h"
 #include "photo_af_i.h"
@@ -40,6 +42,8 @@ void z72_movie_i_refresh_root(void)
 
 static void notify_photo(enum z72_photo_i_phase phase)
 {
+    if (phase==Z72_PHOTO_I_CLOSING) z72_i_menu_item_tiles_release();
+    else z72_i_menu_item_tiles_refresh();
     for (z72_u32 i=0;i<photo_count;++i)
         if (photo_clients[i]->notify) photo_clients[i]->notify(phase);
 }
@@ -130,7 +134,12 @@ int z72_i_menu_prepare(void)
             setting_direction_map=photo->map_setting_direction;
         }
     }
-    if (z72_photo_af_count()>Z72_AF_NATIVE) clients[0]=&z72_photo_af_i;
+    if (!z72_i_menu_items_prepare()) return 0;
+    /* Item tiles redraw on every phase. */
+    observes_photo |= z72_i_menu_items_registered();
+    /* Item panels are drawn and driven through the photo AF picker's private copy. */
+    if (z72_i_menu_items_registered() && !z72_i_menu_item_panel_prepare()) return 0;
+    if (z72_photo_af_count()>Z72_AF_NATIVE || z72_i_menu_items_registered()) clients[0]=&z72_photo_af_i;
     if ((clients[0] || clients[1] || observes_photo || consumes_photo) &&
         WORD(INPUT_SLOT)!=(z72_u32)Z72_I_NATIVE_INPUT) return 0;
     if ((clients[0] || clients[1]) && WORD(EVENT_SLOT)!=(z72_u32)Z72_I_NATIVE_EVENT) return 0;
@@ -138,7 +147,6 @@ int z72_i_menu_prepare(void)
         WORD(CLOSE_SLOT)!=(z72_u32)NATIVE_CLOSE)) return 0;
     if ((observes_photo || clients[1]) && WORD(UPDATE_SLOT)!=(z72_u32)NATIVE_UPDATE) return 0;
     if (handles_picture_key && WORD(PICTURE_KEY_SLOT)!=(z72_u32)Z72_PICTURE_NATIVE_KEY) return 0;
-    if (!z72_i_menu_items_prepare()) return 0;
     return !clients[0] || z72_photo_af_i_prepare();
 }
 
