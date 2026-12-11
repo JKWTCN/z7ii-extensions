@@ -8,6 +8,7 @@
 #include "nef.h"
 #include "native_task.h"
 #include "status_icons.h"
+#include "item_icons.h"
 
 #define WORD PIXEL_WORD
 #define BYTE PIXEL_BYTE
@@ -708,11 +709,15 @@ static const struct z72_photo_capture_events pixel_events={
 };
 
 static z72_u32 status_icon_id;
+/* Images in bind order: one status icon per shot count, then the i-menu item's list icon and badge. */
+enum { STATUS_ICONS=4, ITEM_ICON=STATUS_ICONS, ITEM_BADGE };
 
-static void bind_status_icon(z72_u32 first_label,z72_u32 first_icon)
+static void bind_icons(z72_u32 first_label,z72_u32 first_icon)
 {
     (void)first_label;
     status_icon_id=first_icon;
+    pixel_i_menu_item.icon=first_icon+ITEM_ICON;
+    pixel_i_menu_item.tile_icon=first_icon+ITEM_BADGE;
 }
 
 static z72_u32 status_icon(void)
@@ -721,14 +726,17 @@ static z72_u32 status_icon(void)
     return status_icon_id+pixel_setting(PIXEL_COUNT);
 }
 
-static const struct z72_icon_resource status_images[]={
+static const struct z72_icon_resource images[]={
     {0,sizeof(status_pixel_4),{0,0},status_pixel_4},
     {0,sizeof(status_pixel_8),{0,0},status_pixel_8},
     {0,sizeof(status_pixel_16),{0,0},status_pixel_16},
     {0,sizeof(status_pixel_32),{0,0},status_pixel_32},
+    {0x100,sizeof(pixel_item),{0,0},pixel_item},
+    {0x100,sizeof(pixel_item_badge),{0,0},pixel_item_badge},
 };
-static const struct z72_menu_resources status_resources={
-    .icons=sizeof(status_images)/sizeof(*status_images),.images=status_images,.bind=bind_status_icon
+_Static_assert(sizeof(images)/sizeof(*images)==ITEM_BADGE+1,"Images follow the bind order");
+static const struct z72_menu_resources resources={
+    .icons=sizeof(images)/sizeof(*images),.images=images,.bind=bind_icons
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_pixel_shift={
@@ -736,5 +744,5 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_pixel_shift={
     .setup=&pixel_shift_menu,.consume_shutter=pixel_shutter_event,.owns_photo_capture=pixel_owns_photo,
     .show_capture_review=pixel_review_update,.photo_events=&pixel_events,
     .update_live=pixel_before_live,.after_live=pixel_after_live,
-    .resources=&status_resources,.photo_status_icon=status_icon
+    .resources=&resources,.photo_status_icon=status_icon,.i_menu_item=&pixel_i_menu_item
 };

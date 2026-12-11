@@ -3,6 +3,7 @@
 #define Z72_PIXEL_SHIFT_H
 
 #include "features.h"
+#include "i_menu_items.h"
 #include "pixel_grid.h"
 
 #define PIXEL_LOAD(var) __atomic_load_n(&(var),__ATOMIC_ACQUIRE)
@@ -35,15 +36,20 @@ enum pixel_text {
     PIXEL_CAL_CAPTURE_TEXT, PIXEL_CAL_FIT_TEXT, PIXEL_CAL_VERIFY_TEXT, PIXEL_CAL_CARD_TEXT,
     PIXEL_CAL_MANUAL_TEXT, PIXEL_CAL_CANCELLED_TEXT, PIXEL_CAL_LOG_TEXT, PIXEL_CAL_SAVED_LOG_TEXT,
     PIXEL_CAL_RESTORE_TEXT, PIXEL_HUD_PREPARE, PIXEL_HUD_CAPTURE, PIXEL_HUD_ANALYZE,
-    PIXEL_HUD_WRITE=PIXEL_HUD_CAPTURE+8, PIXEL_LABEL_COUNT
+    PIXEL_HUD_WRITE=PIXEL_HUD_CAPTURE+8,
+    /* Short mode texts for the i-menu panel's tiles, in the mode page's order. */
+    PIXEL_I_REPEAT_TEXT, PIXEL_I_ONE_TEXT, PIXEL_I_OFF_TEXT, PIXEL_LABEL_COUNT
 };
 
 extern const struct z72_feature_setup pixel_shift_menu;
+extern __attribute__((visibility("hidden"))) struct z72_i_menu_item pixel_i_menu_item;
 
 void pixel_load_settings(void);
 int pixel_repeat_saved(void);
 z72_u32 pixel_setting(z72_u32 field);
 int pixel_save_setting(z72_u32 field,z72_u32 value);
+/* Saves PIXEL_OFF, PIXEL_ONE or PIXEL_REPEAT, starting the capture tasks first when on. */
+int pixel_select_mode(z72_u32 mode);
 void pixel_restore_repeat(void);
 void pixel_finish_single(void);
 

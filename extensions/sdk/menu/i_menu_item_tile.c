@@ -4,7 +4,8 @@
  * widget's painter is swapped for one that draws the item's value text in the
  * same pass and focus colours, as Flexible Color does for its Picture Control
  * tile, plus the item's corner icon. The swap is
- * undone whenever the tile stops showing the item. */
+ * undone whenever the tile stops showing the item. While the tile has the
+ * cursor, the root's name bar shows the item's name instead of Choose image area's. */
 #include "i_menu_item_tile.h"
 #include "i_menu_items.h"
 
@@ -18,11 +19,14 @@ enum {
     I_MENU_STATE=0xb1821964u, ROOT_VARIANT=0x31,
     /* Tile records, 200 bytes per tile: +0 tile widget, +8 value icon widget. */
     RECORDS=0xb20970b0u, SECOND_PLANE_RECORDS=0xb2097a10u, RECORD_BYTES=200, SECOND_PLANE_ROOT=0xb18242ecu,
-    SLOTS=12, NO_CHOICE=0xffffffffu,
-    /* A dynamic text slot no other feature or the photo i menu uses. */
-    TEXT_SLOT=297u, TEXT_STYLE=4u, TEXT_KIND=2u, ICON_KIND=0u,
+    SLOTS=12, PLANES=2, ITEMS=Z72_I_MENU_MAX_ITEMS, NO_CHOICE=0xffffffffu,
+    /* One dynamic text slot per item, 281-284, which no feature or the photo i menu uses. */
+    FIRST_TEXT_SLOT=281u, TEXT_STYLE=4u, TEXT_KIND=2u, ICON_KIND=0u,
     CORNER_WIDTH=18u, CORNER_HEIGHT=12u
 };
+/* The root's name bar, page entry 0: a text widget the native code fills
+ * from the focused tile's function, which items borrow from Choose image area. */
+enum { NAME_WIDGET=0x8000u, CONTENT=8, CONTENT_KIND=0xc, TEXT_ID_KIND=1u };
 /* Widget fields. */
 enum { PARENT=0x48, PAINTER=0x4c, DIRTY=0x44, VISIBLE=0x28, STYLE=0x34, STYLE_BYTES=16, LEFT=0x10, RIGHT=0x14,
        TEXT_LEFT=0x98, TEXT_RIGHT=0x9c, WIDGET_BYTES=0x120 };
@@ -31,7 +35,7 @@ static struct item_tile {
     u32 icon,painter,choice;
     int corner_shown;
     u32 text[WIDGET_BYTES/4],corner[WIDGET_BYTES/4];
-} tiles[2];
+} tiles[PLANES][ITEMS];
 
 static u32 draw(u32 widget,u32 predicate);
 
@@ -66,14 +70,15 @@ static u32 paint(u32 *own,u32 widget,u32 predicate)
 /* Draws in the native icon's pass, with its current focus palette. */
 static u32 draw(u32 widget,u32 predicate)
 {
-    for (u32 plane=0;plane<2;++plane) {
-        struct item_tile *tile=&tiles[plane];
-        if (tile->icon!=widget) continue;
-        if (!WORD(widget+VISIBLE)) return CALL(tile->painter,u32,u32,u32)(widget,predicate);
-        u32 drawn=paint(tile->text,widget,predicate);
-        if (tile->corner_shown) paint(tile->corner,widget,predicate);
-        return drawn;
-    }
+    for (u32 plane=0;plane<PLANES;++plane)
+        for (u32 item=0;item<ITEMS;++item) {
+            struct item_tile *tile=&tiles[plane][item];
+            if (tile->icon!=widget) continue;
+            if (!WORD(widget+VISIBLE)) return CALL(tile->painter,u32,u32,u32)(widget,predicate);
+            u32 drawn=paint(tile->text,widget,predicate);
+            if (tile->corner_shown) paint(tile->corner,widget,predicate);
+            return drawn;
+        }
     return 0;
 }
 
@@ -108,8 +113,9 @@ static int apply(u32 root,struct item_tile *tile,u32 record,const struct z72_i_m
     reset(tile);
     u32 painter=WORD(icon+PAINTER);
     if (!painter || painter==(u32)draw) return 0;
-    CALL(0x10636a07u,void,const char *,u32,u32)(item->value_text(choice),TEXT_SLOT,TEXT_STYLE);
-    build(tile->text,TEXT_SLOT,TEXT_KIND,left,right,parent);
+    u32 text_slot=FIRST_TEXT_SLOT+z72_i_menu_items_index(item);
+    CALL(0x10636a07u,void,const char *,u32,u32)(item->value_text(choice),text_slot,TEXT_STYLE);
+    build(tile->text,text_slot,TEXT_KIND,left,right,parent);
     tile->text[TEXT_LEFT/4]=left;
     tile->text[TEXT_RIGHT/4]=right;
     if (item->tile_icon) {
@@ -127,6 +133,19 @@ static int apply(u32 root,struct item_tile *tile,u32 record,const struct z72_i_m
     return 1;
 }
 
+/* Runs after every input and update, so it follows the cursor onto the item's tile. */
+static int show_focused_name(u32 root)
+{
+    const struct z72_i_menu_item *item=z72_i_menu_items_focused();
+    if (!item) return 0;
+    u32 name=CALL(0x10635cefu,u32,u32,u32)(NAME_WIDGET,root),text=z72_i_menu_items_name(item);
+    if (!ram(name) || WORD(name+PARENT)!=root || WORD(name+CONTENT_KIND)!=TEXT_ID_KIND ||
+        !text || WORD(name+CONTENT)==text) return 0;
+    WORD(name+CONTENT)=text;
+    WORD(name+DIRTY)=1;
+    return 1;
+}
+
 static int root_shown(void)
 {
     u32 app=BYTE(ACTIVE_APP),variant=BYTE(I_MENU_STATE+1);
@@ -141,20 +160,25 @@ void z72_i_menu_item_tiles_refresh(void)
     u32 root=CALL(0x1060d027u,u32,void)();
     if (!root) return;
     u32 plane=root==WORD(SECOND_PLANE_ROOT);
-    struct item_tile *tile=&tiles[plane];
-    int changed=0,found=0;
-    for (u32 i=0;i<SLOTS && !found;++i) {
+    int changed=0,found[ITEMS]={0};
+    for (u32 i=0;i<SLOTS;++i) {
         const struct z72_i_menu_item *item=z72_i_menu_items_in_tile(i);
         if (!item) continue;
-        found=1;
-        changed=apply(root,tile,(plane ? SECOND_PLANE_RECORDS : RECORDS)+RECORD_BYTES*i,item);
+        /* An item shows its own look in its first slot only. */
+        u32 index=z72_i_menu_items_index(item);
+        if (found[index]) continue;
+        found[index]=1;
+        changed|=apply(root,&tiles[plane][index],(plane ? SECOND_PLANE_RECORDS : RECORDS)+RECORD_BYTES*i,item);
     }
-    if (!found) changed=reset(tile);
+    for (u32 index=0;index<ITEMS;++index)
+        if (!found[index]) changed|=reset(&tiles[plane][index]);
+    changed|=show_focused_name(root);
     if (changed) CALL(0x10635cf7u,void,u32,u32)(root,0x106355dbu);
 }
 
 /* The tiles' widgets go with the i menu. */
 void z72_i_menu_item_tiles_release(void)
 {
-    for (u32 plane=0;plane<2;++plane) reset(&tiles[plane]);
+    for (u32 plane=0;plane<PLANES;++plane)
+        for (u32 index=0;index<ITEMS;++index) reset(&tiles[plane][index]);
 }

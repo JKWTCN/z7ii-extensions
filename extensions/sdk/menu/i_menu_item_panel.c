@@ -139,14 +139,14 @@ static void build_tiles(struct panel_page *out,u32 stock_tile,u32 count,u32 firs
 
 static void build(struct panel_page *out,u32 stock_entries,const struct z72_i_menu_item *item)
 {
-    u32 count=item->choice_count,first_text=z72_i_menu_items_first_choice_text(item);
+    u32 count=item->choice_count;
     out->header[0]=IMAGE_AREA_SCENE|(LAYOUT<<8);
     out->header[1]=(u32)out->entries;
     out->header[2]=count+2;
-    build_title(out,WORD(stock_entries),count,first_text);
+    build_title(out,WORD(stock_entries),count,z72_i_menu_items_first_choice_text(item));
     out->entries[0][0]=(u32)out->title;
     out->entries[0][1]=WORD(stock_entries+4);
-    build_tiles(out,WORD(stock_entries+STOCK_FIRST_TILE*8),count,first_text);
+    build_tiles(out,WORD(stock_entries+STOCK_FIRST_TILE*8),count,z72_i_menu_items_first_tile_text(item));
     copy_words(out->entries[count+1],stock_entries+STOCK_FOOTER*8,2);
 }
 

@@ -20,5 +20,8 @@ enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *si
 enum z72_inline_result z72_inline_entry_restore(const struct z72_inline_site *site,z72_u32 target);
 /* Replaces one aligned literal-pool word holding expected; ready if it already holds value. */
 enum z72_inline_result z72_inline_literal_install(z72_u32 address,z72_u32 expected,z72_u32 value);
+/* Replaces four instruction bytes holding expected, with the other core parked;
+ * ready if they already hold value. Swap expected and value to restore. */
+enum z72_inline_result z72_inline_code_install(z72_u32 address,z72_u32 expected,z72_u32 value);
 
 #endif

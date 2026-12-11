@@ -125,6 +125,53 @@ static void write_site(u32 address,u32 value)
     publish(writable,4);
 }
 
+/* Runs change_code with interrupts masked and the other core parked, so
+ * neither core executes the code being changed. */
+static enum z72_inline_result with_peer_parked(enum z72_inline_result (*change_code)(const void *),
+                                               const void *context)
+{
+    if (__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) return Z72_INLINE_BUSY;
+    u32 saved=mask_interrupts();
+    u32 token=(++sequence)<<3;
+    enum z72_inline_result result=Z72_INLINE_BUSY;
+    if (park(token)) {
+        result=change_code(context);
+        /* A branch island lives with its callback. A peer interrupted after
+         * taking the branch can still finish it after restoration. */
+        __atomic_store_n(&state,token|RELEASE,__ATOMIC_RELEASE);
+        while (__atomic_load_n(&state,__ATOMIC_ACQUIRE)!=(token|FINISHED)) {}
+    }
+    restore_interrupts(saved);
+    __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
+    return result;
+}
+
+struct branch_change {
+    const struct z72_inline_site *patch;
+    u32 target,previous,next;
+    int install;
+};
+
+static enum z72_inline_result change_branch(const void *context)
+{
+    const struct branch_change *change=context;
+    const u32 site=change->patch->site,island=change->patch->island,target=change->target;
+    int bridge=same(island,LOAD_PC) && same(island+4u,target);
+    if (!same(site,change->previous) || !same(site+4u,change->patch->continuation) ||
+        !(bridge || (change->install && same(island,0) && same(island+4u,0))))
+        return Z72_INLINE_MISMATCH;
+    if (!bridge) {
+        WORD(alias(island+4u))=target;
+        WORD(alias(island))=LOAD_PC;
+        publish(alias(island),8);
+        if (!same(island,LOAD_PC) || !same(island+4u,target)) return Z72_INLINE_MISMATCH;
+    }
+    write_site(site,change->next);
+    if (same(site,change->next)) return Z72_INLINE_READY;
+    write_site(site,change->previous);
+    return Z72_INLINE_MISMATCH;
+}
+
 static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 target,int install,int link)
 {
     const u32 site=patch->site,island=patch->island;
@@ -138,37 +185,30 @@ static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 tar
 
     /* The entire checked code cache fits within the signed branch range. */
     const u32 redirect=branch(site,island,link);
-    const u32 previous=install ? patch->original : redirect;
-    const u32 next=install ? redirect : patch->original;
-    if (__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) return Z72_INLINE_BUSY;
-    u32 saved=mask_interrupts();
-    u32 token=(++sequence)<<3;
-    enum z72_inline_result result=Z72_INLINE_BUSY;
-    if (park(token)) {
-        result=Z72_INLINE_MISMATCH;
-        int bridge=same(island,LOAD_PC) && same(island+4u,target);
-        if (same(site,previous) && same(site+4u,patch->continuation) &&
-            (bridge || (install && same(island,0) && same(island+4u,0)))) {
-            if (!bridge) {
-                WORD(alias(island+4u))=target;
-                WORD(alias(island))=LOAD_PC;
-                publish(alias(island),8);
-                bridge=same(island,LOAD_PC) && same(island+4u,target);
-            }
-            if (bridge) {
-                write_site(site,next);
-                if (same(site,next)) result=Z72_INLINE_READY;
-                else write_site(site,previous);
-            }
-        }
-        /* The branch island lives with the callback. A peer interrupted
-         * after taking the branch can still finish it after restoration. */
-        __atomic_store_n(&state,token|RELEASE,__ATOMIC_RELEASE);
-        while (__atomic_load_n(&state,__ATOMIC_ACQUIRE)!=(token|FINISHED)) {}
-    }
-    restore_interrupts(saved);
-    __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
-    return result;
+    const struct branch_change change={
+        patch,target,install ? patch->original : redirect,install ? redirect : patch->original,install
+    };
+    return with_peer_parked(change_branch,&change);
+}
+
+struct word_change { u32 address,expected,value; };
+
+static enum z72_inline_result change_word(const void *context)
+{
+    const struct word_change *change=context;
+    if (!same(change->address,change->expected)) return Z72_INLINE_MISMATCH;
+    write_site(change->address,change->value);
+    if (same(change->address,change->value)) return Z72_INLINE_READY;
+    write_site(change->address,change->expected);
+    return Z72_INLINE_MISMATCH;
+}
+
+enum z72_inline_result z72_inline_code_install(u32 address,u32 expected,u32 value)
+{
+    if ((address&1u) || !code_table() || !mapped(address) || !mapped(address+3u)) return Z72_INLINE_MISMATCH;
+    if (same(address,value)) return Z72_INLINE_READY;
+    const struct word_change change={address,expected,value};
+    return with_peer_parked(change_word,&change);
 }
 
 /* A literal-pool word is read as data, so one aligned store through the

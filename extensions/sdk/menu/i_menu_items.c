@@ -5,7 +5,8 @@
  * - the f1 Customize i menu list page (a RAM record) gets one row per item,
  *   whose handler writes the item number into the slot being edited;
  * - the f1 item table {item, name, icon, list row} draws the slot overview
- *   and places the list cursor; it is reached through one literal-pool word;
+ *   and places the list cursor; it is reached through one literal-pool word,
+ *   and its lookup's entry count is patched in the code;
  * - the photo item list {item, tile kind, function} turns slots into live
  *   i-menu tiles; its per-mode descriptors are reached through two literals.
  * An item's tile is Choose image area's tile kind and function, so OK opens
@@ -22,10 +23,7 @@ typedef z72_u32 u32;
 #define BYTE(a) (*(volatile unsigned char *)(a))
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
-/* The f1 item table holds 49 entries, a count fixed in its lookup code. Entry
- * 48 is item 58, absent from both the photo and movie lists, so it is the
- * one entry an item can take. More items need that lookup replaced. */
-enum { MAX_ITEMS=1, SLOTS=12, ROW_WORDS=7, ROW_EVENTS=15, EVENT_WORDS=4 };
+enum { MAX_ITEMS=Z72_I_MENU_MAX_ITEMS, SLOTS=12, ROW_WORDS=7, ROW_EVENTS=15, EVENT_WORDS=4 };
 enum {
     CUSTOMIZE_PAGE=0xb1850b34u, CUSTOMIZE_ROWS=0x116e1bfcu, CUSTOMIZE_MAPS=0x1171e8bcu,
     CUSTOMIZE_ROW_COUNT=39, CUSTOMIZE_VISIBLE=7, PAGE_ROWS=3, PAGE_MAPS=4, PAGE_SHAPE=5,
@@ -34,9 +32,15 @@ enum {
     /* The slot being edited (0-11) and the photo slot table {.., u16 setting at +4, ..}. */
     EDITED_SLOT=0xb1825064u, SLOT_TABLE=0x10957f54u, SLOT_ENTRY_BYTES=12, SLOT_SETTING_OFFSET=4
 };
+/* The f1 item table {item, name, icon, list rows} is searched by 106c1ace,
+ * whose `cmp r1,#0x31` fixes the entry count; a miss returns the last entry,
+ * item 58, which neither list offers. The copy keeps that fallback last, after
+ * the registered items, and the count is patched to match. */
 enum {
     ITEM_TABLE=0x10957fe4u, ITEM_TABLE_LITERAL=0x106c1eccu, ITEM_TABLE_COUNT=49,
-    SPARE_ENTRY=48, SPARE_ITEM=58, NO_ROW=0x274cu, BORROWED_ITEM=7,
+    FALLBACK_ENTRY=ITEM_TABLE_COUNT-1, FALLBACK_ITEM=58, NO_ROW=0x274cu, BORROWED_ITEM=7,
+    /* `cmp r1,#count` then `blt` back to the loop, as one aligned word. */
+    COUNT_CHECK=0x106c1ae4u, COUNT_CHECK_CODE=0xdbf62900u,
     /* The lookup code also reaches the photo slot table just before the item table. */
     SLOT_TABLE_WORDS=(ITEM_TABLE-SLOT_TABLE)/4
 };
@@ -68,7 +72,7 @@ static struct {
 } customize;
 static struct {
     u32 slots[SLOT_TABLE_WORDS];
-    u32 entries[ITEM_TABLE_COUNT][ENTRY_WORDS];
+    u32 entries[ITEM_TABLE_COUNT+MAX_ITEMS][ENTRY_WORDS];
 } item_table;
 static u32 descriptors[MODES][DESCRIPTOR_WORDS];
 static u32 photo_list[PHOTO_LIST_COUNT+MAX_ITEMS][LIST_WORDS];
@@ -92,7 +96,13 @@ static u32 choose(u32 index)
 }
 
 static u32 choose0(void) { return choose(0); }
-static u32 (*const choosers[MAX_ITEMS])(void)={choose0};
+static u32 choose1(void) { return choose(1); }
+static u32 choose2(void) { return choose(2); }
+static u32 choose3(void) { return choose(3); }
+static u32 (*const choosers[])(void)={choose0,choose1,choose2,choose3};
+_Static_assert(sizeof(choosers)/sizeof(*choosers)==MAX_ITEMS,"Every item needs a row handler");
+
+static u32 count_check(u32 count) { return COUNT_CHECK_CODE|count; }
 
 static const volatile u32 *photo_entry(u32 item)
 {
@@ -138,11 +148,12 @@ static int tables_are_stock(void)
 {
     const volatile u32 *page=(const volatile u32 *)CUSTOMIZE_PAGE;
     const volatile u32 *first_map=(const volatile u32 *)WORD(CUSTOMIZE_MAPS);
-    const volatile u32 *spare=(const volatile u32 *)ITEM_TABLE+SPARE_ENTRY*ENTRY_WORDS;
+    const volatile u32 *fallback=(const volatile u32 *)ITEM_TABLE+FALLBACK_ENTRY*ENTRY_WORDS;
     if (page[PAGE_ROWS]!=CUSTOMIZE_ROWS || page[PAGE_MAPS]!=CUSTOMIZE_MAPS ||
         page[PAGE_SHAPE]!=((CUSTOMIZE_VISIBLE<<16)|CUSTOMIZE_ROW_COUNT) ||
         first_map[HANDLER_EVENT*EVENT_WORDS+1]!=FIRST_ROW_HANDLER ||
-        WORD(ITEM_TABLE_LITERAL)!=ITEM_TABLE || spare[ENTRY_ITEM]!=SPARE_ITEM || spare[ENTRY_ICON]) return 0;
+        WORD(ITEM_TABLE_LITERAL)!=ITEM_TABLE || WORD(COUNT_CHECK)!=count_check(ITEM_TABLE_COUNT) ||
+        fallback[ENTRY_ITEM]!=FALLBACK_ITEM || fallback[ENTRY_ICON]) return 0;
     for (u32 i=0;i<DESCRIPTOR_LITERALS;++i) if (WORD(descriptor_literals[i])!=DESCRIPTORS) return 0;
     for (u32 mode=0;mode<PHOTO_MODES;++mode) {
         const volatile u32 *descriptor=(const volatile u32 *)DESCRIPTORS+mode*DESCRIPTOR_WORDS;
@@ -178,13 +189,16 @@ static void build_customize_rows(void)
 static void build_item_table(void)
 {
     copy_words(item_table.slots,(const volatile u32 *)SLOT_TABLE,SLOT_TABLE_WORDS);
-    copy_words(item_table.entries[0],(const volatile u32 *)ITEM_TABLE,ITEM_TABLE_COUNT*ENTRY_WORDS);
-    const struct registered_item *own=&registered[0];
-    u32 *entry=item_table.entries[SPARE_ENTRY];
-    entry[ENTRY_ITEM]=own->item->item;
-    entry[ENTRY_LABEL]=own->label;
-    entry[ENTRY_ICON]=own->item->icon;
-    entry[ENTRY_ROWS]=((u32)NO_ROW<<16)|FIRST_ROW_ID; /* Movie row, photo row. */
+    copy_words(item_table.entries[0],(const volatile u32 *)ITEM_TABLE,FALLBACK_ENTRY*ENTRY_WORDS);
+    for (u32 i=0;i<registered_count;++i) {
+        u32 *entry=item_table.entries[FALLBACK_ENTRY+i];
+        entry[ENTRY_ITEM]=registered[i].item->item;
+        entry[ENTRY_LABEL]=registered[i].label;
+        entry[ENTRY_ICON]=registered[i].item->icon;
+        entry[ENTRY_ROWS]=((u32)NO_ROW<<16)|(FIRST_ROW_ID+i); /* Movie row, photo row. */
+    }
+    copy_words(item_table.entries[FALLBACK_ENTRY+registered_count],
+        (const volatile u32 *)ITEM_TABLE+FALLBACK_ENTRY*ENTRY_WORDS,ENTRY_WORDS);
 }
 
 static void build_photo_list(void)
@@ -204,6 +218,8 @@ static void build_photo_list(void)
     }
 }
 
+/* The copy is longer than the stock table, so the stock count stays in
+ * bounds until the patched one is in place. */
 static int redirect_tables(void)
 {
     if (z72_inline_literal_install(ITEM_TABLE_LITERAL,ITEM_TABLE,(u32)item_table.entries)!=Z72_INLINE_READY)
@@ -220,9 +236,13 @@ static void restore_tables(void)
 {
     for (u32 i=0;i<DESCRIPTOR_LITERALS;++i)
         z72_inline_literal_install(descriptor_literals[i],(u32)descriptors,DESCRIPTORS);
+    z72_inline_code_install(COUNT_CHECK,count_check(ITEM_TABLE_COUNT+registered_count),
+        count_check(ITEM_TABLE_COUNT));
     z72_inline_literal_install(ITEM_TABLE_LITERAL,(u32)item_table.entries,ITEM_TABLE);
     registered_count=0;
 }
+
+static int count_patch_pending;
 
 void z72_i_menu_items_publish(void)
 {
@@ -235,10 +255,29 @@ void z72_i_menu_items_publish(void)
         restore_tables();
         return;
     }
+    count_patch_pending=1;
+}
+
+static void publish_customize_rows(void)
+{
     volatile u32 *page=(volatile u32 *)CUSTOMIZE_PAGE;
     page[PAGE_ROWS]=(u32)customize.rows;
     page[PAGE_MAPS]=(u32)customize.maps;
     page[PAGE_SHAPE]=(CUSTOMIZE_VISIBLE<<16)|(CUSTOMIZE_ROW_COUNT+registered_count);
+}
+
+/* The count patch parks the other core, which can be busy at startup, so it
+ * is retried from the live pass. The f1 list offers the items only once the
+ * lookup covers them all. */
+void z72_i_menu_items_update(void)
+{
+    if (!count_patch_pending) return;
+    enum z72_inline_result result=z72_inline_code_install(COUNT_CHECK,count_check(ITEM_TABLE_COUNT),
+        count_check(ITEM_TABLE_COUNT+registered_count));
+    if (result==Z72_INLINE_BUSY) return;
+    count_patch_pending=0;
+    if (result==Z72_INLINE_READY) publish_customize_rows();
+    else restore_tables();
 }
 
 int z72_i_menu_items_registered(void) { return registered_count!=0; }
@@ -250,13 +289,30 @@ const struct z72_i_menu_item *z72_i_menu_items_in_tile(u32 tile)
     return found ? found->item : 0;
 }
 
+u32 z72_i_menu_items_index(const struct z72_i_menu_item *item)
+{
+    return (u32)(find_item(item->item)-registered);
+}
+
+u32 z72_i_menu_items_name(const struct z72_i_menu_item *item)
+{
+    const struct registered_item *found=find_item(item->item);
+    return found ? found->label : 0;
+}
+
 u32 z72_i_menu_items_first_choice_text(const struct z72_i_menu_item *item)
 {
     const struct registered_item *found=find_item(item->item);
     return found ? found->label+item->first_choice_label : 0;
 }
 
-static const struct z72_i_menu_item *focused_item(void)
+u32 z72_i_menu_items_first_tile_text(const struct z72_i_menu_item *item)
+{
+    const struct registered_item *found=find_item(item->item);
+    return found ? found->label+item->first_tile_label : 0;
+}
+
+const struct z72_i_menu_item *z72_i_menu_items_focused(void)
 {
     if (WORD(SHOOTING_MODE) || BYTE(I_MENU_PAGE)!=I_MENU_ROOT) return 0;
     return z72_i_menu_items_in_tile(CALL(FOCUSED_TILE,u32,void)());
@@ -267,7 +323,7 @@ static const struct z72_i_menu_item *focused_item(void)
 int z72_i_menu_items_consume_input(u32 key,u32 *result)
 {
     if (key<DIAL_FIRST_KEY || key>DIAL_LAST_KEY) return 0;
-    const struct z72_i_menu_item *item=focused_item();
+    const struct z72_i_menu_item *item=z72_i_menu_items_focused();
     if (!item) return 0;
     u32 choice=item->current();
     if (key==DIAL_FIRST_KEY || key==DIAL_LAST_KEY) choice=(choice ? choice : item->choice_count)-1;

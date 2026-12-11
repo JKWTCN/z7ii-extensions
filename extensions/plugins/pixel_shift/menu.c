@@ -128,9 +128,18 @@ static u32 back(u32 a,u32 b,u32 c,u32 d)
     return show(view>=X_STEP ? CALIBRATION : ROOT);
 }
 
+int pixel_select_mode(u32 mode)
+{
+    if (mode!=PIXEL_OFF && !pixel_start_tasks()) return 0;
+    if (!pixel_save_setting(PIXEL_MODE,mode)) return 0;
+    pixel_refresh_menu();
+    return 1;
+}
+
 static u32 pick(u32 row)
 {
     if (row>=pages[view].count) return 1;
+    if (view==MODE) return pixel_select_mode(PIXEL_REPEAT-row) ? show(ROOT) : 1;
     if (view==ROOT) {
         root_row=row;
         if (row==ROOT_MERGE_ROW) return z72_pixel_merge_open(views[ROOT].header,callbacks);
@@ -142,12 +151,10 @@ static u32 pick(u32 row)
         return pixel_calibration_select(row==2) ? show(CALIBRATION) : 1;
     }
     u32 field=view>=X_STEP ? PIXEL_X+view-X_STEP : view-MODE;
-    u32 value=view==MODE ? PIXEL_REPEAT-row : row;
     u32 previous=pixel_setting(field);
-    if (view==MODE && value!=PIXEL_OFF && !pixel_start_tasks()) return 1;
-    if (view!=MODE && pixel_running()) return 1;
-    if (!pixel_save_setting(field,value)) return 1;
-    if (field==PIXEL_COUNT && value!=previous) pixel_calibration_cancel();
+    if (pixel_running()) return 1;
+    if (!pixel_save_setting(field,row)) return 1;
+    if (field==PIXEL_COUNT && row!=previous) pixel_calibration_cancel();
     pixel_refresh_menu();
     return show(view>=X_STEP ? CALIBRATION : ROOT);
 }
@@ -226,7 +233,8 @@ static const unsigned short *label(u32 language,u32 index)
             u"Calibration CSV failed",u"Grid saved, CSV failed",u"Restore settings failed",
             u"Preparing calibration",u"Cal. 1/4 Shooting",u"Cal. 1/4 Analyzing",u"Cal. 2/4 Shooting",
             u"Cal. 2/4 Analyzing",u"Cal. 3/4 Shooting",u"Cal. 3/4 Analyzing",u"Cal. 4/4 Shooting",
-            u"Cal. 4/4 Analyzing",u"Saving calibration log"
+            u"Cal. 4/4 Analyzing",u"Saving calibration log",
+            u"On",u"Once",u"Off"
         },
         {
             u"像素变化拍摄",u"像素变化拍摄模式",u"拍摄张数",u"开始拍摄延迟",u"拍摄间隔",
@@ -239,7 +247,8 @@ static const unsigned short *label(u32 language,u32 index)
             u"标定 CSV 写入失败",u"标定已保存，CSV 写入失败",u"拍摄设置恢复失败",
             u"准备自动标定",u"标定 1/4 拍摄中",u"标定 1/4 分析中",u"标定 2/4 拍摄中",
             u"标定 2/4 分析中",u"标定 3/4 拍摄中",u"标定 3/4 分析中",u"标定 4/4 拍摄中",
-            u"标定 4/4 分析中",u"正在写入标定记录"
+            u"标定 4/4 分析中",u"正在写入标定记录",
+            u"连续",u"单组",u"关闭"
         },
         {
             u"像素變化拍攝",u"像素變化拍攝模式",u"拍攝張數",u"開始拍攝延遲",u"拍攝間隔",
@@ -252,7 +261,8 @@ static const unsigned short *label(u32 language,u32 index)
             u"標定 CSV 寫入失敗",u"標定已儲存，CSV 寫入失敗",u"拍攝設定恢復失敗",
             u"準備自動標定",u"標定 1/4 拍攝中",u"標定 1/4 分析中",u"標定 2/4 拍攝中",
             u"標定 2/4 分析中",u"標定 3/4 拍攝中",u"標定 3/4 分析中",u"標定 4/4 拍攝中",
-            u"標定 4/4 分析中",u"正在寫入標定記錄"
+            u"標定 4/4 分析中",u"正在寫入標定記錄",
+            u"連續",u"單組",u"關閉"
         }
     };
     return labels[language][index];
@@ -264,6 +274,27 @@ static const unsigned short font_labels[]={
 };
 static const struct z72_menu_font font={
     glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,sizeof(font_labels)/sizeof(*font_labels)
+};
+
+/* The i-menu choices follow the mode page: On (continuous), On (single set), Off. */
+enum { ITEM_CHOICES=PIXEL_REPEAT+1 };
+_Static_assert(PIXEL_OFF_TEXT-PIXEL_REPEAT_TEXT==PIXEL_REPEAT-PIXEL_OFF &&
+    PIXEL_I_OFF_TEXT-PIXEL_I_REPEAT_TEXT==PIXEL_REPEAT-PIXEL_OFF,"Mode texts follow the choice order");
+
+static u32 item_choice(void) { return PIXEL_REPEAT-pixel_setting(PIXEL_MODE); }
+static void select_item_choice(u32 choice) { pixel_select_mode(PIXEL_REPEAT-choice); }
+
+static const char *item_text(u32 choice)
+{
+    static const char *const texts[ITEM_CHOICES]={"ON","ONCE","OFF"};
+    return texts[choice<ITEM_CHOICES ? choice : PIXEL_REPEAT-PIXEL_OFF];
+}
+
+/* Icons are bound before the i-menu item is registered. */
+__attribute__((visibility("hidden"))) struct z72_i_menu_item pixel_i_menu_item={
+    .item=Z72_I_MENU_FIRST_ITEM+1,
+    .choice_count=ITEM_CHOICES,.first_choice_label=PIXEL_REPEAT_TEXT,.first_tile_label=PIXEL_I_REPEAT_TEXT,
+    .current=item_choice,.select=select_item_choice,.value_text=item_text
 };
 
 const struct z72_feature_setup pixel_shift_menu={

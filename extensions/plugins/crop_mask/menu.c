@@ -113,7 +113,7 @@ static const char *ratio_text(u32 ratio) { return crop_ratios[ratio<CROP_RATIO_C
 /* Icons are bound before the i-menu item is registered. */
 __attribute__((visibility("hidden"))) struct z72_i_menu_item crop_mask_i_menu_item={
     .item=Z72_I_MENU_FIRST_ITEM,
-    .choice_count=CROP_RATIO_COUNT,.first_choice_label=FIRST_CHOICE,
+    .choice_count=CROP_RATIO_COUNT,.first_choice_label=FIRST_CHOICE,.first_tile_label=FIRST_CHOICE,
     .current=current,.select=select_ratio,.value_text=ratio_text
 };
 

@@ -5,6 +5,7 @@
 #include "movie_options.h"
 #include "feature_labels.h"
 #include "lcd_underlay.h"
+#include "i_menu_items.h"
 
 int z72_features_prepare_hooks(void)
 {
@@ -54,6 +55,7 @@ void z72_features_update_live(void)
         if (feature->update_live) feature->update_live();
     }
     z72_lcd_underlay_update();
+    z72_i_menu_items_update();
 }
 
 z72_u32 z72_feature_label_count(z72_u32 index)
