@@ -4,14 +4,14 @@
 
 **编辑第 2 页：**
 
-1. 在 **设定菜单 → i菜单第2页** 上按 OK。右侧显示 **在f1中编辑**，表示第 2 页已载入自定义设定 **f1 自定义 i 菜单**。
-2. 在 **f1 自定义 i 菜单** 中像编辑第 1 页一样修改各项目。
-3. 退出菜单回到取景后，第 2 页自动保存，f1 恢复为第 1 页。在编辑中再次选择 **设定菜单 → i菜单第2页** 也会立即保存并恢复。
+1. 按住 **i** 打开第 2 页，然后按 **MENU**。
+2. 在自定义设定 **f1 自定义 i 菜单** 中像编辑第 1 页一样修改各项目，此时 f1 显示的是第 2 页。
+3. 退出菜单回到取景后，第 2 页自动保存，f1 恢复为第 1 页。
 
-未编辑过时，第 2 页为相机出厂的 i 菜单项目。保存失败时右侧显示 **失败**。
+从第 1 页或从取景进入菜单时，f1 仍编辑第 1 页。未编辑过时，第 2 页为相机出厂的 i 菜单项目。
 
 - 在第 2 页的项目上按 OK 进入其设定，按 **i** 返回第 2 页。
-- 半按快门、按回放或 MENU 离开第 2 页后，下次回到取景时 i 菜单恢复为第 1 页。
+- 半按快门或按回放离开第 2 页后，i 菜单恢复为第 1 页。
 - 第 2 页打开时关机，下次开机自动恢复第 1 页。
 - 设置保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/IMENU2.CFG`。
 
@@ -25,14 +25,14 @@ Hold the **i** button for about 0.8 s in photo live view to open i menu page 2: 
 
 **To edit page 2:**
 
-1. Press OK on **Setup Menu → i menu page 2**. It shows **Edit in f1**, meaning page 2 is now loaded into Custom Settings **f1 Customize i menu**.
-2. Change the items in **f1 Customize i menu** as you would for page 1.
-3. When you leave the menus for live view, page 2 is saved and f1 shows page 1 again. Selecting **Setup Menu → i menu page 2** again while editing saves and restores at once.
+1. Hold **i** to open page 2, then press **MENU**.
+2. Change the items in Custom Settings **f1 Customize i menu** as you would for page 1. f1 now shows page 2.
+3. When you leave the menus for live view, page 2 is saved and f1 shows page 1 again.
 
-Until you edit it, page 2 holds the camera's factory i-menu items. If saving fails, the row shows **Failed**.
+Menus opened from page 1 or from live view still edit page 1 in f1. Until you edit it, page 2 holds the camera's factory i-menu items.
 
 - Press OK on a page 2 item to open its settings, and press **i** to return to page 2.
-- After leaving page 2 by a half-press, Playback, or MENU, the i menu is back to page 1 the next time live view shows.
+- After leaving page 2 by a half-press or Playback, the i menu is back to page 1.
 - If the camera is turned off with page 2 open, page 1 is restored at the next start.
 - The setting is stored in `EXTENSIONS/IMENU2.CFG` on the card that loaded `Z72APP.BIN`.
 
