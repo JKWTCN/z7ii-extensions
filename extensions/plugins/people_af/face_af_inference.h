@@ -3,6 +3,7 @@
 #define Z72_FACE_AF_INFERENCE_H
 
 #include <stdint.h>
+#include "subject_af_types.h"
 
 enum { FACE_IMAGE_WIDTH=384, FACE_IMAGE_HEIGHT=256, FACE_NET_WIDTH=192, FACE_NET_HEIGHT=128 };
 
@@ -71,9 +72,25 @@ static void face_convolve(const struct face_layer *layer, const int16_t *source,
 #define FACE_AF_CONVOLVE(i,layer,source,width,height,dest) face_convolve(layer,source,width,height,dest)
 #endif
 
+static int face_output(const struct face_layer *head,const int16_t *cell,unsigned channel)
+{
+    int value=head->bias[channel]+(1<<(head->shift-1));
+    const int8_t *weight=head->weights+channel*head->inputs;
+    for (unsigned k=0; k<head->inputs; ++k) value+=cell[k]*weight[k];
+    return value>>head->shift;
+}
+
+static unsigned face_center(const struct face_layer *head,const int16_t *cell,unsigned channel,
+                            unsigned grid,unsigned extent)
+{
+    int offset=face_clamp(face_output(head,cell,channel),-128,128);
+    return face_clamp((int)(grid*16+8)+(offset*16>>8),0,extent-1);
+}
+
 /* Use the grayscale image copied while the original recognition task owns it.
  * Buffers alternate to keep the padded input of every layer independent. */
-static int face_detect(struct face_workspace *work, const unsigned char *frame, struct face_hit *hit)
+static int face_detect(struct face_workspace *work,const unsigned char *frame,
+                       const struct z72_subject_af_roi *roi,struct face_hit *hit)
 {
     face_zero_border(work->odd,FACE_NET_WIDTH,FACE_NET_HEIGHT,1);
     for (unsigned y=0; y<FACE_NET_HEIGHT; ++y) {
@@ -98,18 +115,19 @@ static int face_detect(struct face_workspace *work, const unsigned char *frame, 
     }
 
     const struct face_layer *head=&face_layers[5];
-    const int rounding=1<<(head->shift-1);
     const unsigned stride=(width+2)*head->inputs;
     const int16_t *best=0;
     int peak=-0x7fffffff;
     unsigned bx=0,by=0;
+    int limited=roi->left || roi->top || roi->right!=FACE_IMAGE_WIDTH || roi->bottom!=FACE_IMAGE_HEIGHT;
     for (unsigned y=0; y<height; ++y) {
         const int16_t *cell=work->even+(y+1)*stride+head->inputs;
         for (unsigned x=0; x<width; ++x, cell+=head->inputs) {
-            int score=head->bias[0]+rounding;
-            for (unsigned k=0; k<head->inputs; ++k) score+=cell[k]*head->weights[k];
-            score>>=head->shift;
+            int score=face_output(head,cell,0);
             if (score>peak) {
+                if (limited && (score<FACE_LOGIT_THRESHOLD || !z72_subject_af_contains(roi,
+                    face_center(head,cell,1,x,FACE_IMAGE_WIDTH),face_center(head,cell,2,y,FACE_IMAGE_HEIGHT))))
+                    continue;
                 peak=score;
                 best=cell;
                 bx=x;
@@ -119,18 +137,11 @@ static int face_detect(struct face_workspace *work, const unsigned char *frame, 
     }
     *hit=(struct face_hit){0,0,0,0,peak};
     if (peak<FACE_LOGIT_THRESHOLD) return 0;
-    int values[4];
-    for (unsigned i=0; i<4; ++i) {
-        int value=head->bias[i+1]+rounding;
-        const int8_t *weight=head->weights+(i+1)*head->inputs;
-        for (unsigned k=0; k<head->inputs; ++k) value+=best[k]*weight[k];
-        values[i]=value>>head->shift;
-    }
-    hit->x=face_clamp((int)(bx*16+8)+(face_clamp(values[0],-128,128)*16>>8),0,FACE_IMAGE_WIDTH-1);
-    hit->y=face_clamp((int)(by*16+8)+(face_clamp(values[1],-128,128)*16>>8),0,FACE_IMAGE_HEIGHT-1);
-    unsigned size=face_clamp(values[2],0,256);
+    hit->x=face_center(head,best,1,bx,FACE_IMAGE_WIDTH);
+    hit->y=face_center(head,best,2,by,FACE_IMAGE_HEIGHT);
+    unsigned size=face_clamp(face_output(head,best,3),0,256);
     hit->width=(size*size*FACE_IMAGE_WIDTH)>>16;
-    size=face_clamp(values[3],0,256);
+    size=face_clamp(face_output(head,best,4),0,256);
     hit->height=(size*size*FACE_IMAGE_HEIGHT)>>16;
     return hit->width>=2 && hit->height>=2;
 }

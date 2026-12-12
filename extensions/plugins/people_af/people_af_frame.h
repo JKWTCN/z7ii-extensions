@@ -14,7 +14,7 @@ enum {
 
 /* C 1.70. Copy a frame only while a current People AF job owns its gray plane. */
 static inline unsigned people_af_frame(z72_u32 job,z72_u32 id,z72_u32 frame,z72_u32 owner,
-                                      z72_u32 image,z72_u32 *descriptor_image,int (*mode)(void))
+                                      z72_u32 image,z72_u32 area)
 {
 #define AF_U32(address) (*(const volatile z72_u32 *)(address))
 #define AF_U16(address) (*(const volatile uint16_t *)(address))
@@ -26,13 +26,11 @@ static inline unsigned people_af_frame(z72_u32 job,z72_u32 id,z72_u32 frame,z72_
     if (owner!=frame) return ASSOC_OWNER;
     if (!(AF_U32(frame+0x14cu)&4u)) return ASSOC_REFERENCE;
     if (AF_U32(frame+8)!=AF_U32(job)) return ASSOC_SEQUENCE;
-    if (AF_U8(job+0x178u)!=6) return ASSOC_AREA;
+    if (AF_U8(job+0x178u)!=area) return ASSOC_AREA;
     if (AF_U16(job+0xbau)!=384 || AF_U16(job+0xbcu)!=256 || AF_U16(job+0xacu)!=384) return ASSOC_LAYOUT;
-    if (!mode()) return ASSOC_MODE;
     if (image-0xafc3dc00u>=4u*0x18000u || (image-0xafc3dc00u)%0x18000u) return ASSOC_RING;
     z72_u32 descriptor=AF_U32(frame+0x7cu);
-    if (descriptor) *descriptor_image=AF_U32(descriptor+0x44u);
-    return descriptor && *descriptor_image==image ? ASSOC_NO_RESULT : ASSOC_DESCRIPTOR;
+    return descriptor && AF_U32(descriptor+0x44u)==image ? ASSOC_NO_RESULT : ASSOC_DESCRIPTOR;
 #undef AF_U32
 #undef AF_U16
 #undef AF_U8

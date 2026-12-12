@@ -8,19 +8,30 @@
 
 建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-当前 v0.33.2 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+当前 v0.34.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机、车辆 AF 和增强人脸识别使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
 We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-The v0.33.2 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The v0.34.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, Vehicle AF, or Enhanced face detection, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.34.0
+
+- 「增强人脸识别」现支持「宽区域 AF（L－人物）」和主体识别设为「人物」的 C1／C2。人头和眼睛补检受当前对焦框限制，移动或调整对焦框后会丢弃旧结果。 [增强人脸识别](docs/enhanced-face-detection.md)
+- **Enhanced face detection** now supports **Wide-area AF (L-people)** and C1/C2 with **Subject detection** set to **People**. Supplemental head and eye candidates are limited to the active focus area. Moving or resizing the area discards results from the previous area. [Enhanced face detection](docs/enhanced-face-detection.md#english)
+- 新增「屏幕截图」。在 f2 自定义控制中分配按键，单按可保存菜单、实时取景或回放信息。在设定菜单可选择 JPEG、BMP，或同时保存两种格式。默认仅保存 JPEG。JPEG 使用原厂照片编号，可在机内回放和放大。 [屏幕截图](docs/screen-capture.md)
+- Added **Screen capture**. Assign a button in f2 Custom controls and press it once to save a menu, live view, or playback information. Choose JPEG, BMP, or both in the Setup Menu. JPEG is selected by default, uses the camera’s photo numbering, and supports in-camera playback and zoom. [Screen capture](docs/screen-capture.md#english)
+- 新增「星光视图」，可在照片拍摄菜单开启，在暗光下提亮照片实时取景的暗部。 [星光视图](docs/starlight-view.md)
+- Added **Starlight view** in the Photo Shooting Menu to lift shadows in low-light photo live view. [Starlight view](docs/starlight-view.md#english)
+- 赞美 [tylermcm](https://github.com/tylermcm) 贡献「屏幕截图」和「星光视图」。 [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13) · [PR #12](https://github.com/JKWTCN/z7ii-extensions/pull/12)
+- Thanks to [tylermcm](https://github.com/tylermcm) for contributing Screen capture and Starlight view. [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13) · [PR #12](https://github.com/JKWTCN/z7ii-extensions/pull/12)
 
 ## v0.33.2
 

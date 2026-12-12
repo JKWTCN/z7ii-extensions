@@ -2,7 +2,7 @@
 
 在照片拍摄菜单底部选择「增强人脸识别」，使用原厂 ON/OFF 子菜单。首次使用时为 ON。保存后的选择随加载卡保留，配置文件名为 `PEOPLEAF.CFG`。FAT32 卡使用 `Z72EXT`，exFAT 卡使用 `EXTENSIONS`。 [配置目录](quick-start.md#配置目录)
 
-在照片模式选择「自动区域 AF（人物）」及 AF-S 或 AF-C。原厂识别完成后，扩展从有效取景帧异步补检。原厂没给出脸框时，人头模型可提供人物框，再从头框定位眼睛。原厂只给出一个人脸候选且缺眼时，主 E6 尝试补眼。已有的原厂眼框保留。模块只提交仍与当前画面匹配的候选。
+在照片模式选择 AF-S 或 AF-C，使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。原厂识别完成后，扩展从有效取景帧异步补检。原厂没给出脸框时，人头模型可提供人物框，再从头框定位眼睛。原厂只给出一个人脸候选且缺眼时，主 E6 尝试补眼。已有的原厂眼框保留。模块只提交仍与当前画面匹配的候选。宽区域补检使用当前对焦框，移动或调整对焦框后丢弃旧区域的结果。
 
 `1.70-r5` 配对模块可把人头模型交给副 E6。缺少适配的副模块时由主 E6 后台运行。人头卷积使用 ARM 整数双乘加指令 SMLAD。
 
@@ -23,7 +23,7 @@
 
 In the Photo Shooting Menu, open **Enhanced face detection** and choose ON or OFF. It starts ON on first use. The selection is saved to `PEOPLEAF.CFG` on the module card in `Z72EXT` for FAT32 or `EXTENSIONS` for exFAT. [Settings folder](quick-start.md#settings-folder)
 
-Select **Auto-area AF (people)** in photo AF-S or AF-C. After stock recognition, the extension can propose a head where no face was found and search it for eyes. With a single stock face candidate, it can add a missing eye while keeping stock eye results. It submits only recent candidates whose image patch still matches the current frame.
+In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. After stock recognition, the extension can propose a head where no face was found and search it for eyes. With a single stock face candidate, it can add a missing eye while keeping stock eye results. It submits only recent candidates whose image patch still matches the current frame. In wide-area modes, supplemental candidates are limited to the active focus area. Moving or resizing the area discards results from the old area.
 
 Matching modules on `1.70-r5` can run the head detector on the second EXPEED 6. With no compatible companion, the main processor runs the detector in a background task. Head convolutions use ARM's integer SMLAD instruction.
 

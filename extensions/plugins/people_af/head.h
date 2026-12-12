@@ -14,9 +14,10 @@ static void portrait_conv(unsigned i,const struct face_layer *layer,const int16_
 
 static _Alignas(4) struct face_workspace head_work;
 
-static unsigned portrait_head(const unsigned char *pixels,struct face_hit *head)
+static unsigned portrait_head(const unsigned char *pixels,const struct z72_subject_af_roi *roi,
+                              struct face_hit *head)
 {
-    if (!face_detect(&head_work,pixels,head)) return 0;
+    if (!face_detect(&head_work,pixels,roi,head)) return 0;
     unsigned w=face_clamp(head->width/2,0,face_clamp(383-head->x,0,head->x))*2;
     unsigned h=face_clamp(head->height/2,0,face_clamp(255-head->y,0,head->y))*2;
     unsigned side=w<h ? w : h;

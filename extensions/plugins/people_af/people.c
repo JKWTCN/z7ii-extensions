@@ -10,6 +10,7 @@ typedef uint16_t u16;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define WORD(a) (*(volatile u32 *)(a))
 #define BYTE(a) (*(const volatile unsigned char *)(a))
+#define HALF(a) (*(const volatile u16 *)(a))
 #define LOAD(a) __atomic_load_n(&(a),__ATOMIC_ACQUIRE)
 #define STORE(a,v) __atomic_store_n(&(a),(v),__ATOMIC_RELEASE)
 #define INC(a) __atomic_add_fetch(&(a),1u,__ATOMIC_RELAXED)
@@ -18,13 +19,15 @@ enum {
     NATIVE_STAGE=0x10271bd5u, SLOT_200=0xb186b694u, SLOT_203=0xb186c4e8u,
     FRAME_OWNER=0xb25ef020u, FLAG_EYES=0x40u,
     RECORD_WORDS=28u, EYE_WORD=18u, EYE_STRIDE=5u,
-    CAPTURE_MS=65u, MAX_AGE_MS=180u, PATCH_SIDE=5u, PATCH_BYTES=PATCH_SIDE*PATCH_SIDE
+    CAPTURE_MS=65u, MAX_AGE_MS=180u, PATCH_SIDE=5u, PATCH_BYTES=PATCH_SIDE*PATCH_SIDE,
+    NATIVE_PEOPLE=1u
 };
 enum { SNAPSHOT_IDLE, SNAPSHOT_FILLING, SNAPSHOT_READY, SNAPSHOT_BUSY };
 struct people_sample {
     struct face_hit box;
+    struct z72_subject_af_roi roi;
     int known_x,known_y;
-    u32 epoch,focus,tick,is_face;
+    u32 epoch,focus,area,tick,is_face;
 };
 struct people_result {
     struct people_sample sample;
@@ -43,18 +46,22 @@ static u32 head_runs,peer_hits,head_boxes,eye_boxes;
 
 static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
 
-static int people_mode(void)
+static u32 people_area(u32 focus)
 {
     u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
-    return !WORD(0xb25519b8u) && !(menu>=1u && menu<=3u) && !(playback>=1u && playback<=3u) &&
-        z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS)) &&
-        property(Z72_SUBJECT_AF_AREA)==Z72_SUBJECT_AF_AUTO && property(Z72_SUBJECT_AF_AUTO_SUBJECT)==1u &&
-        !z72_subject_af_custom_mode();
+    if (WORD(0xb25519b8u) || (menu>=1u && menu<=3u) || (playback>=1u && playback<=3u) ||
+        !z72_subject_af_focus_supported(focus)) return 0;
+    u32 area=property(Z72_SUBJECT_AF_AREA);
+    if (area!=Z72_SUBJECT_AF_AUTO && area!=Z72_SUBJECT_AF_WIDE) return 0;
+    u32 subject=property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
+    return subject==NATIVE_PEOPLE && !z72_subject_af_custom_mode() ? area : 0;
 }
 
 static int current(u32 epoch)
 {
-    return epoch==people_af_enabled_epoch() && epoch && people_mode();
+    u32 focus=property(Z72_SUBJECT_AF_FOCUS);
+    return epoch==people_af_enabled_epoch() && epoch && focus==snapshot.focus &&
+        people_area(focus)==snapshot.area;
 }
 
 static int box_valid(const struct face_hit *b)
@@ -93,13 +100,12 @@ static int same_patch(const unsigned char *image,const struct people_result *res
     return error<=12*PATCH_BYTES;
 }
 
-static int head_detect(struct face_hit *head,u32 epoch)
+static int head_detect(struct face_hit *head,const struct people_sample *sample)
 {
-    const struct z72_subject_af_roi roi={0,0,FACE_IMAGE_WIDTH,FACE_IMAGE_HEIGHT};
     struct z72_subject_af_hit hit;
     INC(head_runs);
-    int found=z72_subject_af_peer_infer(Z72_SUBJECT_AF_PEOPLE,pixels,&roi,epoch,current,&hit);
-    if (found<0) return current(epoch) && portrait_head(pixels,head);
+    int found=z72_subject_af_peer_infer(Z72_SUBJECT_AF_PEOPLE,pixels,&sample->roi,sample->epoch,current,&hit);
+    if (found<0) return current(sample->epoch) && portrait_head(pixels,&sample->roi,head);
     if (!found) return 0;
     struct z72_subject_af_box box;
     if (!z72_subject_af_make_box(&hit,FACE_IMAGE_WIDTH,FACE_IMAGE_HEIGHT,&box)) return 0;
@@ -120,7 +126,8 @@ static void people_worker(void *unused)
             struct people_sample *job=&next.sample;
             if (current(job->epoch) && z72_subject_af_tick()-job->tick<=MAX_AGE_MS) {
                 struct face_hit *box=&job->box;
-                if ((job->is_face || head_detect(box,job->epoch)) && box_valid(box) &&
+                if ((job->is_face || head_detect(box,job)) && box_valid(box) &&
+                    z72_subject_af_contains(&job->roi,box->x,box->y) &&
                     patch(pixels,box,next.patch)) {
                     if (job->is_face) {
                         portrait_eyes(pixels,box->x,box->y,box->width,&next.eyes);
@@ -160,13 +167,15 @@ static void capture(const unsigned char *image,const struct people_sample *sampl
 
 static int has_eye(const volatile u16 *eye) { return eye[2]!=0 && eye[3]!=0; }
 
-static u32 write_eyes(volatile u16 *entry,const struct eye_pair *eyes,u32 mask,u32 width)
+static u32 write_eyes(volatile u16 *entry,const struct eye_pair *eyes,u32 mask,u32 width,
+                      const struct z72_subject_af_roi *roi)
 {
     u32 added=0;
     for (unsigned i=0;i<2;++i) {
         volatile u16 *out=entry+EYE_WORD+i*EYE_STRIDE;
         if (!(mask&(1u<<i)) || has_eye(out)) continue;
         const struct eye_point *point=&eyes->p[i];
+        if (!z72_subject_af_contains(roi,point->x,point->y)) continue;
         u32 side=(u32)face_clamp((int)(width*22u+50u)/100,4,28);
         unsigned edge_x=point->x<192 ? (unsigned)point->x : 383u-point->x;
         unsigned edge_y=point->y<128 ? (unsigned)point->y : 255u-point->y;
@@ -178,12 +187,18 @@ static u32 write_eyes(volatile u16 *entry,const struct eye_pair *eyes,u32 mask,u
     return added;
 }
 
+static int same_roi(const struct z72_subject_af_roi *a,const struct z72_subject_af_roi *b)
+{
+    return a->left==b->left && a->top==b->top && a->right==b->right && a->bottom==b->bottom;
+}
+
 static void apply(u32 job,const unsigned char *image,const struct people_sample *sample,int eye_stage)
 {
     if (__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return;
     const struct people_result *result=&recent;
     const struct people_sample *from=&result->sample;
     if (!result->valid || from->epoch!=sample->epoch || from->focus!=sample->focus ||
+        from->area!=sample->area || !same_roi(&from->roi,&sample->roi) ||
         from->is_face!=sample->is_face || sample->tick-from->tick>MAX_AGE_MS ||
         !same_patch(image,result) || people_af_enabled_epoch()!=sample->epoch) {
         STORE(result_lock,0);
@@ -206,7 +221,7 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
         INC(head_boxes);
         if (eye_stage) mask=result->mask;
     }
-    if (write_eyes(entry,&result->eyes,mask,width)) INC(eye_boxes);
+    if (write_eyes(entry,&result->eyes,mask,width,&sample->roi)) INC(eye_boxes);
     if (!sample->is_face) WORD(job+0x1c4u)=1;
     STORE(result_lock,0);
 }
@@ -215,25 +230,30 @@ static u32 people_stage(u32 job)
 {
     u32 native=CALL(NATIVE_STAGE,u32,u32)(job);
     u32 epoch=people_af_enabled_epoch();
-    if (!epoch || !current(epoch)) return native;
-    u32 descriptor=0,frame=WORD(job+0x180u),image=WORD(job+0xdcu);
+    if (!epoch) return native;
+    u32 focus=property(Z72_SUBJECT_AF_FOCUS),area=people_area(focus);
+    if (!area) return native;
+    u32 frame=WORD(job+0x180u),image=WORD(job+0xdcu);
     u32 kind=WORD(WORD(job+0x0cu)+4u);
-    if (people_af_frame(job,kind,frame,WORD(FRAME_OWNER),image,&descriptor,people_mode)!=ASSOC_NO_RESULT)
+    if (people_af_frame(job,kind,frame,WORD(FRAME_OWNER),image,area)!=ASSOC_NO_RESULT)
         return native;
     u32 orientation=WORD(job+0x1b8u);
     if (orientation>=8u || WORD(0xb186acc0u+4u*orientation)) return native;
     u32 faces=WORD(job+0x1c4u);
     if (faces>1) return native;
     int eye_stage=(BYTE(job+0x1cu)&FLAG_EYES)!=0;
-    struct people_sample sample={.epoch=epoch,.focus=property(Z72_SUBJECT_AF_FOCUS),
+    struct people_sample sample={.epoch=epoch,.focus=focus,.area=area,
                                  .tick=z72_subject_af_tick(),.is_face=faces,.known_x=-1,.known_y=-1};
+    if (!z72_subject_af_roi_get(area,&sample.roi) ||
+        (area==Z72_SUBJECT_AF_WIDE &&
+         !z72_subject_af_contains(&sample.roi,HALF(job+0x19au),HALF(job+0x19cu)))) return native;
     if (faces) {
         if (!eye_stage) return native;
         const volatile u16 *entry=(const volatile u16 *)(job+0x1c8u);
         const volatile u16 *first=entry+EYE_WORD,*second=first+EYE_STRIDE;
         if ((entry[4]&255u) || (has_eye(first) && has_eye(second))) return native;
         sample.box=(struct face_hit){entry[0],entry[1],entry[2],entry[3],0};
-        if (!box_valid(&sample.box)) return native;
+        if (!box_valid(&sample.box) || !z72_subject_af_contains(&sample.roi,sample.box.x,sample.box.y)) return native;
         if (has_eye(first) || has_eye(second)) {
             const volatile u16 *known=has_eye(first) ? first : second;
             sample.known_x=known[0]; sample.known_y=known[1];
