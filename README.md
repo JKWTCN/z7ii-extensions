@@ -39,6 +39,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [USB 外接识别](docs/usb-external-af.md)                   | ZBridge 通过 USB OTG 本地识鸟，支持照片 AF-S／AF-C 的宽区域、自动区域及 C1／C2                                                                | 已实机验证 |
 | [照片拍摄状态图标](docs/photo-capture-status.md)          | 在取景中显示像素变化拍摄、预拍摄和陷阱对焦状态                                                                                                | 已实机验证 |
 | [导出日志](docs/firmware-version.md#导出日志--export-log) | 在设定菜单保存启动和录像诊断到模块加载卡                                                                                                      | 已实机验证 |
+| [屏幕截图](docs/screenshots.md)                          | 按住 Fn1 后按 AF-ON，将菜单或实时取景画面保存为 BMP 和可在机内回放的 JPEG                                                                       | 已实机验证 |
 | [鸟类 AF](docs/bird-af.md)                                | 照片 AF-S／AF-C 的自动／宽区域鸟类识别，支持 AF-ON 和可调整尺寸的 C1／C2                                                                      | 已实机验证 |
 | [遮挡后找回主体](docs/focus-improvements.md)              | 主体短暂遮挡后辅助找回，照片拍摄菜单提供开关，默认关闭                                                                                        | 已实机验证 |
 | [像素变化拍摄](docs/pixel-shift.md)                       | 机身防抖移位拍摄 4／8／16／32 张 NEF，支持机内和尼康工坊合成                                                                                  | 已实机验证 |

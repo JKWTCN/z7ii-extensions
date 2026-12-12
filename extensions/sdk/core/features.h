@@ -107,6 +107,8 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
+    void (*observe_display_frame)(z72_u32 route,z72_u32 frame); /* Borrowed YUV frame, consumer-owned until return. */
+    void (*observe_raw_input)(z72_u32 packet); /* Physical producer, before f2 mapping and publication. Read only. */
 };
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const
@@ -122,6 +124,9 @@ void z72_photo_sound_notify(void);
 int z72_features_show_capture_review(void);
 void z72_features_load_settings(void);
 void z72_features_observe_input(z72_u32 packet);
+void z72_features_observe_raw_input(z72_u32 packet);
+void z72_features_observe_display_frame(z72_u32 route,z72_u32 frame);
+int z72_display_frame_observer_install(void); /* Shares waveform consumer hook. */
 void z72_features_update_live(void);
 void z72_features_after_live(void);
 z72_u32 z72_feature_label_count(z72_u32 index);

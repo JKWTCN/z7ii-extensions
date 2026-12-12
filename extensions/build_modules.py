@@ -54,6 +54,7 @@ CORE = (
 )
 # Keep accepted features here and add only the group currently under camera test.
 FEATURES = {
+    "z72_screenshots": ("screenshots/screenshots.c",),
     "z72_iso_double_click": ("iso_double_click/iso.c", "iso_double_click/menu.c"),
     "z72_movie_limit": ("movie_limit/movie_limit.c",),
     "z72_movie_rotation": ("movie_rotation/movie_rotation.c",),

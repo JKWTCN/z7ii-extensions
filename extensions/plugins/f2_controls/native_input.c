@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "native.h"
+#include "features.h"
 #include "display_state.h"
 #include "inline_call.h"
 
@@ -121,6 +122,9 @@ static void map_packet(u32 packet)
 static void input_stage(void)
 {
     ((void (*)(void))0x1038b47fu)();
+    /* The formatter has assembled physical levels/edges; no menu subscriber
+     * has processed this packet yet. Observe before borrowed-key projection. */
+    z72_features_observe_raw_input(INPUT_PACKET);
     if (z72_fn_ready()) map_packet(INPUT_PACKET);
 }
 

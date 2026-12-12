@@ -86,6 +86,7 @@ static void sample_frame(u32 frame,u32 output,u32 orientation,enum waveform_view
 __attribute__((used,noinline))
 static u32 frame_ready(u32 route,const void *packet,u32 frame)
 {
+    z72_features_observe_display_frame(route,frame);
     if (route==0 || route==2) {
         enum waveform_view view=histogram_waveform_view();
         u32 output=route==0 ? Z72_LCD_OUTPUT : Z72_EVF_OUTPUT;
@@ -107,11 +108,16 @@ __attribute__((naked)) static u32 capture(u32 route,const void *packet)
     __asm__ volatile("mov r2,r5\n b frame_ready");
 }
 
-int waveform_install(void)
+int z72_display_frame_observer_install(void)
 {
     if (!frame_installed)
         frame_installed=z72_inline_call_install(&frame_site,(u32)capture)==Z72_INLINE_READY;
-    return frame_installed && waveform_painter_install();
+    return frame_installed;
+}
+
+int waveform_install(void)
+{
+    return z72_display_frame_observer_install() && waveform_painter_install();
 }
 
 int waveform_copy(waveform_plot plot,u32 output,u32 orientation,enum waveform_view view)

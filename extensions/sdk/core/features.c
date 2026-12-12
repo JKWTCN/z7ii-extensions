@@ -46,6 +46,14 @@ void z72_features_observe_input(z72_u32 packet)
     }
 }
 
+void z72_features_observe_raw_input(z72_u32 packet)
+{
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        if (feature->observe_raw_input) feature->observe_raw_input(packet);
+    }
+}
+
 void z72_features_update_live(void)
 {
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
@@ -183,5 +191,13 @@ void z72_movie_before_mux_header(z72_u32 context)
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
         if (feature->before_mux_header) feature->before_mux_header(context);
+    }
+}
+
+void z72_features_observe_display_frame(z72_u32 route,z72_u32 frame)
+{
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        if (feature->observe_display_frame) feature->observe_display_frame(route,frame);
     }
 }
