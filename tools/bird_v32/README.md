@@ -35,3 +35,30 @@ python tools/bird_v32/compare.py images ./s4_frame results.json
 ~~~
 
 frames.jsonl 中每行含 observation、photo、原图 SHA-256 和整鸟框列表。每框为左、上、右、下坐标。按 https://www.inaturalist.org/observations/{observation} 查看来源和许可。使用对应的原图 https://inaturalist-open-data.s3.amazonaws.com/photos/{photo}/original.jpg ，在 images 下以数字 photo ID 保存，不带后缀。脚本校验每张图，原作者撤回或修改原图时无法原样复现。历史缓存数据不包含在本次整图复现中。
+
+## 完整权重、训练源码和导出校验
+
+[training](training) 提供最佳轮次 ep02 的完整 FP32 模型参数及 BatchNorm 缓冲区、分支折叠、训练、校准、量化、Q31 推理和评测代码。部署权重在本目录的 v32_weights.bin 和 v32_meta.json。训练保存的是 EMA 折叠后的 state_dict，没有保存优化器或折叠前各分支的状态。
+
+安装 PyTorch、NumPy、Pillow 和 opencv-python 后，从仓库根目录执行以下命令，无需训练图片。
+
+~~~sh
+python tools/bird_v32/training/verify.py
+~~~
+
+脚本严格加载 FP32 参数，使用 scales.json 重建 INT8 权重并逐字节核对，同时比较所有量化元数据。随后用合成输入执行一次反向传播和参数更新，检查折叠前后的输出。加载最佳权重请调用 model.load_birdeye()，它还会恢复 state_dict 未保存的八个折叠层的 BatchNorm eps。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| training/v32_birdeye_best.pt | 8f25281e1e6ae34f67730abfca3d5458ea97926424d3442f19cccbfce2e6190d |
+| v32_weights.bin | 79ca2a39c266b31677f30fed35cda7ba6f411829d958e2e0180e98a7811e280e |
+
+### 继续训练
+
+运行 python tools/bird_v32/training/train.py 默认从已发布的 BirdEye 权重初始化，新建多分支及优化器。原实验以另一个通用 V32 预训练模型初始化，可用 --backbone 指定兼容的原始骨干参数。继续微调需要自备训练及评测数据。BIRDEYE_DATA 指向数据根目录，默认为当前目录下的 data。
+
+- .local/af_birdeye/shards/*.z6s 存放鸟眼样本，同名 JSON 提供 count。小端文件头为 4sIHH（Z6S1、数量、144、96），每条 IHH（JPEG 字节数、框数、来源编号），接 JPEG 数据和若干 Bffff（类别、归一化中心 x/y、宽、高）。鸟眼类别为 2。
+- .local/af_dataset/yolo_v7c_t_r2_cam1k 下放 images 和 labels，各含 train、val，使用 YOLO 格式。旧数据类别 0/1/2 对应飞机、车辆、船舶，训练时剔除含船舶的帧。历史报告的 ves 为旧评测标签。
+- .local/af_real/ref_honest_holdout_clean.jsonl 每行提供 file（相对路径）、tier（aircraft、vehicle、vessel 或空值）以及正样本 bbox（左上角 x/y 和宽高，像素单位）。
+- runs/edge_v32_birdeye/cub_holdout 放 144×96 的 ID.jpg 和 meta.json，后者为含 id 与 boxes 的对象数组，框格式同鸟眼样本。
+- 输出写入新的 bird_training_output 目录。历史训练图、评测图及其他模型不随本次贡献发布。
