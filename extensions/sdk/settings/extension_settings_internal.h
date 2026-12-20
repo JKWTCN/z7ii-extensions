@@ -16,6 +16,16 @@ z72_u32 extension_settings_read_slot(struct extension_settings_file *settings,z7
 int extension_settings_write_slot(const struct extension_settings_file *settings,const z72_u32 *words,
                                   z72_u32 count,extension_record_valid valid,z72_u32 slot);
 
+/* A U-slot save verifies every TMP before publishing a single commit marker.
+ * Until promotion finishes, committed TMP records take precedence over CFG. */
+int extension_settings_stage_slot(const struct extension_settings_file *settings,const z72_u32 *words,
+                                  z72_u32 count,extension_record_valid valid,z72_u32 slot);
+void extension_settings_discard_stage(const struct extension_settings_file *settings,z72_u32 slot);
+z72_u32 extension_settings_commit_slot(z72_u32 slot,z72_u32 (*native_save)(z72_u32));
+int extension_settings_slot_pending(z72_u32 slot);
+int extension_settings_promote(const struct extension_settings_profile *profile,z72_u32 slot,int recovery);
+int extension_settings_finish_slot(z72_u32 slot);
+
 /* Return -1 for files without a profile, or the save result for owned files. */
 typedef int (*extension_settings_save_route)(const struct extension_settings_file *settings,
                                             const z72_u32 *words,z72_u32 count,extension_record_valid valid);

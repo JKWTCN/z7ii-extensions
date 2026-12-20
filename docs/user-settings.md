@@ -10,6 +10,8 @@
 
 每个功能单独保存一份 CFG，位置是实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/U1/`、`EXTENSIONS/U2/` 或 `EXTENSIONS/U3/`。FAT32 卡使用 `Z72EXT/`。普通档和全局选项使用顶层设置目录。缺少 CFG 的 U 档沿用普通档的功能设置及 C1／C2 的尺寸和主体定义，当前 AF 区域由机身保存的设定决定。选好扩展 AF 区域后，通过「保存用户设定」把扩展选项和对应的机身 AF 设置一起保存到所选档位。
 
+「保存用户设定」会先把整套扩展设置写入临时文件并逐一校验，写入或校验失败时保留原来的扩展设置。如果档位目录中有 `Z72SAVE.RDY`，请保留同目录下的 `.TMP` 文件。它们属于已保存的新设置，模块会在下次加载时继续将它们改名为 CFG。备份时请复制整个档位目录。
+
 原厂「设定菜单 → 重设用户设定」会清除所选档目录下的模块 CFG 和对应的临时文件与备份。其他 U 档和普通档的设置保留。
 
 预拍摄和像素变化拍摄会在当前拍摄结束后恢复设置。RAW 内录、视频慢门和 Open Gate 会等待录制管线可切换。参考图、快门音 WAV 和像素变化拍摄的校准文件仍由各档共享。构图辅助的 f2 按键分配属于全局自定义控制。
@@ -33,6 +35,8 @@ Starting with v0.35.0, **Setup Menu → Save user settings** also saves extensio
 | Setup | Double-press ISO shortcut |
 
 Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `EXTENSIONS/U3/` on the card that loaded `Z72APP.BIN`. FAT32 cards use `Z72EXT/`. Regular modes and global options use the top-level settings folder. A U mode with a missing CFG inherits the regular-mode settings, including C1 and C2 dimensions and subject definitions. The camera's saved AF-area mode controls which area is selected when the extension record is missing. After choosing an extended AF area, use **Save user settings** to store it together with its corresponding camera AF settings.
+
+**Save user settings** writes and verifies a temporary file for each extension before saving the set. If a write or verification fails, the previous extension settings remain in effect. If you see `Z72SAVE.RDY` in a slot folder, keep the `.TMP` files alongside it. They contain saved settings that the module will finish renaming to CFG files on the next load. Back up the entire slot folder.
 
 **Setup Menu → Reset user settings** clears the selected slot’s module CFGs and their temporary and backup files. The other U slots and regular-mode settings are preserved.
 

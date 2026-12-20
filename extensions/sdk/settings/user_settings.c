@@ -156,13 +156,26 @@ static void restore_pending(void)
 static int lock(void) { return !__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE); }
 static void unlock(void) { __atomic_store_n(&busy,0,__ATOMIC_RELEASE); }
 
+/* Finish an interrupted save before reusing any of the slot's TMP files. */
+static int finish_slot_save(u32 slot,int recovery)
+{
+    if (recovery) {
+        int pending=extension_settings_slot_pending(slot);
+        if (pending<=0) return !pending;
+    }
+    for (u32 i=0;i<profile_count;++i)
+        if (!extension_settings_promote(profiles[i].profile,slot,recovery)) return 0;
+    return extension_settings_finish_slot(slot);
+}
+
 static void finish_resets(void)
 {
     if (!__atomic_load_n(&requested_resets,__ATOMIC_ACQUIRE)) return;
     u32 requests=__atomic_exchange_n(&requested_resets,0,__ATOMIC_ACQ_REL);
     for (u32 slot=1;slot<=SLOT_COUNT;++slot) {
         if (!(requests&(1u<<slot))) continue;
-        int cleared=extension_settings_clear_slot(slot);
+        int cleared=!extension_settings_slot_exists(slot) ||
+                    (finish_slot_save(slot,1) && extension_settings_clear_slot(slot));
         for (u32 i=0;i<profile_count;++i) {
             struct profile_state *state=&profiles[i];
             const struct extension_settings_profile *profile=state->profile;
@@ -189,21 +202,6 @@ static int write_profile(struct profile_state *state,const u32 *words,u32 count,
     return 1;
 }
 
-static int save_slot_profile(struct profile_state *state,u32 slot)
-{
-    const struct extension_settings_profile *profile=state->profile;
-    if (!profile->snapshot)
-        return write_profile(state,state->current.words,state->current.count,slot);
-    u32 words[Z72_SETTINGS_RECORD_WORDS];
-    u32 count=profile->count;
-    if (!profile->snapshot(words,count) || !write_profile(state,words,count,slot)) return 0;
-    if (slot==current_slot) {
-        copy_record(&state->current,words,count);
-        state->pending=0;
-    }
-    return 1;
-}
-
 static int save_profile(const struct extension_settings_file *file,const u32 *words,u32 count,
                         extension_record_valid valid)
 {
@@ -217,7 +215,8 @@ static int save_profile(const struct extension_settings_file *file,const u32 *wo
     if (extension_settings_module_drive()) update_slot();
     int saved=1;
     int changed=!same_record(&state->current,words,count);
-    if (current_slot || changed) saved=write_profile(state,words,count,current_slot);
+    if (current_slot || changed)
+        saved=(!current_slot || finish_slot_save(current_slot,1)) && write_profile(state,words,count,current_slot);
     if (saved && changed) {
         copy_record(&state->current,words,count);
         if (state->profile->apply) state->profile->apply(words,count);
@@ -264,6 +263,7 @@ int z72_user_settings_load(void)
     if (extension_settings_module_drive()) {
         for (u32 slot=1;slot<=SLOT_COUNT;++slot) {
             if (!extension_settings_slot_exists(slot)) continue;
+            finish_slot_save(slot,1);
             for (u32 i=0;i<profile_count;++i) {
                 struct profile_state *state=&profiles[i];
                 const struct extension_settings_profile *profile=state->profile;
@@ -280,16 +280,43 @@ int z72_user_settings_load(void)
 
 static u32 save_slot(u32 slot)
 {
-    /* The native service releases its settings mutex before the CFG writes. */
+    /* Keep the batch off the GUI stack. The settings lock protects staging. */
+    static struct record staged[PROFILE_COUNT];
     u32 (*native)(u32)=CALL(0x103e3e1du,u32,u32);
     if (!lock()) return 0;
     finish_resets();
     update_slot();
-    u32 result=native(slot);
-    if (result) {
-        for (u32 i=0;i<profile_count;++i)
-            if (!save_slot_profile(&profiles[i],slot)) result=0;
+    u32 result=0,prepared=0;
+    if (!finish_slot_save(slot,1)) goto done;
+    for (u32 i=0;i<profile_count;++i) {
+        const struct extension_settings_profile *profile=profiles[i].profile;
+        struct record *next=&staged[i];
+        if (profile->snapshot) {
+            next->count=profile->count;
+            if (!profile->snapshot(next->words,next->count)) goto done;
+        } else copy_record(next,profiles[i].current.words,profiles[i].current.count);
+        if (!record_valid(profile,next->words,next->count)) goto done;
     }
+    for (;prepared<profile_count;++prepared) {
+        const struct extension_settings_profile *profile=profiles[prepared].profile;
+        const struct record *next=&staged[prepared];
+        if (!extension_settings_stage_slot(profile->file,next->words,next->count,profile->valid,slot)) goto done;
+    }
+    result=extension_settings_commit_slot(slot,native);
+    if (!result) goto done;
+    for (u32 i=0;i<profile_count;++i) {
+        struct profile_state *state=&profiles[i];
+        copy_record(&state->saved[slot],staged[i].words,staged[i].count);
+        if (slot==current_slot && state->profile->snapshot) {
+            copy_record(&state->current,staged[i].words,staged[i].count);
+            state->pending=0;
+        }
+    }
+    /* The marker is durable. A deferred rename can be retried on load. */
+    finish_slot_save(slot,0);
+done:
+    if (!result)
+        while (prepared) extension_settings_discard_stage(profiles[--prepared].profile->file,slot);
     unlock();
     return result;
 }
