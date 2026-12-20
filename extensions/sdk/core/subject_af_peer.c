@@ -13,7 +13,7 @@ enum { PEER_WAIT_MS=500, PEER_POLL_MS=5 };
 enum peer_result { PEER_LOCAL,PEER_MISS,PEER_HIT,PEER_TIMEOUT,PEER_CANCELLED };
 static struct z72_subject_af_mailbox *mailbox;
 static int host_r5;
-static u32 sequence,peer_version,bird_peer_ready,peer_busy;
+static u32 sequence,request_start,peer_version,bird_peer_ready,peer_busy;
 
 #ifdef Z72_BIRD_S4
 /* Written and read on the main AF worker, only for completed bird replies. */
@@ -63,14 +63,15 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
     /* A timed-out or cancelled request can still own the remote pixels. */
     if (reply->sequence!=sequence) {
 #ifdef Z72_BIRD_S4
-        /* Don't run a second full-frame network on the GUI SoC while the
-         * peer is still busy with a previous request. */
-        if (model==Z72_SUBJECT_AF_BIRD || model==Z72_SUBJECT_AF_PEOPLE) return PEER_CANCELLED;
+        /* After cancellation, give the peer the rest of its original wait
+         * before running a full-frame network on the GUI SoC. */
+        if ((model==Z72_SUBJECT_AF_BIRD || model==Z72_SUBJECT_AF_PEOPLE) &&
+            z72_subject_af_tick()-request_start<PEER_WAIT_MS) return PEER_CANCELLED;
 #endif
         return PEER_LOCAL;
     }
     if (!++sequence) ++sequence;
-    u32 start=z72_subject_af_tick();
+    request_start=z72_subject_af_tick();
     CALL(0x10360f44u,void,void *,const void *,u32)(mailbox->pixels,frame,sizeof(mailbox->pixels));
     z72_slave_peer_clean(mailbox->pixels,sizeof(mailbox->pixels));
     mailbox->request.roi=*roi;
@@ -84,7 +85,7 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
     for (;;) {
         z72_slave_peer_invalidate(reply,sizeof(*reply));
         if (!current(epoch)) return PEER_CANCELLED;
-        if (z72_subject_af_tick()-start>=PEER_WAIT_MS) return PEER_TIMEOUT;
+        if (z72_subject_af_tick()-request_start>=PEER_WAIT_MS) return PEER_TIMEOUT;
         if (reply->sequence==sequence) {
             __asm__ volatile("dmb sy" ::: "memory");
 #ifdef Z72_BIRD_S4
