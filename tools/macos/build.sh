@@ -40,7 +40,7 @@ fi
 release="releases/latest"
 (cd "$release" && shasum -a 256 -c SHA256SUMS)
 version=$(cat "$release/VERSION")
-[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a stable module release" >&2; exit 1; }
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid module version" >&2; exit 1; }
 desktop="$PWD/artifacts/desktop-build/rust"
 cargo build --release --locked --manifest-path tools/desktop/Cargo.toml --target-dir "$desktop"
 # Stage a clean bundle so upgrading a previous build never ships stale helpers.
@@ -50,7 +50,10 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 install -m 755 "$desktop/release/z7ii-tools" "$contents/MacOS/Z7IITools"
 install -m 644 LICENSE releases/menu-font-license.txt tools/desktop/rawler-LICENSE.txt "$contents/Resources/"
 cp tools/macos/Info.plist "$contents/Info.plist"
-plutil -replace CFBundleShortVersionString -string "${version#v}" "$contents/Info.plist"
+# Keep the full module identifier for preview builds and a numeric Mac version.
+numeric=${version%%-*}
+plutil -replace CFBundleShortVersionString -string "${numeric#v}" "$contents/Info.plist"
+plutil -insert Z7IIModuleVersion -string "$version" "$contents/Info.plist"
 xcrun swift -module-cache-path "$build/modules" tools/macos/support/icon.swift \
     tools/macos/AppIcon.svg "$build/AppIcon.iconset"
 iconutil -c icns -o "$contents/Resources/AppIcon.icns" "$build/AppIcon.iconset"

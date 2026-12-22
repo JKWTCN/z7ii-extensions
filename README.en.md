@@ -196,6 +196,8 @@ Train bird, aircraft, vehicle, or people models using public datasets and the in
 
 ## Building
 
+See [Continuous integration](docs/ci.md#english) for pull request checks, downloadable Windows and Mac test builds, and local verification commands.
+
 ### Card modules
 
 To build the combined module, use Python 3.12 with LLVM’s `clang` and `ld.lld` on your PATH. Use Clang with `#embed` support and choose an output file that does not already exist.

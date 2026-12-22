@@ -197,6 +197,8 @@ Z7II Extensions 是基于尼康原厂 **C 1.70** 的开源扩展项目。相机�
 
 ## 构建
 
+请参阅[持续集成](docs/ci.md#简体中文)，了解拉取请求检查、Windows 和 Mac 测试版下载及本地验证方法。
+
 ### 卡载模块
 
 构建组合模块需要 Python 3.12，以及 PATH 中的 LLVM `clang`、`ld.lld`。Clang 须支持 `#embed`。请选择尚未存在的输出文件。

@@ -94,7 +94,8 @@ class DesktopTools(unittest.TestCase):
         self.assertEqual(list((APP / "Contents/MacOS").iterdir()), [EXE])
         version = (HERE.parents[1] / "releases/latest/VERSION").read_text().strip()
         info = plistlib.loads((APP / "Contents/Info.plist").read_bytes())
-        self.assertEqual("v" + info["CFBundleShortVersionString"], version)
+        self.assertEqual("v" + info["CFBundleShortVersionString"], version.split("-", 1)[0])
+        self.assertEqual(info["Z7IIModuleVersion"], version)
 
     def test_chinese_messages(self):
         def chinese(name, *args, success=True):

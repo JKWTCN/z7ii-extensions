@@ -10,6 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,7 +21,11 @@ jobs:
       - name: Build main and companion modules
         run: |
           $env:Path = "$env:ProgramFiles\LLVM\bin;$env:Path"
+          clang --version
+          ld.lld --version
           python -B extensions/build_modules.py --output artifacts/ci/Z72APP.BIN --slave-output artifacts/ci/Z72SLV.BIN
+      - name: Show module checksums
+        run: Get-FileHash artifacts/ci/*.BIN -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v7
         with:
           name: z72-card-modules

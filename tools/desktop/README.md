@@ -59,7 +59,7 @@ cargo test --release --locked --manifest-path tools/desktop/Cargo.toml --target-
 python3 -B tools/desktop/test.py
 ```
 
-Use `python` on Windows. The [desktop workflow](../../.github/workflows/desktop.yml) also tests a hidden Win32 window and the SwiftUI snapshot decoder on their native runners. Download the artifact for your platform and extract it. On macOS, unpack the inner app ZIP as well.
+Use `python` on Windows. The [desktop workflow](../../.github/workflows/desktop.yml) also tests a hidden Win32 window and the SwiftUI snapshot decoder on their native runners. [Download the test build](../../docs/ci.md#test-builds) for your platform and extract it. On macOS, unpack the inner app ZIP as well.
 
 ### Windows manual checks
 

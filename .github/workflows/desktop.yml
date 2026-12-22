@@ -2,30 +2,14 @@ name: Build Z7II Tools
 
 'on':
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/desktop.yml'
-      - 'tools/desktop/**'
-      - 'tools/macos/**'
-      - 'tools/windows/**'
-      - 'tools/build-master/**'
-      - 'tools/cube_to_lut/**'
-      - 'tools/ibis_nefx_repair/**'
-      - 'tools/parsek_nefx/**'
-      - 'tools/zrv_cinemadng/**'
-      - 'releases/latest/**'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/desktop.yml'
-      - 'tools/**'
-      - 'releases/latest/**'
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   desktop:
+    name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +31,21 @@ jobs:
           python-version: '3.12'
       - name: Select stable Rust
         run: rustup default stable
+      - name: Check native UI bindings
+        if: matrix.platform != 'macos-x64'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          rustup component add clippy
+          cargo clippy --locked --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --all-targets -- -D warnings
+      - name: Check existing Windows tool targets
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($tool in 'build-master', 'cube_to_lut', 'ibis_nefx_repair', 'parsek_nefx', 'zrv_cinemadng') {
+            cargo check --locked --all-targets --manifest-path "tools/$tool/Cargo.toml" --target-dir artifacts/desktop-build/rust
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Build and test on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -75,9 +74,27 @@ jobs:
         run: |
           mkdir -p artifacts/download
           ditto -c -k --keepParent "artifacts/macos/Z7II Tools.app" "artifacts/download/Z7II Tools.app.zip"
+          ditto -x -k "artifacts/download/Z7II Tools.app.zip" "$RUNNER_TEMP/unpacked"
+          codesign --verify --strict --deep "$RUNNER_TEMP/unpacked/Z7II Tools.app"
           cp tools/macos/Identity.cube artifacts/download/
+      - name: Record the tested commit and download checksums
+        shell: bash
+        working-directory: artifacts/download
+        run: |
+          python - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          Path("COMMIT").write_text(os.environ["GITHUB_SHA"] + "\n", encoding="ascii", newline="\n")
+          files = sorted(p for p in Path.cwd().iterdir() if p.name != "SHA256SUMS")
+          hashes = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files)
+          Path("SHA256SUMS").write_text(hashes, encoding="utf-8", newline="\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print("Test build for", os.environ["GITHUB_SHA"], file=summary)
+              print("\n```\n" + hashes + "```", file=summary)
+          PY
       - uses: actions/upload-artifact@v7
         with:
           name: Z7II-Tools-${{ matrix.platform }}
           path: artifacts/download/
           if-no-files-found: error
+          retention-days: 14
