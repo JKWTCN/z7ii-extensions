@@ -1,0 +1,302 @@
+//! Shared review, stage, verify and rollback for Camera Update.
+//! Only volume classification and identity depend on the operating system.
+use crate::{
+    app::{Form, Language},
+    platform,
+};
+use anyhow::{Context, Result, bail, ensure};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+use tempfile::{Builder, NamedTempFile};
+
+pub const HOST: &str = "Z7_2_0170.bin";
+// Same known-good package as tools/build-master/tests/dual_host.rs.
+const HOST_HASH: &str = "5620bc096b66f702106156711cbd0994bc876408081727b5dab1f1e0d8c9d91e";
+const VERSION_FILE: &str = include_str!("../../../releases/latest/VERSION");
+const MANIFEST: &str = include_str!("../../../releases/latest/SHA256SUMS");
+const APP: &str = "Z72APP.BIN";
+const SLAVE: &str = "Z72SLV.BIN";
+const CALIBRATION: &str = "Z72NPCAL.BIN";
+
+pub fn version() -> &'static str {
+    VERSION_FILE.trim()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Location {
+    Folder,
+    Card,
+    OtherRoot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub directory: PathBuf,
+    pub card: bool,
+    pub names: Vec<&'static str>,
+    pub previous: Vec<String>,
+    identity: (u64, u64),
+    host: Option<PathBuf>,
+    lang: Language,
+}
+
+fn check(directory: &Path, card: bool, lang: Language) -> Result<(u64, u64)> {
+    let (location, identity) = platform::directory_info(directory)?;
+    if card {
+        ensure!(
+            location == Location::Card,
+            "{}",
+            lang.t(
+                "Select the root of a writable, removable exFAT or FAT32 card.",
+                "请选择可写入的 exFAT 或 FAT32 存储卡根目录。"
+            )
+        );
+    } else {
+        ensure!(
+            location == Location::Folder,
+            "{}",
+            lang.t(
+                "Choose a folder. Use Copy to Card for a memory card.",
+                "请选择文件夹。如需写入存储卡，请使用「复制到存储卡」。"
+            )
+        );
+    }
+    Ok(identity)
+}
+
+pub fn check_folder(directory: &Path, lang: Language) -> Result<()> {
+    check(directory, false, lang).map(|_| ())
+}
+
+fn verify(name: &str, bytes: &[u8], lang: Language) -> Result<()> {
+    let expected = if name == HOST {
+        HOST_HASH
+    } else {
+        let mut hashes = MANIFEST.lines().filter_map(|line| {
+            let (hash, file) = line.split_once("  ")?;
+            (file == name).then_some(hash)
+        });
+        let hash = hashes.next().context("Missing module checksum")?;
+        ensure!(hashes.next().is_none(), "Duplicate module checksum");
+        hash
+    };
+    ensure!(
+        format!("{:x}", Sha256::digest(bytes)) == expected,
+        "{} {name}",
+        lang.t("SHA-256 verification failed for", "SHA-256 校验失败")
+    );
+    Ok(())
+}
+
+impl Plan {
+    pub fn prepare(form: &Form, directory: &Path, card: bool, lang: Language) -> Result<Self> {
+        let (names, host) = if form.modules {
+            verify("VERSION", VERSION_FILE.as_bytes(), lang)?;
+            let mut names = Vec::new();
+            if form.calibration {
+                names.push(CALIBRATION);
+            }
+            names.extend([SLAVE, APP]); // Publish the entry point last.
+            (names, None)
+        } else {
+            ensure!(card && form.built, "No verified build");
+            (
+                vec![HOST],
+                Some(
+                    form.folder
+                        .as_ref()
+                        .context("Missing host folder")?
+                        .join(HOST),
+                ),
+            )
+        };
+        let mut plan = Self {
+            directory: directory.into(),
+            card,
+            names,
+            previous: vec![],
+            identity: check(directory, card, lang)?,
+            host,
+            lang,
+        };
+        plan.previous = plan.existing()?;
+        Ok(plan)
+    }
+
+    fn existing(&self) -> Result<Vec<String>> {
+        let mut previous = vec![];
+        for entry in fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let upper = name.to_ascii_uppercase();
+            if upper.starts_with("Z7_2_") && upper.ends_with(".BIN") {
+                bail!(
+                    "{} {name}",
+                    self.lang.t(
+                        "Move the existing firmware file first.",
+                        "请先移走现有升级文件。"
+                    )
+                );
+            }
+            // A host upgrade also retires the existing module pair.
+            if self.names.contains(&upper.as_str())
+                || (self.host.is_some() && [APP, SLAVE].contains(&upper.as_str()))
+            {
+                ensure!(
+                    self.card && entry.file_type()?.is_file(),
+                    "{} {name}",
+                    self.lang
+                        .t("Cannot replace an existing item.", "无法替换已有项目。")
+                );
+                previous.push(name);
+            }
+        }
+        previous.sort();
+        Ok(previous)
+    }
+
+    fn recheck(&self) -> Result<()> {
+        ensure!(
+            self.identity == check(&self.directory, self.card, self.lang)?
+                && self.existing()? == self.previous,
+            "{}",
+            self.lang.t(
+                "The destination changed. Choose it again.",
+                "目标位置已更改，请重新选择。"
+            )
+        );
+        Ok(())
+    }
+
+    pub fn copy(&self) -> Result<Option<PathBuf>> {
+        self.recheck()?;
+        let mut staged = Vec::new();
+        for &name in &self.names {
+            let host;
+            let bytes: &[u8] = match name {
+                HOST => {
+                    host = fs::read(self.host.as_ref().context("Missing host")?)?;
+                    &host
+                }
+                APP => include_bytes!("../../../releases/latest/Z72APP.BIN"),
+                SLAVE => include_bytes!("../../../releases/latest/Z72SLV.BIN"),
+                CALIBRATION => include_bytes!("../../../releases/latest/Z72NPCAL.BIN"),
+                _ => bail!("Unknown module"),
+            };
+            verify(name, bytes, self.lang)?;
+            let mut temp = NamedTempFile::new_in(&self.directory)?;
+            temp.write_all(bytes)?;
+            temp.as_file().sync_all()?;
+            verify(name, &fs::read(temp.path())?, self.lang)?;
+            staged.push((name, temp));
+        }
+        self.recheck()?;
+        self.publish(staged)
+    }
+
+    fn publish(&self, staged: Vec<(&str, NamedTempFile)>) -> Result<Option<PathBuf>> {
+        let backup = if self.previous.is_empty() {
+            None
+        } else {
+            Some(
+                Builder::new()
+                    .prefix("Z7II Backup ")
+                    .tempdir_in(&self.directory)?
+                    .keep(),
+            )
+        };
+        let mut moved = Vec::new();
+        let mut written = Vec::new();
+        let result: Result<()> = (|| {
+            if let Some(backup) = &backup {
+                for name in &self.previous {
+                    let original = self.directory.join(name);
+                    let saved = backup.join(name);
+                    fs::rename(&original, &saved)?;
+                    moved.push((original, saved));
+                }
+            }
+            for (name, temp) in staged {
+                let path = self.directory.join(name);
+                temp.persist_noclobber(&path)?;
+                written.push(path.clone());
+                verify(name, &fs::read(path)?, self.lang)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            // Leave the backup in place if the card disappeared or a restore failed.
+            if check(&self.directory, self.card, self.lang).ok() == Some(self.identity) {
+                for path in written.iter().rev() {
+                    let _ = fs::remove_file(path);
+                }
+                for (original, saved) in moved.iter().rev() {
+                    if matches!(original.try_exists(), Ok(false)) {
+                        let _ = fs::rename(saved, original);
+                    }
+                }
+            }
+            let note = self.lang.t(
+                "Copy failed. Check the destination and backups before using the card.",
+                "复制失败。请检查目标位置和备份，确认无误后再使用存储卡。",
+            );
+            bail!("{note}\n{error}");
+        }
+        Ok(backup)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+
+    fn local_plan(path: &Path) -> Plan {
+        let mut app = App::new(Language::English);
+        let form = &mut app.sessions[0].form;
+        form.modules = true;
+        Plan::prepare(form, path, false, app.lang).unwrap()
+    }
+
+    #[test]
+    fn reject_changed_destination_and_firmware() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("card");
+        fs::create_dir(&path).unwrap();
+        let plan = local_plan(&path);
+        fs::rename(&path, dir.path().join("old")).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(plan.copy().is_err());
+        let plan = local_plan(&path);
+        fs::write(path.join("z7_2_OLD.bin"), b"untouched").unwrap();
+        assert!(plan.copy().is_err());
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+        assert!(verify(HOST, b"wrong model", Language::English).is_err());
+        assert!(verify(APP, b"bad module", Language::English).is_err());
+        #[cfg(target_os = "macos")]
+        assert!(check_folder(Path::new("/"), Language::English).is_err());
+    }
+
+    #[test]
+    fn rollback_restores_both_files_if_second_publish_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut plan = local_plan(dir.path());
+        plan.previous = vec![APP.into(), SLAVE.into()];
+        for name in &plan.previous {
+            fs::write(dir.path().join(name), b"old").unwrap();
+        }
+        let mut slave = NamedTempFile::new_in(dir.path()).unwrap();
+        slave
+            .write_all(include_bytes!("../../../releases/latest/Z72SLV.BIN"))
+            .unwrap();
+        let invalid = NamedTempFile::new_in(dir.path()).unwrap();
+        assert!(plan.publish(vec![(SLAVE, slave), (APP, invalid)]).is_err());
+        for name in &plan.previous {
+            assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"old");
+        }
+    }
+}

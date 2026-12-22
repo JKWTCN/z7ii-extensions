@@ -1,8 +1,19 @@
-# Z7II Windows 命令行工具
+# Z7II Tools for Windows
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
+
+默认构建[统一桌面应用](../desktop/README.md)。在安装了稳定版 Rust 和 Visual Studio C++ 生成工具的 Windows 上，从仓库根目录运行以下命令。
+
+```powershell
+.\tools\windows\build.ps1
+.\artifacts\windows\Z7IITools.exe
+```
+
+按 Ctrl+1 至 Ctrl+5 切换工具。应用支持简体中文和英文，可直接拖放文件。也可以用同一个程序运行子命令，例如 `& .\artifacts\windows\Z7IITools.exe lut --help | Out-Host`。
+
+### 独立命令行工具（可选）
 
 在 Windows PowerShell 5.1 或 PowerShell 7 中可直接调用五个控制台程序。它们使用与图形界面相同的 Rust 处理逻辑，无需点击窗口。适合批处理，也可由本机的自动化助手调用。
 
@@ -16,7 +27,7 @@ $bin = (Resolve-Path -LiteralPath .\bin).Path
 **从源码构建**　在已安装稳定版 Rust 和 Visual Studio C++ 生成工具的 Windows 上，从仓库根目录运行以下命令。初次构建时 Cargo 需要下载依赖。
 
 ```powershell
-.\tools\windows\build.ps1
+.\tools\windows\build.ps1 -CliOnly
 $bin = (Resolve-Path -LiteralPath .\artifacts\windows\bin).Path
 .\tools\windows\test.ps1
 ```
@@ -86,6 +97,8 @@ Get-Content -LiteralPath "$out\Z7_2_0170.bin.json" -Raw | ConvertFrom-Json
 
 ## English
 
-For a portable copy, extract the archive, open PowerShell in the directory containing `bin`, and run `.\test.ps1`. The smoke test uses temporary files and requires no camera. From source, run `.\tools\windows\build.ps1` with stable Rust and the Visual Studio C++ build tools. The five executables are in `artifacts\windows\bin`. The existing GUI builds stay unchanged.
+Run `.\tools\windows\build.ps1` with stable Rust and the Visual Studio C++ build tools to produce [the unified desktop app](../desktop/README.md#english) at `artifacts\windows\Z7IITools.exe`. Press Ctrl+1 through Ctrl+5 to switch tabs and Ctrl+O to choose files. The same executable accepts subcommands such as `lut` and `video`. In PowerShell, pipe output to `Out-Host` to wait for the GUI-subsystem executable.
+
+For the **optional standalone console tools**, run `.\tools\windows\build.ps1 -CliOnly` and `.\tools\windows\test.ps1`. The smoke test uses temporary files in a separate folder and needs no camera. The five console executables are in `artifacts\windows\bin`.
 
 Use the PowerShell examples above or pass `--help` to any executable. Pass input paths as individual arguments, check `$LASTEXITCODE` immediately after each call, and keep stderr separate from JSON stdout. Success returns zero. Video inspection with `--info` is read-only. The host builder requires original Nikon Z 7II C 1.70 firmware and writes files locally. **Flashing modified firmware can brick the camera.**

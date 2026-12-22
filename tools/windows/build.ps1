@@ -1,7 +1,7 @@
-# Build the console programs separately from the Windows GUI release targets.
+# Build the unified desktop app by default. -CliOnly preserves the standalone console builds.
 #Requires -Version 5.1
 [CmdletBinding()]
-param([string]$Target)
+param([string]$Target, [switch]$CliOnly)
 
 $ErrorActionPreference = 'Stop'
 if (-not $Target) {
@@ -13,6 +13,19 @@ if ($Target -notmatch '^[a-z0-9_]+-pc-windows-(msvc|gnu|gnullvm)$') {
 
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
 $build = Join-Path $root 'artifacts/windows-build/rust'
+if (-not $CliOnly) {
+    $manifest = Join-Path $root 'tools/desktop/Cargo.toml'
+    $build = Join-Path $root 'artifacts/desktop-build/rust'
+    $out = Join-Path $root 'artifacts/windows'
+    & cargo build --locked --release --manifest-path $manifest --target-dir $build --target $Target
+    if ($LASTEXITCODE -ne 0) { throw "Desktop build failed for $Target." }
+    [void][System.IO.Directory]::CreateDirectory($out)
+    $exe = Join-Path $out 'Z7IITools.exe'
+    Copy-Item -LiteralPath (Join-Path $build "$Target/release/z7ii-tools.exe") -Destination $exe -Force
+    Write-Output $exe
+    return
+}
+
 $bin = Join-Path $root 'artifacts/windows/bin'
 $tools = [ordered]@{
     'build-master'     = 'build-master'

@@ -1,4 +1,6 @@
 mod align;
+mod cli;
+pub use cli::cli;
 mod fusion;
 mod lens;
 mod nef;

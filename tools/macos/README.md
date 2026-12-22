@@ -2,7 +2,7 @@
 
 [简体中文](#简体中文) · English
 
-Each of the five tabs runs a Rust command that also works directly from the terminal. The app and commands work offline. The [camera host and card modules](../../README.en.md#installation-and-updates) run independently of the Mac.
+The five tabs share the [same screens and Rust processing code as Windows](../desktop/README.md#english). The app executable also accepts all five commands directly from the terminal. The app and commands work offline. The [camera host and card modules](../../README.en.md#installation-and-updates) run independently of the Mac.
 
 | Tab | Command | When to use it |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ tools/macos/build.sh
 open "artifacts/macos/Z7II Tools.app"
 ```
 
-The app is ad-hoc signed for local testing. It contains its own copies of the five commands. The standalone executables in `artifacts/macos/bin/` also work without the app. Use `tools/macos/build.sh --cli-only` to build just those executables. The build leaves `releases/` untouched.
+The app is ad-hoc signed for local testing. It contains one executable. For scripts that need separate command names, run `tools/macos/build.sh --cli-only` to build the standalone commands in `artifacts/macos/bin/`. The build leaves `releases/` untouched.
 
 The app follows the macOS language preference by default. Choose **Language / 语言 → 简体中文** or **English** to switch without restarting. The app remembers your choice. System dialogs follow macOS. Format names, file names and command options stay unchanged.
 
@@ -47,9 +47,9 @@ Each command accepts `--help` and runs without dialogs. Pass paths as separate a
 Set these paths in a shell at the repository root. The first example works with the included sample.
 
 ```sh
-bin="$PWD/artifacts/macos/bin"
+app="$PWD/artifacts/macos/Z7II Tools.app/Contents/MacOS/Z7IITools"
 out="$(mktemp -d)"
-"$bin/cube-to-lut" tools/macos/Identity.cube "$out/Identity.LUT"
+"$app" cube-to-lut tools/macos/Identity.cube "$out/Identity.LUT"
 ```
 
 ### Host firmware
@@ -57,7 +57,7 @@ out="$(mktemp -d)"
 Supply the original Nikon Z 7II C 1.70 BIN locally. The builder checks the input, reopens the generated package, verifies its members and writes a JSON report next to the output. The builder only writes files. **Flashing modified firmware can brick the camera.** A successful build does not establish camera compatibility. See the [installation warnings](../../docs/quick-start.md#english).
 
 ```sh
-"$bin/build-master" "/path/to/original/Z7_2_0170.bin" "$out/Z7_2_0170.bin"
+"$app" build-master "/path/to/original/Z7_2_0170.bin" "$out/Z7_2_0170.bin"
 cat "$out/Z7_2_0170.bin.json"
 ```
 
@@ -66,9 +66,9 @@ cat "$out/Z7_2_0170.bin.json"
 The first frame is the reference. Alignment alone accepts 2–32 NEFs. Merging accepts 4, 8, 16 or 32 full-size 14-bit FX NEFs with matching exposure and orientation. The GUI enables lateral chromatic aberration correction by default. Pass `--correct-ca` to enable it on the command line. Add `--reference-motion` to favor the reference frame in moving areas.
 
 ```sh
-"$bin/parsek-nefx" --calculate-only -- a.NEF b.NEF
-"$bin/parsek-nefx" --correct-ca -o "$out/Merge.NEFX" -- a.NEF b.NEF c.NEF d.NEF
-"$bin/ibis-nefx-repair" "Old merge.NEFX" "Folder of older merges"
+"$app" parsek-nefx --calculate-only -- a.NEF b.NEF
+"$app" parsek-nefx --correct-ca -o "$out/Merge.NEFX" -- a.NEF b.NEF c.NEF d.NEF
+"$app" ibis-nefx-repair "Old merge.NEFX" "Folder of older merges"
 ```
 
 Repair scans the selected folder’s immediate children, skips existing repair copies and writes `*_NX_compatible.NEFX` alongside each affected original.
@@ -78,19 +78,19 @@ Repair scans the selected folder’s immediate children, skips existing repair c
 Choose the first `.ZRV` to join numbered segments, or a `.Z00` etc. to process one segment. `--info` prints JSON to stdout without exporting. The GUI checks for a matching MOV or MP4 beside the first segment. The CLI uses the source timeline unless you specify `--movie`. A synchronized export requires the recorded frame map and a matching video with the same base name.
 
 ```sh
-"$bin/zrv-cinemadng" --info Clip.ZRV
-"$bin/zrv-cinemadng" --info --movie Clip.MOV Clip.ZRV
-"$bin/zrv-cinemadng" -o "$out" Clip.ZRV
-"$bin/zrv-cinemadng" -o "$out" --movie Clip.MOV --missing black --black-level 256 Clip.ZRV
-"$bin/zrv-cinemadng" -o "$out" --details Clip.ZRV
-"$bin/zrv-cinemadng" -o "$out" --report --movie Clip.MOV Clip.ZRV
+"$app" zrv-cinemadng --info Clip.ZRV
+"$app" zrv-cinemadng --info --movie Clip.MOV Clip.ZRV
+"$app" zrv-cinemadng -o "$out" Clip.ZRV
+"$app" zrv-cinemadng -o "$out" --movie Clip.MOV --missing black --black-level 256 Clip.ZRV
+"$app" zrv-cinemadng -o "$out" --details Clip.ZRV
+"$app" zrv-cinemadng -o "$out" --report --movie Clip.MOV Clip.ZRV
 ```
 
 By default, exports use the clip’s black level (fallback 256) and timeout policy. Overrides accept `0–4094` and `previous` or `black`. The output folder is `Clip_CinemaDNG` or `Clip_CinemaDNG_MOV`. Standalone reports use numbered names when needed. Send SIGINT to cancel a video export and allow staging cleanup.
 
 ## Local tests
 
-After the full build, run `python3 -B tools/macos/test.py` with Python 3.9 or newer. Tests use temporary files, including full-size synthetic NEFs and a two-segment ZRV recording with audio and MOV timing metadata. They also check the app signature, the standalone binaries against their bundled copies, and Swift input selection. Allow about 600 MiB of temporary disk space.
+After the full build, run `python3 -B tools/macos/test.py` with Python 3.9 or newer. Tests use temporary files, including full-size synthetic NEFs and a two-segment ZRV recording with audio and MOV timing metadata. They also check the signature and single-executable layout. See the [shared tests](../desktop/README.md#tests) for input handling, SwiftUI decoding and card-copy safeguards. Allow about 600 MiB of temporary disk space.
 
 To test with original firmware, set `Z7II_STOCK_FIRMWARE` to the local BIN path and run
 
@@ -114,4 +114,4 @@ If Terminal cannot access the original file, choose it in **Camera Update → Ho
 
 无需连接相机即可试用「照片 LUT」。选择 [Identity.cube](Identity.cube) 和一个空文件夹，点击「生成 LUT 文件组」，确认已生成同名的 .LUT 和 .Y3D 文件。
 
-只需命令行时运行 `tools/macos/build.sh --cli-only`。五个独立程序位于 `artifacts/macos/bin/`，均支持 `--help`。可参考[命令行示例](#command-line-and-automation)。
+可直接使用应用内的可执行文件调用各子命令。若脚本需要五个独立程序，请运行 `tools/macos/build.sh --cli-only`。五个独立程序位于 `artifacts/macos/bin/`，均支持 `--help`。可参考[命令行示例](#command-line-and-automation)。

@@ -1,9 +1,5 @@
 #![cfg_attr(all(windows, not(feature = "cli")), windows_subsystem = "windows")]
 
-mod dng;
-mod mov;
-mod zrv;
-
 #[cfg(all(windows, not(feature = "cli")))]
 mod gui;
 
@@ -13,11 +9,11 @@ fn main() {
 }
 
 #[cfg(any(not(windows), feature = "cli"))]
-mod cli;
+use zrv_cinemadng::cli;
 
 #[cfg(any(not(windows), feature = "cli"))]
 fn main() -> std::process::ExitCode {
-    match cli::run() {
+    match cli::run(std::env::args_os().skip(1)) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             let label = if cli::use_chinese() {
