@@ -16,7 +16,7 @@ jobs:
         include:
           - os: windows-2025
             platform: windows-x64
-          - os: macos-15
+          - os: macos-26
             platform: macos-arm64
           - os: macos-15-intel
             platform: macos-x64
@@ -53,7 +53,18 @@ jobs:
           ./tools/windows/build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $target = (rustc -vV | Where-Object { $_ -like 'host: *' }) -replace '^host: ', ''
-          cargo test --release --locked --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --target $target
+          cargo test --release --locked --config tools/desktop/.cargo/config.toml --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --target $target
+      - name: Check Windows runtime imports
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw 'MSVC dumpbin not found' }
+          $imports = & $dumpbin /dependents artifacts/windows/Z7IITools.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $imports
+          if ($imports -match '(vcruntime|msvcp)\d.*\.dll') { throw 'Unexpected Visual C++ runtime dependency' }
       - name: Build and test on macOS
         if: runner.os == 'macOS'
         env:

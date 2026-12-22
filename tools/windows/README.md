@@ -11,7 +11,7 @@
 .\artifacts\windows\Z7IITools.exe
 ```
 
-按 Ctrl+1 至 Ctrl+5 切换工具。应用支持简体中文和英文，可直接拖放文件。也可以用同一个程序运行子命令，例如 `& .\artifacts\windows\Z7IITools.exe lut --help | Out-Host`。
+MSVC 构建会静态链接 C 运行库。按 Ctrl+1 至 Ctrl+5 切换工具。应用支持简体中文和英文，可直接拖放文件。也可以用同一个程序运行子命令，例如 `& .\artifacts\windows\Z7IITools.exe lut --help | Out-Host`。
 
 ### 独立命令行工具（可选）
 
@@ -97,7 +97,7 @@ Get-Content -LiteralPath "$out\Z7_2_0170.bin.json" -Raw | ConvertFrom-Json
 
 ## English
 
-Run `.\tools\windows\build.ps1` with stable Rust and the Visual Studio C++ build tools to produce [the unified desktop app](../desktop/README.md#english) at `artifacts\windows\Z7IITools.exe`. Press Ctrl+1 through Ctrl+5 to switch tabs and Ctrl+O to choose files. The same executable accepts subcommands such as `lut` and `video`. In PowerShell, pipe output to `Out-Host` to wait for the GUI-subsystem executable.
+Run `.\tools\windows\build.ps1` with stable Rust and the Visual Studio C++ build tools to produce [the unified desktop app](../desktop/README.md#english) at `artifacts\windows\Z7IITools.exe`. The MSVC build links the C runtime statically. Press Ctrl+1 through Ctrl+5 to switch tabs and Ctrl+O to choose files. The same executable accepts subcommands such as `lut` and `video`. In PowerShell, pipe output to `Out-Host` to wait for the GUI-subsystem executable.
 
 For the **optional standalone console tools**, run `.\tools\windows\build.ps1 -CliOnly` and `.\tools\windows\test.ps1`. The smoke test uses temporary files in a separate folder and needs no camera. The five console executables are in `artifacts\windows\bin`.
 

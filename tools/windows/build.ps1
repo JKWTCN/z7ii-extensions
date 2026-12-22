@@ -15,9 +15,11 @@ $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
 $build = Join-Path $root 'artifacts/windows-build/rust'
 if (-not $CliOnly) {
     $manifest = Join-Path $root 'tools/desktop/Cargo.toml'
+    # Cargo discovers .cargo/config.toml from the caller's directory, even with --manifest-path.
+    $config = Join-Path $root 'tools/desktop/.cargo/config.toml'
     $build = Join-Path $root 'artifacts/desktop-build/rust'
     $out = Join-Path $root 'artifacts/windows'
-    & cargo build --locked --release --manifest-path $manifest --target-dir $build --target $Target
+    & cargo build --locked --release --config $config --manifest-path $manifest --target-dir $build --target $Target
     if ($LASTEXITCODE -ne 0) { throw "Desktop build failed for $Target." }
     [void][System.IO.Directory]::CreateDirectory($out)
     $exe = Join-Path $out 'Z7IITools.exe'
