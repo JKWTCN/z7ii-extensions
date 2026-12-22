@@ -92,6 +92,26 @@ fn verify(name: &str, bytes: &[u8], lang: Language) -> Result<()> {
     Ok(())
 }
 
+// macOS exFAT rejects RENAME_EXCL with ENOTSUP and cannot create hard links.
+// Reserve the name exclusively before a normal same-volume rename. Track the
+// reservation immediately so a failed rename also rolls back the empty file.
+#[cfg(target_os = "macos")]
+fn publish_reserved(
+    failure: tempfile::PersistError,
+    path: &Path,
+    written: &mut Vec<PathBuf>,
+) -> Result<()> {
+    if failure.error.raw_os_error() != Some(libc::ENOTSUP)
+        && failure.error.kind() != std::io::ErrorKind::Unsupported
+    {
+        return Err(failure.into());
+    }
+    fs::File::create_new(path)?;
+    written.push(path.to_owned());
+    failure.file.persist(path)?;
+    Ok(())
+}
+
 impl Plan {
     pub fn prepare(form: &Form, directory: &Path, card: bool, lang: Language) -> Result<Self> {
         let (names, host) = if form.modules {
@@ -222,8 +242,13 @@ impl Plan {
             }
             for (name, temp) in staged {
                 let path = self.directory.join(name);
-                temp.persist_noclobber(&path)?;
-                written.push(path.clone());
+                match temp.persist_noclobber(&path) {
+                    Ok(_) => written.push(path.clone()),
+                    #[cfg(target_os = "macos")]
+                    Err(failure) => publish_reserved(failure, &path, &mut written)?,
+                    #[cfg(windows)]
+                    Err(failure) => return Err(failure.into()),
+                }
                 verify(name, &fs::read(path)?, self.lang)?;
             }
             Ok(())
@@ -238,6 +263,10 @@ impl Plan {
                     if matches!(original.try_exists(), Ok(false)) {
                         let _ = fs::rename(saved, original);
                     }
+                }
+                if let Some(backup) = &backup {
+                    // Only removes an empty directory after a complete restore.
+                    let _ = fs::remove_dir(backup);
                 }
             }
             let note = self.lang.t(
@@ -262,6 +291,32 @@ mod tests {
         Plan::prepare(form, path, false, app.lang).unwrap()
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn exfat_fallback_reserves_a_new_name_and_preserves_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(APP);
+        let staged = |code| {
+            let mut file = NamedTempFile::new_in(dir.path()).unwrap();
+            file.write_all(b"verified").unwrap();
+            tempfile::PersistError {
+                file,
+                error: std::io::Error::from_raw_os_error(code),
+            }
+        };
+        let mut written = Vec::new();
+        assert!(publish_reserved(staged(libc::EIO), &path, &mut written).is_err());
+        assert!(!path.exists() && written.is_empty());
+        publish_reserved(staged(libc::ENOTSUP), &path, &mut written).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"verified");
+        assert_eq!(written.as_slice(), std::slice::from_ref(&path));
+        fs::write(&path, b"keep").unwrap();
+        written.clear();
+        assert!(publish_reserved(staged(libc::ENOTSUP), &path, &mut written).is_err());
+        assert_eq!(fs::read(path).unwrap(), b"keep");
+        assert!(written.is_empty());
+    }
+
     #[test]
     fn reject_changed_destination_and_firmware() {
         let dir = tempfile::tempdir().unwrap();
@@ -274,7 +329,9 @@ mod tests {
         let plan = local_plan(&path);
         fs::write(path.join("z7_2_OLD.bin"), b"untouched").unwrap();
         assert!(plan.copy().is_err());
-        assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+        // macOS adds AppleDouble sidecars on exFAT. Check the actual module names.
+        assert!(plan.names.iter().all(|name| !path.join(name).exists()));
+        assert_eq!(fs::read(path.join("z7_2_OLD.bin")).unwrap(), b"untouched");
         assert!(verify(HOST, b"wrong model", Language::English).is_err());
         assert!(verify(APP, b"bad module", Language::English).is_err());
         #[cfg(target_os = "macos")]
@@ -298,5 +355,12 @@ mod tests {
         for name in &plan.previous {
             assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"old");
         }
+        assert!(fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("Z7II Backup ")
+        }));
     }
 }
