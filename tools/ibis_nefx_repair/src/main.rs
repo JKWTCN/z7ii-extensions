@@ -1,11 +1,12 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(feature = "cli")), windows_subsystem = "windows")]
 
 mod repair;
 
 use std::path::{Path, PathBuf};
 
 fn use_chinese() -> bool {
-    cfg!(windows) || std::env::var("Z7II_TOOLS_LANG").as_deref() == Ok("zh-Hans")
+    cfg!(all(windows, not(feature = "cli")))
+        || std::env::var("Z7II_TOOLS_LANG").as_deref() == Ok("zh-Hans")
 }
 
 fn label(chinese: &'static str, english: &'static str) -> &'static str {
@@ -81,15 +82,15 @@ fn process(paths: Vec<PathBuf>, update: impl Fn(Update)) -> bool {
     failed == 0
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 mod gui;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 fn main() {
     gui::start();
 }
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), feature = "cli"))]
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
     const USAGE: &str = "Usage: ibis-nefx-repair FILE.NEFX|FOLDER ...\nWrite _NX_compatible.NEFX copies of affected legacy NX Studio merges.";

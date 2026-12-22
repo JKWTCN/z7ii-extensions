@@ -1,21 +1,21 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(feature = "cli")), windows_subsystem = "windows")]
 
 mod dng;
 mod mov;
 mod zrv;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 mod gui;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 fn main() {
     gui::start();
 }
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), feature = "cli"))]
 mod cli;
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), feature = "cli"))]
 fn main() -> std::process::ExitCode {
     match cli::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,

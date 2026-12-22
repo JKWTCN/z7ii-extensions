@@ -1,10 +1,11 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(feature = "cli")), windows_subsystem = "windows")]
 
 mod fit;
 use std::{io::Write, path::Path};
 
 fn use_chinese() -> bool {
-    cfg!(windows) || std::env::var("Z7II_TOOLS_LANG").as_deref() == Ok("zh-Hans")
+    cfg!(all(windows, not(feature = "cli")))
+        || std::env::var("Z7II_TOOLS_LANG").as_deref() == Ok("zh-Hans")
 }
 
 fn export(input: &Path, destination: &Path) -> Result<String, String> {
@@ -74,15 +75,15 @@ fn export(input: &Path, destination: &Path) -> Result<String, String> {
     ))
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 mod gui;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 fn main() {
     gui::start();
 }
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), feature = "cli"))]
 fn main() -> std::process::ExitCode {
     use std::{path::PathBuf, process::ExitCode};
     const USAGE: &str = "Usage: cube-to-lut INPUT.cube OUTPUT.LUT\nGenerate a matching .LUT and .Y3D pair from an SDR 3D Cube.";

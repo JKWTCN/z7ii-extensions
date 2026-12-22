@@ -1,16 +1,19 @@
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(windows, not(feature = "cli"), not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 mod ui;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "cli")))]
 fn main() {
     if let Err(error) = ui::run() {
         ui::startup_error(&error);
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), feature = "cli"))]
 fn main() -> std::process::ExitCode {
     use build_master::{firmware, language::Language};
     use std::{path::PathBuf, process::ExitCode};

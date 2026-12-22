@@ -22,6 +22,8 @@ Z7II Extensions 是基于尼康原厂 **C 1.70** 的开源扩展项目。相机�
 
 macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools/macos/README.md)。相机从存储卡加载扩展，拍摄时无需运行电脑端工具。
 
+Windows 用户可通过 [PowerShell 构建并调用五个命令行工具](tools/windows/README.md)，无需操作图形界面。
+
 | 当前状态 | 下一步 |
 | --- | --- |
 | 首次安装，或宿主早于 `1.70-r4` | 按 [图文指南](docs/quick-start.md#刷入宿主固件) 从原厂 C 1.70 升级包生成并安装 `1.70-r5` 宿主，再复制模块。 |
