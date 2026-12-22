@@ -222,8 +222,9 @@ fn video_inspection_validation_reports_and_cancel() {
     let mut bytes = vec![0; 65 * 4096];
     fn block(output: &mut [u8], tag: &[u8; 4], words: &[u32]) {
         output[..4].copy_from_slice(tag);
-        for (chunk, value) in output[4..].chunks_exact_mut(4).zip(words) {
-            chunk.copy_from_slice(&value.to_le_bytes());
+        let (fields, _) = output[4..].as_chunks_mut::<4>();
+        for (field, value) in fields.iter_mut().zip(words) {
+            *field = value.to_le_bytes();
         }
     }
     block(
