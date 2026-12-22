@@ -181,6 +181,36 @@ fn invalid_input_never_unlocks_copy_or_export() {
 }
 
 #[test]
+fn card_review_blocks_other_actions_until_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new(Language::English);
+    app.dispatch(Event::new(Action::Step, 1));
+    // Exercise the review state without selecting a physical drive.
+    let mut plan = card::Plan::prepare(&app.sessions[0].form, dir.path(), false, app.lang).unwrap();
+    plan.card = true;
+    plan.previous = vec!["Z72APP.BIN".into(), "Z72SLV.BIN".into()];
+    app.review = Some(plan);
+    app.dispatch(Event::new(Action::Tab, 1));
+    app.dispatch(Event::new(Action::Language, 1));
+    let view = app.view();
+    assert_eq!(view.selected, 0);
+    let review = view.review.as_ref().unwrap();
+    assert!(review.title.contains(card::version()));
+    assert!(review.message.contains(dir.path().to_str().unwrap()));
+    assert!(review.message.contains("backup"));
+    assert!(review.message.contains("Z72SLV.BIN, Z72APP.BIN"));
+    assert_eq!(review.cancel, "Cancel");
+    #[cfg(target_os = "macos")]
+    check_adapter(&view);
+    app.dispatch(Event::new(Action::Confirm, 0));
+    assert!(app.view().review.is_none());
+    assert!(app.sessions[0].job.is_none());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    app.dispatch(Event::new(Action::Tab, 1));
+    assert_eq!(app.view().selected, 1);
+}
+
+#[test]
 fn module_export_checks_release_and_preserves_existing_files() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::new(Language::English);

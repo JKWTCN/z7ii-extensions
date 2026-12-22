@@ -86,19 +86,10 @@ private final class Model: NSObject, ObservableObject, NSApplicationDelegate {
 
     func dispatch(_ action: String, _ value: String = "", paths: [URL] = []) {
         screen = Self.send(Event(action: action, value: value, paths: paths.map(\.path)))
-        if let review = screen.review {
-            let alert = NSAlert()
-            alert.messageText = review.title
-            alert.informativeText = review.message
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: review.cancel)
-            alert.addButton(withTitle: review.confirm)
-            dispatch("Confirm", alert.runModal() == .alertSecondButtonReturn ? "1" : "0")
-        }
     }
 
     func perform(_ command: Command) {
-        guard command.enabled, !screen.busy || command.action == "Cancel" else { return }
+        guard screen.review == nil, command.enabled, !screen.busy || command.action == "Cancel" else { return }
         if let picker = command.picker {
             let panel = NSOpenPanel()
             panel.message = picker.title
@@ -139,19 +130,34 @@ private struct Z7IITools: App {
         }
         .defaultSize(width: 840, height: 635)
         .windowResizability(.contentMinSize)
-        .commands {
-            CommandMenu(model.screen.toolsMenu) {
+        .commands { ToolCommands(model: model, language: $language) }
+    }
+}
+
+private struct ToolCommands: Commands {
+    @ObservedObject var model: Model
+    @Binding var language: String
+
+    var body: some Commands {
+        CommandMenu(model.screen.toolsMenu) {
+            if let review = model.screen.review {
+                Button(review.cancel) { model.dispatch("Confirm", "0") }
+                    .keyboardShortcut(.defaultAction)
+            } else {
                 ForEach(model.screen.tabs.indices, id: \.self) { index in
                     Button(model.screen.tabs[index].title) { model.dispatch("Tab", String(index)) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }
             }
-            CommandMenu("Language / 语言") {
+        }
+        CommandMenu("Language / 语言") {
+            if model.screen.review == nil {
                 Picker("Language / 语言", selection: $language) {
                     Text("System / 跟随系统").tag("system")
                     Text("English").tag("en")
                     Text("简体中文").tag("zh-Hans")
-                }.pickerStyle(.inline)
+                }
+                .pickerStyle(.inline)
             }
         }
     }
@@ -200,12 +206,46 @@ private struct Workspace: View {
             .controlSize(.large)
             .padding(.horizontal, 22).padding(.vertical, 15).background(.bar)
         }
+        // Render the review in this window. Opening a second modal panel as the
+        // file picker closes can leave the alert blank until the next redraw.
+        .disabled(screen.review != nil)
+        .accessibilityHidden(screen.review != nil)
+        .overlay {
+            if let review = screen.review {
+                Color.black.opacity(0.2).ignoresSafeArea()
+                cardReview(review)
+            }
+        }
         .task(id: screen.running) {
             while screen.running && !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
                 if let json = z7_event(nil) { model.screen = try! decode(json) }
             }
         }
+    }
+
+    private func cardReview(_ review: Screen.Review) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(review.title, systemImage: "sdcard")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(review.message)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
+            Divider()
+            HStack(spacing: 10) {
+                Spacer()
+                Button(review.confirm) { model.dispatch("Confirm", "1") }
+                Button(review.cancel) { model.dispatch("Confirm", "0") }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.cancelAction)
+            }
+            .controlSize(.large)
+        }
+        .padding(24)
+        .frame(width: 440)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
     }
 
     private var tabs: some View {
