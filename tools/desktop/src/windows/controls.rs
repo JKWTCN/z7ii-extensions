@@ -309,8 +309,10 @@ impl Layout<'_> {
                     SetWindowTextW(hwnd, wide(label).as_ptr());
                 }
                 if matches!(handler, Handler::Log) {
-                    SendMessageW(hwnd, EM_SETSEL, usize::MAX, -1);
-                    SendMessageW(hwnd, EM_SCROLLCARET, 0, 0);
+                    let end = GetWindowTextLengthW(hwnd);
+                    SendMessageW(hwnd, EM_SETSEL, end as usize, end as isize);
+                    // A new log starts at 1×1. Scroll once layout has sized it.
+                    PostMessageW(hwnd, EM_SCROLLCARET, 0, 0);
                 }
                 child.text = label.into();
             }

@@ -327,8 +327,10 @@ private struct Workspace: View {
             }
         case .Field:
             HStack {
-                TextField(item.label, text: Binding(get: { item.value ?? "" },
+                Text(item.label).accessibilityHidden(true)
+                TextField("", text: Binding(get: { item.value ?? "" },
                     set: { model.dispatch(item.action!, $0) }))
+                    .accessibilityLabel(item.label)
                 Text(item.suffix ?? "").foregroundStyle(.secondary)
             }
         case .Choice:

@@ -310,6 +310,11 @@ fn video_options(rows: &mut Vec<Row>, f: &Form, clip: &Video, lang: Language) {
         Some(track) if track.has_samples() => t("Partial PCM", "部分 PCM 音频"),
         _ => t("No audio", "无音频"),
     };
+    let segments = if clip.parts == 1 {
+        "segment"
+    } else {
+        "segments"
+    };
     let mut summary = format!(
         "{} × {}  ·  {:.2} fps  ·  {} {} ({:.2} s)  ·  {audio}  ·  {} {}",
         info.width,
@@ -319,7 +324,7 @@ fn video_options(rows: &mut Vec<Row>, f: &Form, clip: &Video, lang: Language) {
         t("frames", "帧"),
         f64::from(info.frames) / info.fps(),
         clip.parts,
-        t("segments", "个分段")
+        t(segments, "个分段")
     );
     if clip.has_report() {
         summary += &format!("  ·  {} {}", info.dropped_frames, t("timeouts", "帧超时"));
