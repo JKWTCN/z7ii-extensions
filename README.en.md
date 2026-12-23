@@ -62,6 +62,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | --- | --- |
 | [Bird AF](docs/bird-af.md#english) | Detects birds in auto-area and wide-area AF. Falls back to the head when eye detection is uncertain |
 | [Enhanced face detection](docs/enhanced-face-detection.md#english) | Supplements Nikon’s detection with head, face, and eye detection in people modes and C1/C2 |
+| [Enhanced animal detection](docs/enhanced-animal-detection.md#english) | Experimental cat and dog head detection, off by default. Requires host 1.70-r5 and matching modules |
 | [Subject AF occlusion guard](docs/subject-af-shield.md#english) | Compares phase samples within the subject in photo AF-S and AF-C to reduce interference from foreground objects. Off by default. |
 | [Aircraft AF](docs/aircraft-af.md#english) | Aircraft detection in photo AF-S and AF-C, with auto-area, wide-area, C1/C2, and offline evaluation results |
 | [Vehicle AF](docs/vehicle-af.md#english) | Vehicle detection in photo AF-S and AF-C, with auto-area, wide-area, C1/C2, and offline evaluation results |
@@ -82,6 +83,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | [Pixel shift shooting](docs/pixel-shift.md#english) | Capture 4, 8, 16, or 32 uncompressed 14-bit NEFs using sensor shift. Merge in-camera or in NX Studio |
 | [Photo 3D LUTs](docs/3d-lut.md#english) | Use the [Windows converter](releases/cube-to-lut.exe) to create file pairs in `LUT/` on the module card. L01–L16 offer ISP preview, a full 256³ lookup for JPEGs, and adjustable base Picture Control and strength |
 | [Film simulation](docs/film-simulation.md#english) | New in v0.41.0. Add adjustable grain to JPEGs with stock Picture Controls or 3D LUTs |
+| [Soft glow](docs/soft-glow.md#english) | New in v0.42.0. Add Black mist or White mist to JPEGs independently, with three strength settings |
 | [Flexible Color](docs/flexible-color.md#english) | Preview NP3 presets from the module card in the photo i menu. Dedicated B slots retain your selection across restarts |
 | [Silent shutter sound](docs/shutter-sound.md) | Play custom WAV files from the module card, with preview, five volume levels, and burst playback options |
 
@@ -90,7 +92,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | Feature | Description |
 | --- | --- |
 | [Composition reference](docs/composition-reference.md#english) | Choose from six thumbnails, edit and upload via a browser, and press a button for an adjustable-opacity overlay in photo live view |
-| [Viewfinder area](docs/viewfinder-area.md#english) | Seven photo framing ratios on the rear monitor and EVF, including 65:24 XPAN. Photos retain the Nikon image area. |
+| [Viewfinder area](docs/viewfinder-area.md#english) | Seven photo framing ratios on the rear monitor and EVF, including 65:24 XPAN. Optional Image crop crops JPEGs and saves a reversible crop in NEF. |
 | [Starlight view](docs/starlight-view.md#english) | Lifts shadows in photo live view for low-light framing. |
 | [Photo shooting highlights](docs/photo-highlights.md) | Independent photo highlight stripes on LCD and EVF, with two patterns and eight thresholds |
 | [Exposure graph and virtual horizon](docs/histogram-horizon.md) | Histogram or luma waveform for photo live view, movie standby, and recording, with graph overlay on the photo virtual horizon page |
@@ -192,7 +194,7 @@ When opening a [GitHub issue](https://github.com/JKWTCN/z7ii-extensions/issues),
 
 ## AF model training
 
-Train bird, aircraft, vehicle, or people models using public datasets and the included augmentation scripts. [AF model training](docs/af-model-training.md)
+Train bird, aircraft, vehicle, people, or pet models using public datasets and the included augmentation scripts. [AF model training](docs/af-model-training.md)
 
 ## Building
 
