@@ -49,21 +49,11 @@ jobs:
       - name: Build and test on Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          Z7II_UI_SAMPLES: ${{ runner.temp }}/windows-ui
         run: |
           ./tools/windows/build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $target = (rustc -vV | Where-Object { $_ -like 'host: *' }) -replace '^host: ', ''
           cargo test --release --locked --config tools/desktop/.cargo/config.toml --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --target $target
-      - name: Save Windows file drop previews
-        if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-ui
-          path: ${{ runner.temp }}/windows-ui/*.bmp
-          if-no-files-found: ignore
-          retention-days: 14
       - name: Check Windows runtime imports
         if: runner.os == 'Windows'
         shell: pwsh

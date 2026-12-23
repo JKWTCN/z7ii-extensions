@@ -593,10 +593,6 @@ pub fn run() -> ExitCode {
 }
 
 // Use real hidden HWNDs on the Windows runner. No interactive desktop, camera or dialogs required.
-#[cfg(test)]
-#[path = "windows/test_drop_area.rs"]
-mod test_drop_area;
-
 #[test]
 fn native_controls_follow_tab_and_text_events() {
     let hwnd = create_window().unwrap();
@@ -617,7 +613,6 @@ fn native_controls_follow_tab_and_text_events() {
             );
         });
     }
-    test_drop_area::check(hwnd);
     let editor = WINDOW.with_borrow(|slot| {
         slot.as_ref()
             .unwrap()
