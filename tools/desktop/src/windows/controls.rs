@@ -4,9 +4,9 @@ use super::*;
 use crate::ui::Row;
 use windows_sys::Win32::{
     System::SystemServices::{
-        SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_ETCHEDHORZ, SS_NOPREFIX, SS_PATHELLIPSIS,
+        SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_ETCHEDHORZ, SS_NOPREFIX, SS_OWNERDRAW, SS_PATHELLIPSIS,
     },
-    UI::Controls::{EM_SCROLLCARET, EM_SETSEL, SetScrollInfo},
+    UI::Controls::{EM_SCROLLCARET, EM_SETSEL, ODT_STATIC, SetScrollInfo},
 };
 
 pub(super) struct Fonts {
@@ -14,12 +14,13 @@ pub(super) struct Fonts {
     body: HFONT,
     heading: HFONT,
     strong: HFONT,
+    icon: HFONT,
 }
 
 impl Fonts {
     pub fn new(dpi: u32) -> Self {
         let dpi = dpi.max(96) as i32;
-        let font = |size: i32, weight| unsafe {
+        let font = |family: &str, size: i32, weight| unsafe {
             CreateFontW(
                 -size * dpi / 96,
                 0,
@@ -34,14 +35,15 @@ impl Fonts {
                 0,
                 CLEARTYPE_QUALITY.into(),
                 0,
-                wide("Segoe UI").as_ptr(),
+                wide(family).as_ptr(),
             )
         };
         Self {
             dpi,
-            body: font(15, 400),
-            heading: font(26, 600),
-            strong: font(15, 600),
+            body: font("Segoe UI", 15, 400),
+            heading: font("Segoe UI", 26, 600),
+            strong: font("Segoe UI", 15, 600),
+            icon: font("Segoe MDL2 Assets", 24, 400),
         }
     }
 
@@ -56,7 +58,7 @@ impl Fonts {
 impl Drop for Fonts {
     fn drop(&mut self) {
         unsafe {
-            for font in [self.body, self.heading, self.strong] {
+            for font in [self.body, self.heading, self.strong, self.icon] {
                 DeleteObject(font);
             }
         }
@@ -66,6 +68,7 @@ impl Drop for Fonts {
 #[derive(Clone)]
 pub(super) enum Handler {
     Label,
+    Files,
     Button(Button),
     Select(Action, usize),
     Toggle(Action),
@@ -92,6 +95,129 @@ pub(super) fn text(hwnd: HWND) -> String {
         let size = GetWindowTextW(hwnd, data.as_mut_ptr(), data.len() as i32);
         String::from_utf16_lossy(&data[..size as usize])
     }
+}
+
+// Keep a native STATIC for accessibility and hit testing. The surrounding
+// window still accepts WM_DROPFILES and the adjacent buttons keep tab focus.
+pub(super) fn draw_files(window: &Window, item: &DRAWITEMSTRUCT) -> bool {
+    let Some(control) = window.children.iter().find(|c| c.hwnd == item.hwndItem) else {
+        return false;
+    };
+    if item.CtlType != ODT_STATIC || !matches!(control.handler, Handler::Files) {
+        return false;
+    }
+    let (title, detail) = control.text.split_once('\n').unwrap_or((&control.text, ""));
+    let empty = detail.is_empty();
+    let fonts = &window.fonts;
+    let px = |n| fonts.px(n);
+    let dc = item.hDC;
+    let rect = item.rcItem;
+    let mid = (rect.top + rect.bottom) / 2;
+    // SAFETY: the static control lends this DC for WM_DRAWITEM. Restore its
+    // original objects before releasing our pen. System brushes are borrowed.
+    unsafe {
+        let saved = SaveDC(dc);
+        if saved == 0 {
+            return false;
+        }
+        let accent = GetSysColor(COLOR_HOTLIGHT);
+        let paper = GetSysColor(COLOR_WINDOW);
+        let ink = GetSysColor(COLOR_WINDOWTEXT);
+        let tint = |shift: u32| {
+            let channel = |color: u32| (color >> shift) & 255;
+            ((15 * channel(paper) + channel(accent)) / 16) << shift
+        };
+        FillRect(dc, &rect, GetSysColorBrush(COLOR_WINDOW));
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SetDCBrushColor(dc, tint(0) | tint(8) | tint(16));
+        SetBkMode(dc, TRANSPARENT as i32);
+        let stroke = px(1);
+        let pen = if empty {
+            // CreatePen's built-in dashes become solid above one pixel.
+            let dashes = [px(6) as u32, px(4) as u32];
+            let brush = LOGBRUSH {
+                lbStyle: BS_SOLID,
+                lbColor: accent,
+                lbHatch: 0,
+            };
+            ExtCreatePen(
+                (PS_GEOMETRIC | PS_USERSTYLE | PS_ENDCAP_FLAT) as u32,
+                stroke as u32,
+                &brush,
+                dashes.len() as u32,
+                dashes.as_ptr(),
+            )
+        } else {
+            CreatePen(PS_SOLID, stroke, accent)
+        };
+        SelectObject(dc, pen);
+        RoundRect(
+            dc,
+            rect.left + stroke,
+            rect.top + stroke,
+            rect.right - stroke,
+            rect.bottom - stroke,
+            px(16),
+            px(16),
+        );
+
+        let line = |text: &str, font, color, mut bounds: RECT, flags| {
+            SelectObject(dc, font);
+            SetTextColor(dc, color);
+            DrawTextW(
+                dc,
+                wide(text).as_ptr(),
+                -1,
+                &mut bounds,
+                DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | flags,
+            );
+        };
+        // Segoe MDL2 Assets: Download and Document.
+        line(
+            if empty { "\u{e896}" } else { "\u{e8a5}" },
+            fonts.icon,
+            accent,
+            RECT {
+                left: rect.left + px(12),
+                right: rect.left + px(48),
+                ..rect
+            },
+            DT_CENTER,
+        );
+        let text = RECT {
+            left: rect.left + px(58),
+            right: rect.right - px(16),
+            ..rect
+        };
+        let offset = if empty { 0 } else { px(12) };
+        line(
+            title,
+            fonts.strong,
+            ink,
+            RECT {
+                top: mid - offset - px(12),
+                bottom: mid - offset + px(12),
+                ..text
+            },
+            DT_END_ELLIPSIS,
+        );
+        if !empty {
+            line(
+                detail,
+                fonts.body,
+                ink,
+                RECT {
+                    top: mid,
+                    bottom: mid + px(24),
+                    ..text
+                },
+                DT_PATH_ELLIPSIS | DT_END_ELLIPSIS,
+            );
+        }
+        RestoreDC(dc, saved);
+        DeleteObject(pen);
+    }
+    true
 }
 
 struct Layout<'a> {
@@ -298,20 +424,24 @@ impl Layout<'_> {
                 detail,
                 buttons,
             } => {
-                self.separator(y);
-                let left = self.buttons(buttons, y + 17, w + 22, 34);
-                let height = if detail.is_empty() { 68 } else { 46 };
-                self.label(
-                    label,
+                let height = 80;
+                let left = self.buttons(buttons, y + (height - 34) / 2, self.width - 28, 34);
+                // Keep both lines in the native control's accessible name.
+                let caption = if detail.is_empty() {
+                    label.clone()
+                } else {
+                    format!("{label}\n{detail}")
+                };
+                self.put(
+                    "STATIC",
+                    SS_OWNERDRAW,
+                    &caption,
                     strong,
-                    SS_CENTERIMAGE | SS_ENDELLIPSIS,
-                    [36, y, left - 48, height],
+                    [28, y, left - 28 - 12, height],
+                    Handler::Files,
+                    true,
                 );
-                if !detail.is_empty() {
-                    self.label(detail, body, SS_PATHELLIPSIS, [36, y + 36, left - 48, 24]);
-                }
-                self.separator(y + 68);
-                70
+                height
             }
             Row::Folder {
                 label,
@@ -522,6 +652,11 @@ pub(super) fn render(window: &mut Window, view: &View) {
                 h,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
+            if matches!(child.handler, Handler::Files) {
+                // WM_SETTEXT may request a synchronous paint during layout. Draw
+                // again once the model borrow is released, including on resize.
+                InvalidateRect(child.hwnd, null(), 0);
+            }
         }
     }
 }

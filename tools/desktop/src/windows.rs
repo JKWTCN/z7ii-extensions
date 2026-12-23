@@ -32,7 +32,7 @@ use windows_sys::Win32::{
         WindowsProgramming::DRIVE_REMOVABLE,
     },
     UI::{
-        Controls::InitCommonControls,
+        Controls::{DRAWITEMSTRUCT, InitCommonControls},
         HiDpi::{GetDpiForSystem, GetDpiForWindow},
         Input::KeyboardAndMouse::*,
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP, ShellExecuteW},
@@ -442,6 +442,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
                 return false;
             };
             match msg {
+                WM_DRAWITEM if l != 0 => {
+                    return controls::draw_files(window, &*(l as *const DRAWITEMSTRUCT));
+                }
                 WM_CLOSE => {
                     let view = window.app.view();
                     if !view.tabs.iter().any(|t| t.busy) {
@@ -485,7 +488,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
             true
         });
         if handled {
-            0
+            // WM_DRAWITEM requires TRUE from the control's owner.
+            (msg == WM_DRAWITEM) as LRESULT
         } else {
             DefWindowProcW(hwnd, msg, w, l)
         }
@@ -589,6 +593,10 @@ pub fn run() -> ExitCode {
 }
 
 // Use real hidden HWNDs on the Windows runner. No interactive desktop, camera or dialogs required.
+#[cfg(test)]
+#[path = "windows/test_drop_area.rs"]
+mod test_drop_area;
+
 #[test]
 fn native_controls_follow_tab_and_text_events() {
     let hwnd = create_window().unwrap();
@@ -601,8 +609,15 @@ fn native_controls_follow_tab_and_text_events() {
             assert_eq!(window.app.selected, i);
             assert!(window.children.len() > 5);
             assert!(window.children.iter().all(|c| !c.hwnd.is_null()));
+            assert!(
+                window
+                    .children
+                    .iter()
+                    .any(|c| matches!(c.handler, Handler::Files))
+            );
         });
     }
+    test_drop_area::check(hwnd);
     let editor = WINDOW.with_borrow(|slot| {
         slot.as_ref()
             .unwrap()

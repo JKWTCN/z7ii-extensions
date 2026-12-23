@@ -64,7 +64,7 @@ Use `python` on Windows. The [desktop workflow](../../.github/workflows/desktop.
 ### Windows manual checks
 
 1. Launch the EXE, use Ctrl+1 through Ctrl+5, change languages and resize the window at different scaling settings.
-2. In Photo LUT, open [Identity.cube](../macos/Identity.cube), choose an empty folder and create the pair. Check that both files exist and a second run preserves them.
+2. In Photo LUT, drag [Identity.cube](../macos/Identity.cube) onto the dashed box. Check that the outline turns solid and the file name and folder appear. Clear the selection and check that the dashed box returns. Use **Choose…** to select the file again, choose an empty output folder and create the pair. Check that both files exist and a second run preserves them.
 3. Add several NEFs to Parsek, change the reference and switch tabs. Confirm the selection and file name persist.
 4. With a sample ZRV, inspect the summary, try CSV export and cancel a frame export. Check that the incomplete sequence is discarded.
 5. Under Camera Update, save modules to an empty folder. Try **Copy to Card…** with an ordinary folder and check it is rejected. Testing the UI does not require flashing a camera.

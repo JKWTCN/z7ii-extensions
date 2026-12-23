@@ -1651,6 +1651,7 @@ dependencies = [
  "build-master",
  "cube-to-lut",
  "ibis-nefx-repair",
+ "image",
  "libc",
  "parsek-nefx",
  "raw-window-handle",
