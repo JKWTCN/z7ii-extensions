@@ -75,6 +75,31 @@
       "sha256": "c2d49f93428045f3c4d3def1b1d542c4c9c2b6c180261fb2ef2d2ce97cfee5c9"
     },
     {
+      "path": "body_v2/metrics.json",
+      "bytes": 7930,
+      "sha256": "698b0adcf13bfcedcb461986535143cb8c2977181ee771fdb8739d2ad9538c48"
+    },
+    {
+      "path": "body_v2/network.json",
+      "bytes": 425,
+      "sha256": "d0bb49ee8741fd06e2ed4509e4444cd1d0c4f9bb1275a54fa1ed0f35556a223f"
+    },
+    {
+      "path": "body_v2/pet-q16.bin",
+      "bytes": 16136,
+      "sha256": "d6badd7dabd3dab5f1986e0ea7c11e6680d00189bf36ba4ea036fc9cfdf90280"
+    },
+    {
+      "path": "body_v2/pet.pt",
+      "bytes": 61271,
+      "sha256": "cd527d2d35b35850f65f2bb1ea2fc27800639e356b24be87a601707c0b0e7618"
+    },
+    {
+      "path": "body_v2/pet_weights.h",
+      "bytes": 40772,
+      "sha256": "decf14376a16c9ebd696d3d7b411d7b86f584cd89310a8190eb2ab7e337a4966"
+    },
+    {
       "path": "cascade/body/pet.pt",
       "bytes": 58247,
       "sha256": "ba7eff421bc1aa201063f70b0b29719446dfbd8dc8c5ab46d82a191eaad0b028"

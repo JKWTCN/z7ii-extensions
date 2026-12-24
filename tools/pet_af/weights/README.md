@@ -9,6 +9,7 @@
 | 目录 | 模型 | 文件 | 用途与结果 |
 | --- | --- | --- | --- |
 | `baseline/body/` | `Detector(False)`，body | `pet.pt`、`pet_weights.h`、`pet-q16.bin`、`network.json`、`metrics.json` | 首次正式 24 epoch 训练的身体框基线；PyTorch / Q9 权重与门控元数据。 |
+| `body_v2/` | `Detector(False)`，增强 body（QAT） | 同上 | 多域 OHEM + 像素级 2×2 Mosaic + 冻结 BN QAT 升级版身体框权重（`PET_GATE_Q9=-739`，3.5% val FPR 标定，仅用 Oxford/Stanford Dogs/COCO/OpenImages V7 与跨域负样本，未用 FLW）；与 `tools/pet_af/replay.c` 原样兼容并通过 Unicorn Cortex-A7 逐位验证。 |
 | `baseline/head/` | `Detector(False)`，head | 同上 | 独立 head 预实验；从零训练，未用 ROI cache。 |
 | `baseline/eye/` | `EyeNet`，24 通道 / 6 blocks | `pet_eye.pt`、`pet_eye_weights.h`、`pet_eye-q16.bin`、`network.json` | 初始双眼模型，以及级联眼模型微调的起点。 |
 | `cascade/body/` | `Detector(False)`，微调 body | `pet.pt` | 从 `baseline/body/pet.pt` 微调 12 epoch；只保存了 PyTorch 权重。 |
