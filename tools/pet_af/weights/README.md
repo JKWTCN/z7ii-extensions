@@ -14,6 +14,7 @@
 | `cascade/body/` | `Detector(False)`，微调 body | `pet.pt` | 从 `baseline/body/pet.pt` 微调 12 epoch；只保存了 PyTorch 权重。 |
 | `cascade/head/` | `Detector(False)`，ROI head | `pet.pt` | 从零训练 32 epoch，输入是微调 body 的提议 ROI；只保存了 PyTorch 权重。 |
 | `cascade/eye/` | `EyeNet`，24 通道 / 6 blocks | `pet_eye.pt`、`pet_eye_weights.h`、`pet_eye-q16.bin`、`network.json` | 最终稳健眼模型（16 epoch 浮点 + 4 epoch QAT）；包含导出的 Q9 权重。 |
+| `s4_joint/` | `FineDetector`（17 层 S4 联合头+身，QAT） | `pet_fine.pt`、`pet_fine_weights.h`、`pet_fine-q16.bin`、`network.json`、`metrics.json` | 单次前向联合输出 96×64（stride 4）猫狗头部与 48×32（stride 8）全身（6,857 参数，复用机内 `bird_fixed_infer.h` 引擎，仅用 Oxford/Stanford Dogs/COCO/OpenImages V7 与跨域负样本，未用 FLW）；可用 `tools/pet_af/verify_s4.py tools/pet_af/weights/s4_joint --arm` 校验溢出与 Cortex-A7 逐位一致性。 |
 
 `cascade/body/pet.pt`、`cascade/head/pet.pt` 是 `cascade_eval.py` 闭环评测实际使用的浮点权重。报告没有声称它们已经完成相机可用的 Q9 门控部署；目前带 `pet_weights.h` / `pet-q16.bin` 的导出件是上表明确列出的文件和早期基线。`network.json` 是原导出工具生成的网络结构/校验描述，`baseline/{body,head}/metrics.json` 是原评测报告，`cascade_eval.py` 会从后者读取初始链的 `gate_q9`；这些元数据均未改动。
 

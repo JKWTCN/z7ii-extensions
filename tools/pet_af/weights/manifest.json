@@ -103,6 +103,31 @@
       "path": "cascade/head/pet.pt",
       "bytes": 58247,
       "sha256": "383abb69faa1e28b919430ac83c12be88a0d39569ccc19b676f05d60c11be90d"
+    },
+    {
+      "path": "s4_joint/metrics.json",
+      "bytes": 5298,
+      "sha256": "024a59ddecdaaaf49de19bc99bddf0726c83087aa4ec202a241d82f71d4a1110"
+    },
+    {
+      "path": "s4_joint/network.json",
+      "bytes": 731,
+      "sha256": "3f7d69afc263af26d52234e933e55b56557894ddb6cde08e244aa954211cf16c"
+    },
+    {
+      "path": "s4_joint/pet_fine-q16.bin",
+      "bytes": 13884,
+      "sha256": "13637df7ba971a002c04898685dbced48f951ed3aa78a1172cbfcda5a66edfd7"
+    },
+    {
+      "path": "s4_joint/pet_fine.pt",
+      "bytes": 57049,
+      "sha256": "6aaf18ca56436ec54d18e41005f6a45a13a295afe978783caba5153a8b40978d"
+    },
+    {
+      "path": "s4_joint/pet_fine_weights.h",
+      "bytes": 35813,
+      "sha256": "9967265c3bbf7db3d6b9cd002d2e590c2310f4eacdf5706a47605c873c76f1da"
     }
   ]
 }

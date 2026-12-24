@@ -1,0 +1,34 @@
+{
+  "parameters": 6857,
+  "conv_weights": 6180,
+  "weight_bytes": 12504,
+  "bias_bytes": 1380,
+  "macs": 4783104,
+  "input_width": 384,
+  "input_height": 256,
+  "head_stride": 4,
+  "body_stride": 8,
+  "head_gate_q9": -843,
+  "body_gate_q9": -804,
+  "payload_bytes": 13884,
+  "payload_sha256": "13637df7ba971a002c04898685dbced48f951ed3aa78a1172cbfcda5a66edfd7",
+  "outputs": {
+    "head_stride4_96x64": [
+      "score_logit",
+      "x_offset_logit",
+      "y_offset_logit",
+      "log_width_s4",
+      "log_height_s4",
+      "unused_5",
+      "unused_6",
+      "unused_7"
+    ],
+    "body_stride8_48x32": [
+      "score_logit",
+      "x_offset_logit",
+      "y_offset_logit",
+      "log_width_s8",
+      "log_height_s8"
+    ]
+  }
+}
