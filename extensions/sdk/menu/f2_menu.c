@@ -3,6 +3,7 @@
 #include "f2_menu.h"
 #include "setup_switch.h"
 #include "af_control_bindings.h"
+#include "af_mode.h"
 #include "display_state.h"
 #include "live_hooks.h"
 
@@ -77,18 +78,22 @@ u32 z72_f2_route_input(u32 packet,u32 a,u32 b,u32 c)
     enum { CONSUMED=0x80 };
     static unsigned char routed[Z72_F2_BUTTONS];
     int shooting=packet && z72_f2_photo_context();
+    /* Movie controls use g2. Only pass physical directions to the shared
+     * subject selector, never photo assignments or the record button. */
+    int movie=packet && z72_af_selector()==Z72_AF_MOVIE && z72_focus_live_view(Z72_AF_MOVIE) &&
+        z72_active_live_output();
     struct z72_f2_directions directions={0};
     for (u32 button=0;button<Z72_F2_BUTTONS;++button) {
         int down=z72_f2_held(packet,button),before=z72_f2_was_held(packet,button);
         if (!before) routed[button]=0;
-        if (shooting && z72_f2_pressed(packet,button)) {
+        if ((shooting || movie) && z72_f2_pressed(packet,button)) {
             u32 target=0;
-            const struct z72_f2_action *action=active_action(button,&target);
+            const struct z72_f2_action *action=shooting ? active_action(button,&target) : 0;
             u32 logical=action ? action->direction : button;
             if (logical>=Z72_F2_UP_BUTTON && logical<=Z72_F2_RIGHT_BUTTON) {
                 for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
                     const struct z72_feature *feature=z72_feature_registry[i];
-                    if (feature->consume_photo_direction && feature->consume_photo_direction(logical)) {
+                    if (feature->consume_focus_direction && feature->consume_focus_direction(logical)) {
                         routed[button]=CONSUMED;
                         break;
                     }
@@ -120,11 +125,7 @@ u32 z72_f2_route_input(u32 packet,u32 a,u32 b,u32 c)
 
 int z72_f2_photo_view(void)
 {
-    u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
-    return !Z72_DISPLAY_BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu &&
-        !Z72_DISPLAY_BYTE(0xb202be70u) && !WORD(0xb25519b8u) && !WORD(0xb181dabcu) &&
-        !Z72_DISPLAY_BYTE(0xb202c016u) && !Z72_DISPLAY_BYTE(0xb202c017u) &&
-        !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+    return !WORD(0xb25519b8u) && z72_focus_live_view(Z72_AF_PHOTO);
 }
 
 int z72_f2_photo_context(void)

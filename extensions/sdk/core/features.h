@@ -70,7 +70,7 @@ struct z72_feature {
     void (*install_hooks)(void);
     void (*load_settings)(void);
     void (*observe_input)(z72_u32 packet); /* Input task, before the stock handler. */
-    int (*consume_photo_direction)(z72_u32 button); /* Logical direction after f2 assignment. */
+    int (*consume_focus_direction)(z72_u32 button); /* Logical photo direction or physical movie direction. */
     void (*observe_raw_input)(z72_u32 packet); /* Physical packet before F2 remapping. */
     int (*consume_shutter)(z72_u32 callback); /* Physical edge claimed before observers and native dispatch. */
     void (*observe_shutter)(z72_u32 callback); /* Native shutter input task, before dispatch. */

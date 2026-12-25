@@ -44,11 +44,9 @@ static struct z72_subject_af_task task;
 static u32 snapshot_state,result_lock,last_tick,last_epoch;
 static u32 single_frames,head_runs,peer_hits,head_boxes,eye_boxes;
 
-static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
-
 static int current(u32 epoch)
 {
-    u32 focus=property(Z72_SUBJECT_AF_FOCUS);
+    u32 focus=z72_face_focus();
     return epoch==people_af_enabled_epoch() && epoch && focus==snapshot.focus &&
         z72_face_area(focus,Z72_FACE_PEOPLE)==snapshot.area;
 }
@@ -328,7 +326,8 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
     if (!result->valid || from->epoch!=sample->epoch || from->focus!=sample->focus ||
         from->area!=sample->area || !same_roi(&from->roi,&sample->roi) ||
         from->is_face!=sample->is_face || sample->tick-from->tick>MAX_AGE_MS ||
-        !locate(image,result,&box,&dx,&dy) || people_af_enabled_epoch()!=sample->epoch) {
+        !locate(image,result,&box,&dx,&dy) || people_af_enabled_epoch()!=sample->epoch ||
+        sample->focus!=z72_face_focus()) {
         STORE(result_lock,0);
         return;
     }

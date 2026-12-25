@@ -243,7 +243,8 @@ static void meter_capture(u32 job)
     meter_request.mode=0;
     STORE(meter_view_lock,0);
     u32 focus=k.mode>>12;
-    if (!z72_subject_af_focus_supported(focus) || k.session!=LOAD(meter_session)) return;
+    if ((focus!=1u && focus!=2u) || ((k.mode>>3)&1u)!=z72_af_bank() ||
+        k.session!=LOAD(meter_session)) return;
     struct meter_times *t=&meter_times[focus-1u];
     struct meter_image_cost cost={0};
     u32 start=meter_us();

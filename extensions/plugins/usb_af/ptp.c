@@ -40,7 +40,6 @@ static struct {
 static u32 result_lock,disconnected=1;
 static u32 candidates_200,candidates_203,candidates_held,applied_tick,applied_age;
 
-static u32 property(u32 id) { return NATIVE(0x1063c7d5u,u32,u32)(id); }
 static u32 buttons(void)
 {
     return (!!NATIVE(0x1022cfa7u,u32,u32)(0x18u))|((!!NATIVE(0x1022cfa7u,u32,u32)(0x5au))<<1);
@@ -110,7 +109,7 @@ static int read_hit(u32 epoch,u32 tick,const unsigned char *image,const struct z
 {
     if (LOAD(disconnected) || __atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return 0;
     u32 age=tick-latest.tick;
-    int valid=latest.valid && latest.epoch==epoch && age<=USB_MAX_MS && property(Z72_SUBJECT_AF_FOCUS)==latest.focus;
+    int valid=latest.valid && latest.epoch==epoch && age<=USB_MAX_MS && z72_af_focus(z72_af_bank())==latest.focus;
     if (valid) {
         *hit=latest.hit;
         if (age>USB_FRESH_MS) {
@@ -217,8 +216,9 @@ static int exchange(u32 context,const u32 *packet)
     usb_frame.applied_tick=LOAD(applied_tick);
     usb_frame.applied_age=LOAD(applied_age);
     usb_frame.left=usb_frame.top=usb_frame.right=usb_frame.bottom=0;
-    usb_frame.focus=property(Z72_SUBJECT_AF_FOCUS);
-    usb_frame.area=property(Z72_SUBJECT_AF_AREA);
+    u32 bank=z72_af_bank();
+    usb_frame.focus=z72_af_focus(bank);
+    usb_frame.area=z72_af_area(bank);
     unsigned length=USB_HEADER_BYTES;
     if (z72_subject_af_take_frame(&usb_detector,usb_frame.pixels,&exported,&usb_frame.age,USB_MAX_MS)) {
         usb_frame.tick=exported.tick;

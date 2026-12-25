@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* C 1.70 primary phase selection shared by photo subject detectors.
+/* C 1.70 primary phase selection shared by subject detectors.
  * The recognition task publishes FD records. Only the AF worker selects
  * measurements, after Nikon succeeds and before 0x1025ee04 consumes them. */
 enum {
@@ -205,11 +205,11 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
     u32 area=recipe==3u ? Z72_SUBJECT_AF_WIDE : Z72_SUBJECT_AF_AUTO;
     u32 epoch=LOAD(generation);
     if (!kind && (epoch&AREA_MASK)!=area) return;
-    u32 focus=property(Z72_SUBJECT_AF_FOCUS);
-    if (!subject_photo(area,focus) ||
-        !((focus==2u && WORD(WIDE_SHUTTER_FULL)) ||
+    u32 bank=z72_af_bank(),focus=z72_af_focus(bank);
+    if (!subject_live(bank,area,focus) || (!kind && epoch_bank(epoch)!=bank) ||
+        !(focus==Z72_AF_FULL_TIME || (focus==Z72_AF_CONTINUOUS && WORD(WIDE_SHUTTER_FULL)) ||
           NATIVE(0x1022cfa7u,u32,u32)(0x5au) || NATIVE(0x1022cfa7u,u32,u32)(0x58u))) return;
-    u32 subject=property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
+    u32 subject=z72_af_subject(bank,area);
     if (subject!=Z72_SUBJECT_AF_BACKING && subject!=2u) return;
     u32 tick=z72_subject_af_tick(),choice=0,eye=0;
     struct meter_window w={.hi=FULL_WIDTH|(FULL_HEIGHT<<16)};
@@ -247,8 +247,11 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
         w=(struct meter_window){p.center,p.size,lo,hi,p.center};
         eye=p.eye;
     }
-    *timed_focus=focus;
-    struct meter_key key={epoch,(focus<<12)|(subject<<8)|(choice<<4)|area,
+    /* The two timing buckets and motion models are single vs continuous.
+     * Keep full-time and movie observations distinct in the lower key bits. */
+    *timed_focus=focus==Z72_AF_SINGLE ? 1u : 2u;
+    u32 mode=(*timed_focus<<12)|((focus==Z72_AF_FULL_TIME)<<11)|(subject<<8)|(choice<<4)|(bank<<3)|area;
+    struct meter_key key={epoch,mode,
                           w.parent,w.size,w.center,tick,WORD(LENS_POSITION),frame,session};
     int visual=kind ? meter_visual(&key) : 0;
     stage->ready=meter_us();
@@ -277,7 +280,7 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
     if ((int)band<=0) return;
     u32 rank=meter_choose(table,cells,n,old,band,&key,visual);
     if (rank==old || session!=LOAD(meter_session) || frame!=WORD(FRAME) ||
-        epoch!=LOAD(generation) || key.lens!=WORD(LENS_POSITION) ||
+        epoch!=LOAD(generation) || bank!=z72_af_bank() || key.lens!=WORD(LENS_POSITION) ||
         (area==Z72_SUBJECT_AF_WIDE && (w.lo!=WORD(WIDE_RECT) || w.hi!=WORD(WIDE_RECT+4u)))) return;
     /* Same fields as 0x1025a898. Keep the sample, signed defocus and
      * downstream raw-table index together. Never change stream or driver. */

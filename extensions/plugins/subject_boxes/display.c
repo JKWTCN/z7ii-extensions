@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "f2_menu.h"
+#include "display_state.h"
 #include "host_version.h"
 #include "inline_call.h"
 #include "settings.h"
@@ -148,7 +149,7 @@ static const struct subject *selected_subject(const struct frame *frame)
 static void publish(const byte *result,const u32 *timestamp)
 {
     u32 mode=LOAD(mode_live);
-    if (mode && result[0x2a]==(mode&AREA_MASK)) {
+    if (mode && (mode>>8)==z72_af_selector() && result[0x2a]==(mode&AREA_MASK)) {
         const byte *control=result-0x14;
         if (!__atomic_exchange_n(&frame_lock,1u,__ATOMIC_ACQUIRE)) {
             struct frame *frame=&history[sequence++%HISTORY];
@@ -406,7 +407,7 @@ static u32 wide_boxes(const byte *draw)
 static int consume_direction(u32 button)
 {
     u32 mode=LOAD(mode_live);
-    if ((mode&AREA_MASK)!=Z72_SUBJECT_AF_WIDE || LOAD(selection_hook)!=Z72_INLINE_READY ||
+    if ((mode&AREA_MASK)!=Z72_SUBJECT_AF_WIDE || (mode>>8)!=z72_af_bank() || LOAD(selection_hook)!=Z72_INLINE_READY ||
         !subject_boxes_switch_enabled()) return 0;
     if (__atomic_exchange_n(&display_lock,1u,__ATOMIC_ACQUIRE)) return 1;
 
@@ -429,6 +430,7 @@ static __attribute__((used,noinline)) u32 allow_selection(u32 control,u32 *stack
     u32 busy=CALL(0x1035ed3du,u32,void)();
     u32 mode=LOAD(mode_live);
     if (busy || control!=FOCUS_CONTROL || (mode&AREA_MASK)!=Z72_SUBJECT_AF_WIDE ||
+        (mode>>8)!=z72_af_selector() ||
         *(const volatile byte *)(control+0x1f80u)!=Z72_SUBJECT_AF_WIDE ||
         !subject_boxes_switch_enabled() || stack[0x18/4] || WORD(control,0x1f74) || WORD(control,0x1f78) ||
         __atomic_exchange_n(&choice_lock,1u,__ATOMIC_ACQUIRE)) return busy;
@@ -513,12 +515,12 @@ static void update_live(void)
     if (subject_boxes_switch_enabled() && LOAD(wide_hook)==Z72_INLINE_READY && LOAD(selection_hook)==Z72_INLINE_BUSY)
         STORE(selection_hook,z72_inline_call_install(&selection_site,(u32)select_hook));
     u32 mode=0;
-    u32 area=property(Z72_SUBJECT_AF_AREA);
-    if (z72_f2_photo_view() && (area==Z72_SUBJECT_AF_AUTO ||
+    u32 bank=z72_af_bank(),area=z72_af_area(bank);
+    if (z72_focus_live_view(bank) && (area==Z72_SUBJECT_AF_AUTO ||
         (area==Z72_SUBJECT_AF_WIDE && LOAD(wide_hook)==Z72_INLINE_READY)) &&
-        z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS))) {
-        u32 subject=property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
-        if (area==Z72_SUBJECT_AF_AUTO || subject==1u || subject==2u) mode=area|(subject<<3);
+        z72_af_available(bank)) {
+        u32 subject=z72_af_subject(bank,area);
+        if (area==Z72_SUBJECT_AF_AUTO || subject==1u || subject==2u) mode=area|(subject<<3)|(bank<<8);
         STORE(tick_live,z72_subject_af_tick()|1u);
         /* The normal focus palette uses 1..8, the alternate theme 20..27.
          * Find the closest stock neutral color to medium gray. */
@@ -543,6 +545,6 @@ static void update_live(void)
 
 const struct z72_feature z72_subject_boxes={
     .setup=&subject_boxes_menu,.load_settings=subject_boxes_load_settings,.install_hooks=install,
-    .consume_photo_direction=consume_direction,.update_live=update_live,
+    .consume_focus_direction=consume_direction,.update_live=update_live,
     .f2=subject_boxes_directions,.resources=&subject_boxes_resources
 };

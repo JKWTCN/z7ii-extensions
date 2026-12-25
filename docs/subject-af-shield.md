@@ -4,7 +4,7 @@
 
 从 v0.39.0 起，在 **照片拍摄菜单 → 主体识别 AF 防遮挡** 中选择 **ON** 或 **OFF**。默认 **OFF**，已保存的选择保持不变。此功能需要 `1.70-r5` 宿主。设置保存在加载主模块的卡上，文件为 `EXTENSIONS/AFSHIELD.CFG`，支持 U1、U2、U3。
 
-选择照片 **AF-S** 或 **AF-C**，再选择带主体识别的**宽区域 AF**（含 C1、C2）或**自动区域 AF**。支持人物、动物、鸟类、飞机、车辆及 USB 外接识别。普通区域、手动指定的主体跟踪和视频不受影响。
+选择 **AF-S**、**AF-C** 或视频 **AF-F**，再选择带主体识别的**宽区域 AF**（含 C1、C2）或**自动区域 AF**。支持人物、动物、鸟类、飞机、车辆及 USB 外接识别。普通区域和手动指定的主体跟踪不受影响。
 
 - **ON** 时，树枝、栏杆等前景进入小框，相机会核对主体内部多个测距格的读数。扩展保留当前主体和选眼偏好，结合画面纹理及最近的可靠读数，必要时改用本帧另一个可信测距格。AF-C 也会在连续画面中复核短暂被挡住的主体。
 - **OFF** 时，扩展停止遮挡分析和测距改选。主体识别、选眼及宽区域鸟类 AF-C 的鸟头位置复核继续工作。
@@ -17,7 +17,7 @@
 
 Starting with v0.39.0, choose **Photo shooting menu → Subject AF occlusion guard → ON** or **OFF**. The default is **OFF**. Existing saved choices are preserved. The guard requires host `1.70-r5`. Its setting is stored in `EXTENSIONS/AFSHIELD.CFG` on the card that loaded the main module and supports U1, U2 and U3.
 
-Use **AF-S** or **AF-C** in photo mode with subject detection in **Wide-area AF** (including C1 and C2) or **Auto-area AF**. Supported subjects include people, animals, birds, aircraft, vehicles and USB detections. Plain AF areas, manually initiated subject tracking and video are unaffected.
+Use **AF-S** or **AF-C** in either mode or **AF-F** in movies. Enable subject detection in **Wide-area AF** (including C1 and C2) or **Auto-area AF**. Supported subjects include people, animals, birds, aircraft, vehicles and USB detections. Plain AF areas and manually initiated subject tracking are unaffected.
 
 - **ON** checks several phase-detection samples within the subject when a foreground object such as a branch or railing crosses the box. The guard keeps the selected subject and eye preference. It uses image detail and recent reliable readings to decide whether another sample in the current frame is more reliable. AF-C also checks consecutive frames during brief obstructions.
 - **OFF** skips occlusion analysis and leaves phase selection to the camera. Subject detection, eye selection and live bird-head checks in wide-area AF-C remain active.

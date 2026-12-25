@@ -58,20 +58,22 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 
 ### Autofocus and subject detection
 
+Photo and movie modes share the extension’s AF areas and remember separate selections. Movie support has been tested in emulation only. [Supported modes and controls](docs/focus-improvements.md#photo-and-movie-focus)
+
 | Feature                                                                          | Description                                                                                                                                                          |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Bird AF](docs/bird-af.md#english)                                                | Detects birds in auto-area and wide-area AF. Falls back to the head when eye detection is uncertain                                                                  |
 | [Enhanced face detection](docs/enhanced-face-detection.md#english)                | Supplements Nikon’s detection with head, face, and eye detection in people modes and C1/C2                                                                          |
 | [Enhanced animal detection](docs/enhanced-animal-detection.md#english)            | Experimental cat and dog head detection with Off, Cat, and Dog modes. Requires host 1.70-r5 and matching modules                                                                  |
-| [Subject AF occlusion guard](docs/subject-af-shield.md#english)                   | Compares phase samples within the subject in photo AF-S and AF-C to reduce interference from foreground objects. Off by default.                                     |
-| [Aircraft AF](docs/aircraft-af.md#english)                                        | Aircraft detection in photo AF-S and AF-C, with auto-area, wide-area, C1/C2, and offline evaluation results                                                          |
-| [Vehicle AF](docs/vehicle-af.md#english)                                          | Vehicle detection in photo AF-S and AF-C, with auto-area, wide-area, C1/C2, and offline evaluation results                                                           |
-| [Multiple subject AF boxes](docs/subject-af-multiple-boxes.md#english)            | Shows multiple subjects and both detected eyes in photo Auto-area AF, Wide-area L, C1, and C2. An optional switch lets direction keys select a subject in wide areas |
-| [Custom wide-area AF (C1/C2)](docs/custom-wide-area-af.md#english) | Set the size and subject of each of the two custom photo AF areas |
-| [Subject tracking](docs/subject-tracking.md#english)                              | Start tracking with a half-press or AF-ON in photo AF-C. The targeting reticle returns after power-up                                                                |
-| [Reacquire after occlusion](docs/focus-improvements.md#reacquire-after-occlusion) | Helps reacquire a briefly occluded subject in photo AF-C. The Photo Shooting Menu switch is off by default.                                                          |
-| [AF-C focus confirmation](docs/afc-focus-feedback.md#english)                     | The focus box turns green in photo AF-C. Choose AF-S only, AF-C only, or both. By default, AF-C beeps once per shutter half-press or AF-ON hold                      |
-| [USB external recognition](docs/usb-external-af.md#english)                       | ZBridge detects birds locally via USB OTG in photo AF-S and AF-C, with wide-area, auto-area, and C1/C2 support                                                       |
+| [Subject AF occlusion guard](docs/subject-af-shield.md#english)                   | Compares phase samples inside the subject to reduce interference from foreground objects. Off by default.                                                            |
+| [Aircraft AF](docs/aircraft-af.md#english)                                        | Detects aircraft in auto-area, wide-area and C1/C2. Includes offline evaluation results                                                                              |
+| [Vehicle AF](docs/vehicle-af.md#english)                                          | Detects vehicles in auto-area, wide-area and C1/C2. Includes offline evaluation results                                                                              |
+| [Multiple subject AF boxes](docs/subject-af-multiple-boxes.md#english)            | Shows multiple subjects and both eyes in Auto-area AF, Wide-area L and C1/C2. Direction keys can select a subject in wide areas                                      |
+| [Custom wide-area AF (C1/C2)](docs/custom-wide-area-af.md#english)                | Share two presets between photo and movie modes. Set the size and subject for each preset and select it from the i menu or with a command dial                       |
+| [Subject tracking](docs/subject-tracking.md#english)                              | Start tracking with a half-press or AF-ON in photo AF-C. In movie AF-C or AF-F, use OK to start or stop tracking                                                     |
+| [Reacquire after occlusion](docs/focus-improvements.md#reacquire-after-occlusion) | Helps reacquire a briefly occluded subject during tracking. The Photo Shooting Menu switch is off by default.                                                        |
+| [AF-C focus confirmation](docs/afc-focus-feedback.md#english)                     | Shows a green box on confirmed focus. The extension’s AF-C beep is photo-only and defaults to once per half-press or AF-ON hold                                      |
+| [USB external recognition](docs/usb-external-af.md#english)                       | ZBridge detects birds locally via USB OTG, with wide-area, auto-area and C1/C2 support                                                                               |
 
 ### Photography
 

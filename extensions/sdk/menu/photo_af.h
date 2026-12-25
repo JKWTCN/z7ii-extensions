@@ -2,22 +2,22 @@
 #ifndef Z72_PHOTO_AF_H
 #define Z72_PHOTO_AF_H
 #include "features.h"
-enum { Z72_AF_NATIVE=10, Z72_AF_AIRCRAFT=16, Z72_AF_VEHICLE_AUTO=17, Z72_AF_VEHICLE_WIDE=18,
+#include "af_mode.h"
+enum { Z72_AF_NATIVE=10, Z72_AF_MOVIE_NATIVE=8, Z72_AF_AIRCRAFT=16, Z72_AF_VEHICLE_AUTO=17, Z72_AF_VEHICLE_WIDE=18,
        Z72_AF_AIRCRAFT_WIDE=19, Z72_AF_USB_WIDE=20, Z72_AF_USB_AUTO=21, Z72_AF_MAX=Z72_AF_USB_AUTO };
 struct z72_photo_af_area {
     z72_u32 target,base_row,label,icon; /* Stable target ID; base_row is a native menu row. */
-    int (*available)(void);
-    int (*selected)(void);
-    int (*select)(void);
+    int (*available)(z72_u32 bank);
+    int (*selected)(z72_u32 bank);
+    int (*select)(z72_u32 bank);
     /* Also cancels a pending restore. Presets sharing this callback switch
      * within their family via select(), which owns the whole transition. */
-    int (*leave)(void);
-    z72_u32 (*backing_row)(void); /* Actual checked native row, including subject subtype. */
+    int (*leave)(z72_u32 bank);
+    z72_u32 (*backing_row)(z72_u32 bank); /* Actual checked native row, including subject subtype. */
     z72_u32 outline; /* Optional second mask for the live HUD. */
 };
 int z72_photo_af_prepare(void);
 void z72_photo_af_publish(void);
-int z72_photo_af_movie(void);
 int z72_photo_af_live_ready(void);
 z72_u32 z72_photo_af_count(void);
 z72_u32 z72_photo_af_target(z72_u32 row);
@@ -25,7 +25,7 @@ z72_u32 z72_photo_af_source_row(z72_u32 row);
 z72_u32 z72_photo_af_name(z72_u32 target);
 z72_u32 z72_photo_af_icon(z72_u32 target);
 z72_u32 z72_photo_af_outline(z72_u32 foreground);
-/* The i menu filters the added targets for the current photo focus mode. */
+/* The i menu filters the added targets for the current focus mode. */
 z72_u32 z72_photo_af_available_targets(z72_u32 *ids);
 /* Full list for f2 cycling, including each available native subject variant. */
 z72_u32 z72_photo_af_cycle_targets(z72_u32 *ids);
@@ -36,6 +36,6 @@ int z72_photo_af_hud_ready(void);
 void z72_photo_af_hud_before(void);
 void z72_photo_af_hud_after(void);
 void z72_photo_af_dial_update(void);
-int z72_photo_af_leave_extensions(void);
-int z72_photo_af_select(z72_u32 target);
+int z72_photo_af_leave_extensions(z72_u32 bank);
+int z72_photo_af_select(z72_u32 bank,z72_u32 target);
 #endif

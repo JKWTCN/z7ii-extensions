@@ -47,6 +47,7 @@ CORE = (
     "menu/my_menu.c",
     "menu/photo_menu.c",
     "menu/photo_af.c",
+    "menu/subject_areas.c",
     "menu/photo_af_dial.c",
     "display/photo_af_hud.c",
     "display/photo_status.c",

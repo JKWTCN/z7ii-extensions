@@ -2,9 +2,9 @@
 
 ## 中文
 
-1. 在照片模式选择 **AF-S** 或 **AF-C**。通过 i 菜单或「照片拍摄菜单 → AF 区域模式」选择 **自动区域 AF（鸟）** 或 **宽区域 AF（鸟）**。
+1. 照片模式选择 **AF-S** 或 **AF-C**，视频模式还可选择 **AF-F**。通过 i 菜单或当前拍摄菜单的「AF 区域模式」选择 **自动区域 AF（鸟）** 或 **宽区域 AF（鸟）**。
 2. 自动区域会在取景画面内搜索鸟类。宽区域只在红色区域框内搜索。要独立调节宽高，在「照片拍摄菜单 → 自定义宽区域 AF」中配置 C1 或 C2，将「主体识别」设为「鸟类」，再调节「对焦区域大小」。
-3. 取景时出现黄色识别框，按 **AF-ON** 对鸟类目标对焦。AF-S 单次对焦，AF-C 连续对焦。也可以在 f2「自定义控制」里将鸟类 AF 区域分配给现有的 AF 区域快捷键。
+3. 取景时出现黄色识别框，按 **AF-ON** 对鸟类目标对焦。AF-S 单次对焦，AF-C 连续对焦。视频 AF-F 无需按住按钮。照片模式也可以在 f2「自定义控制」里将鸟类 AF 区域分配给现有的 AF 区域快捷键。
 
 鸟类 AF 先寻找鸟身和鸟头，再在鸟头附近定位眼睛。眼点置信度不足或超出对焦区域时沿用鸟头位置。识别框随取景更新，跟丢后重新搜索。目标过小、被遮挡或移出宽区域时，识别框可能消失。
 
@@ -12,9 +12,9 @@
 
 ## English
 
-1. In photo mode, select **AF-S** or **AF-C**. Choose **Auto-area AF (birds)** or **Wide-area AF (birds)** from the i menu or **Photo shooting menu → AF-area mode**.
+1. Select **AF-S** or **AF-C** in either mode. Movies also support **AF-F**. Choose **Auto-area AF (birds)** or **Wide-area AF (birds)** under **AF-area mode** in the i menu or the active shooting menu.
 2. Auto-area AF searches the live view for birds. Wide-area AF searches within the red area. To set the width and height independently, open **Photo Shooting Menu → Custom wide-area AF**, choose C1 or C2, set **Subject detection** to **Birds**, and adjust **Focus area size**.
-3. The yellow detection box appears in live view. Press **AF-ON** to focus on the detected bird. AF-S focuses once and AF-C focuses continuously. You can also assign the bird AF areas to the existing AF-area shortcuts under f2 **Custom controls**.
+3. The yellow detection box appears in live view. Press **AF-ON** to focus on the detected bird. AF-S focuses once and AF-C focuses continuously. Movie AF-F focuses without holding AF-ON. In photo mode you can assign the bird AF areas to the existing AF-area shortcuts under f2 **Custom controls**.
 
 Bird AF finds the body and head, then looks for an eye near the head. It keeps the head position when the eye confidence is low or the eye falls outside the focus area. The box follows the target in live view, and the camera resumes searching if it loses the target. Small, obscured, or out-of-area targets may lose the box.
 

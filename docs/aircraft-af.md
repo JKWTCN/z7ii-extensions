@@ -1,6 +1,6 @@
 # 飞机 AF / Aircraft AF
 
-在照片 AF-S 或 AF-C 下，从 **照片拍摄菜单 → AF 区域模式** 或 **i 菜单 → AF 区域模式** 选择「自动区域 AF（飞机）」或「宽区域 AF（飞机）」。宽区域 AF 要求识别目标的中心位于当前区域内。需要自定义区域大小时，在「照片拍摄菜单 → 自定义宽区域 AF → C1／C2 → 主体识别」中选择「飞机」。这些区域也可通过指令拨盘和 f2 AF 区域快捷键调用。
+照片和视频可用 AF-S 或 AF-C，视频还可用 AF-F。从 **当前拍摄菜单 → AF 区域模式** 或 **i 菜单 → AF 区域模式** 选择「自动区域 AF（飞机）」或「宽区域 AF（飞机）」。宽区域 AF 要求识别目标的中心位于当前区域内。需要自定义区域大小时，在「照片拍摄菜单 → 自定义宽区域 AF → C1／C2 → 主体识别」中选择「飞机」。这些区域也可通过指令拨盘和照片模式的 f2 AF 区域快捷键调用。
 
 取景时黄色框标出模型检测到的飞机。半按快门或按 AF-ON 时，相机使用飞机中心附近的候选对焦。独立区域选择保存在加载模块的卡上的 `EXTENSIONS/AIRDEV.CFG`。
 
@@ -8,7 +8,7 @@
 
 ## English
 
-In photo AF-S or AF-C, choose **Auto-area AF (aircraft)** or **Wide-area AF (aircraft)** from **Photo Shooting Menu → AF-area mode** or the **i** menu. Wide-area AF uses candidates whose centers are inside the selected area. For a resizable search area, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Aircraft**. The aircraft modes also support command-dial selection and f2 AF-area shortcuts.
+Use AF-S or AF-C in either mode, or AF-F for movies. Choose **Auto-area AF (aircraft)** or **Wide-area AF (aircraft)** under **AF-area mode** in the active shooting menu or the **i** menu. Wide-area AF uses candidates whose centers are inside the selected area. For a resizable search area, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Aircraft**. The aircraft modes also support command-dial selection and photo-mode f2 AF-area shortcuts.
 
 The yellow box shows the aircraft detected in live view. Half-press the shutter-release button or press AF-ON to focus near its center. The dedicated AF area selection is stored in `EXTENSIONS/AIRDEV.CFG` on the module card.
 

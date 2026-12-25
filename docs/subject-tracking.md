@@ -6,6 +6,8 @@
 2. 用方向键把起始框移到目标上。半按快门或按住 AF-ON 开始跟踪，松开时对焦框回到起始位置。如果机身设为仅 AF-ON 对焦，使用 AF-ON 启动。
 3. 保持「主体跟踪」关机，下次在匹配的照片 AF-C 设置下开机会直接恢复起始框。选择其他 AF 区域或按 W（Q）可退出主体跟踪。
 
+**视频模式**下选择 AF-C 或 AF-F，再从视频拍摄菜单或 i 菜单的「AF 区域模式」选择「主体跟踪」。将起始框移到目标上，按 OK 开始跟踪，再按一次停止。按 W（Q）退出。照片和视频分别记住选择，切换模式时清除上次跟踪的位置。
+
 可在「f2 → 自定义控制 → AF 区域模式」中将主体跟踪分配给 Fn1 或 Fn2，另一个按钮可分配 C1 或 C2。如果使用后键对焦，请保留 AF-ON 的原厂对焦功能。[AF 区域快捷切换](af-area-shortcut.md)
 
 此模式使用 Z 7II 原厂自动区域 AF 的主体跟踪和镜头驱动。跟踪模式保存在加载卡的 `EXTENSIONS/TRACKDEV.CFG`，f2 分配保存在 `EXTENSIONS/AFAREA.CFG`。
@@ -15,6 +17,8 @@
 1. In photo mode, use **AF-C** and choose **Subject tracking** under **AF-area mode** in the Photo Shooting Menu or the i menu. The i menu also supports command-dial selection, including in portrait orientation.
 2. Use the directional buttons to place the targeting reticle over the subject. Half-press the shutter-release button or hold AF-ON to start tracking. Release it to return the focus point to its starting position. If the camera is set to AF-ON only, use AF-ON.
 3. If Subject tracking is selected at shutdown, its targeting reticle returns at startup with matching photo AF-C settings. Select another AF area or press W (Q) to exit.
+
+In **movie mode**, use AF-C or AF-F. Choose **AF-area mode → Subject tracking** in the Movie Shooting Menu or i menu. Aim the reticle and press OK to start tracking. Press OK again to stop or W (Q) to exit. Switching modes clears the tracked position and preserves each mode’s area selection.
 
 In **f2 → Custom controls → AF-area mode**, you can assign Subject tracking to Fn1 or Fn2 and C1 or C2 to another button. If you use back-button focus, keep the native AF-ON assignment. [AF-area shortcuts](af-area-shortcut.md)
 
