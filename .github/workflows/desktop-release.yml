@@ -1,0 +1,110 @@
+name: Attach desktop releases
+
+'on':
+  # CI and the firmware publisher run in parallel. The second to finish has both results.
+  workflow_run:
+    workflows: [CI, Publish release]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published stable tag (vX.Y.Z)
+        required: true
+        type: string
+      platform:
+        description: Retry Windows or import both signed Mac builds
+        type: choice
+        required: true
+        options: [windows, macos]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: desktop-release-${{ github.event.workflow_run.head_sha || inputs.version }}-${{ inputs.platform || 'windows' }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-26-intel' || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.stage.outputs.tag }}
+      commit: ${{ steps.stage.outputs.commit }}
+      release: ${{ steps.stage.outputs.release }}
+    steps:
+      # Use the verifier from main. Never check out the triggering run or the signing fork.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci
+      - name: Verify source, version and desktop ZIPs
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ inputs.platform || 'windows' }}
+          MACOS_RELEASE_REPOSITORY: ${{ vars.MACOS_RELEASE_REPOSITORY }}
+          MACOS_TEAM_ID: ${{ vars.MACOS_TEAM_ID }}
+        run: python3 -I tools/ci/desktop_assets.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.stage.outputs.tag
+        with:
+          name: verified-desktop
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 2
+
+  attach:
+    if: needs.verify.outputs.tag != ''
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: verified-desktop
+          path: dist
+      - name: Add missing ZIPs to the same published release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+          RELEASE_ID: ${{ needs.verify.outputs.release }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$repo/commits/refs/tags/$TAG" --jq .sha)
+          if [[ "$current" != "$COMMIT" ]]; then
+            echo "::error::Release tag moved after verification"
+            exit 1
+          fi
+          release=$(gh api "$repo/releases/tags/$TAG")
+          jq -e --arg id "$RELEASE_ID" \
+            '(.id | tostring) == $id and (.draft or .prerelease or .immutable | not)' <<< "$release"
+          missing=()
+          for file in Z7II-Tools-"$TAG"-*.zip; do
+            [[ -f "$file" ]] || exit 1
+            digest=$(jq -r --arg name "$file" '.assets[] | select(.name == $name) | .digest' <<< "$release")
+            if [[ -z "$digest" ]]; then
+              missing+=("$file")
+            elif [[ "$digest" != "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]; then
+              echo "::error::$file already exists with a different digest"
+              exit 1
+            fi
+          done
+          if ((${#missing[@]})); then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${missing[@]}"
+          fi
