@@ -107,6 +107,8 @@ class Checks(unittest.TestCase):
         for name, jobs in [
             ("docs/help.md", set()), ("tools/desktop/README.md", set()),
             ("tools/desktop/src/ui.rs", {"desktop"}), ("tools/build-master/src/lib.rs", {"desktop"}),
+            ("tools/z7ii_pixelshift/src/main.c", {"desktop"}), ("NOTICE", {"desktop", "modules"}),
+            ("extensions/plugins/pixel_merge/core/ps_align.c", {"desktop", "modules"}),
             ("extensions/sdk/core/startup.c", {"modules"}), ("Version.md", {"modules"}),
             ("releases/latest/VERSION", {"desktop", "modules"}), (".github/workflows/ci.yml", all_jobs),
         ]:

@@ -1,4 +1,5 @@
 fn main() {
+    pixelshift();
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         swift();
@@ -13,6 +14,62 @@ fn main() {
             .set_icon("windows/AppIcon.ico")
             .compile()
             .expect("compile Windows resources");
+    }
+}
+
+// Compile the same C11 sources as z7ii_pixelshift/CMakeLists.txt. Use the
+// target's baseline CPU so builds work on machines other than the runner.
+fn pixelshift() {
+    const CORE: &str = "../../extensions/plugins/pixel_merge/core";
+    const DRIVER: &str = "../z7ii_pixelshift/src";
+    let mut base = cc::Build::new();
+    base.std("gnu11").include(CORE).include(DRIVER);
+    #[cfg(windows)]
+    base.compiler("gcc").archiver("ar");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    if windows {
+        assert_eq!(
+            std::env::var("CARGO_CFG_TARGET_ENV").unwrap(),
+            "gnu",
+            "Build Z7II Tools with MinGW-w64 and --target x86_64-pc-windows-gnu"
+        );
+    }
+    for dir in [DRIVER, CORE] {
+        println!("cargo:rerun-if-changed={dir}");
+        let mut build = base.clone();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "c") {
+                build.file(path);
+            }
+        }
+        if dir == CORE {
+            build
+                .flag("-ffreestanding")
+                .flag("-fno-builtin")
+                .compile("ps_core");
+        } else {
+            build.define("main", "z7ii_pixelshift_main").compile("z7ps");
+        }
+    }
+    if windows {
+        let output = base
+            .get_compiler()
+            .to_command()
+            .arg("-print-file-name=libwinpthread.a")
+            .output()
+            .expect("run MinGW-w64 GCC");
+        let archive = String::from_utf8(output.stdout).unwrap();
+        let archive = std::path::Path::new(archive.trim());
+        assert!(
+            archive.is_file(),
+            "MinGW-w64 with static winpthreads is required"
+        );
+        println!(
+            "cargo:rustc-link-search=native={}",
+            archive.parent().unwrap().display()
+        );
+        println!("cargo:rustc-link-lib=static=winpthread");
     }
 }
 

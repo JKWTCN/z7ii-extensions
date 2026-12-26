@@ -18,12 +18,13 @@ shared=(.github/workflows/ci.yml tools/ci .gitattributes)
 if changed .github/workflows; then
     workflows=true
 fi
-if changed "${shared[@]}" .github/workflows/desktop.yml LICENSE releases/menu-font-license.txt \
+if changed "${shared[@]}" .github/workflows/desktop.yml LICENSE NOTICE releases/menu-font-license.txt \
+        tools/z7ii_pixelshift/src extensions/plugins/pixel_merge/core releases/z7ii-pixelshift-windows-x64.zip \
         releases/latest tools/{desktop,macos,windows,build-master,cube_to_lut,ibis_nefx_repair,parsek_nefx,zrv_cinemadng} \
         ':(exclude,glob)tools/**/*.md'; then
     desktop=true
 fi
-if changed "${shared[@]}" .github/workflows/{build-card-modules,release}.yml extensions host Version.md releases; then
+if changed "${shared[@]}" .github/workflows/{build-card-modules,release}.yml extensions host Version.md NOTICE releases; then
     modules=true
 fi
 # The separate publisher already runs this build and packaging on release pushes.

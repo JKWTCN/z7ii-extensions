@@ -1,6 +1,6 @@
 //! Native Win32 host. All HWND access stays on the thread running the message loop.
 use crate::{
-    app::{Action, App, Event, Language},
+    app::{Action, App, Event, Language, TOOLS},
     card::Location,
     ui::{Button, Picker, View},
 };
@@ -554,7 +554,7 @@ fn start() -> Result<()> {
             }
             if msg.message == WM_KEYDOWN && GetKeyState(VK_CONTROL.into()) < 0 {
                 match msg.wParam {
-                    0x31..=0x35 => {
+                    key if (0x31..0x31 + TOOLS.len()).contains(&key) => {
                         SendMessageW(hwnd, WM_COMMAND, TAB_BASE + msg.wParam - 0x31, 0);
                         continue;
                     }
@@ -596,7 +596,7 @@ pub fn run() -> ExitCode {
 #[test]
 fn native_controls_follow_tab_and_text_events() {
     let hwnd = create_window().unwrap();
-    for i in [0, 2, 3, 4, 1] {
+    for i in (0..TOOLS.len()).filter(|&i| i != 1).chain([1]) {
         unsafe {
             SendMessageW(hwnd, WM_COMMAND, TAB_BASE + i, 0);
         }

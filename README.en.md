@@ -19,7 +19,7 @@ Z7II Extensions is an open-source project based on Nikon’s **C 1.70** firmware
 
 ## Installation and updates
 
-[Z7II Tools for Windows and macOS](tools/desktop/README.md#english) combines Camera Update, Photo LUT, Parsek NEFX, CinemaDNG and NEFX Repair in one offline app. All five tools also work from the command line. The camera runs the extensions from the card independently of the computer.
+[Z7II Tools for Windows and macOS](tools/desktop/README.md#english) combines Camera Update, Photo LUT, Parsek NEFX, CinemaDNG, NEFX Repair and Pixel Shift in one offline app. All six tools also work from the command line. The camera runs the extensions from the card independently of the computer.
 
 | Your current setup                                | What to do                                                                                                                                                                                       |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -177,7 +177,7 @@ If your FAT32 card still has an old `EXTENSIONS/` folder or you previously used 
 
 [Camera measurements](docs/pixel-shift-measurements.md) suggest that individual cameras can fall outside the target range of 0.5 ± 0.05 pixels for a half-pixel shift. Run [automatic calibration](docs/IBIS-calibration.md#why-calibrate) on your camera before first use and again before important shoots. Pixel shift temporarily selects single-frame release and enables silent photography and vibration reduction. Turning it off restores the previous settings.
 
-Merge the images in-camera to TIF, NEFX, JPEG, or DNG. On a computer, you can also use [Parsek NEFX for Windows x64](releases/parsek-nefx-gui.exe) to create an NEFX file and export it from NX Studio.
+Merge the images in-camera to TIF, NEFX, JPEG, or DNG. On Windows and macOS, [Pixel Shift in Z7II Tools](tools/desktop/README.md#pixel-shift) merges NEFs into a linear DNG. You can also use [Parsek NEFX for Windows x64](releases/parsek-nefx-gui.exe) to create an NEFX file and export it from NX Studio.
 
 ### What are the video recording and playback limits?
 

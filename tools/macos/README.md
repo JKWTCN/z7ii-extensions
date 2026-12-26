@@ -2,7 +2,7 @@
 
 [简体中文](#简体中文) · English
 
-The five tabs share the [same screens and Rust processing code as Windows](../desktop/README.md#english). The app executable also accepts all five commands directly from the terminal. The app and commands work offline. The [camera host and card modules](../../README.en.md#installation-and-updates) run independently of the Mac.
+The six tabs share the [same screens and processing code as Windows](../desktop/README.md#english). The app executable also accepts all six commands directly from the terminal. The app and commands work offline. The [camera host and card modules](../../README.en.md#installation-and-updates) run independently of the Mac.
 
 | Tab | Command | When to use it |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ The five tabs share the [same screens and Rust processing code as Windows](../de
 | Parsek NEFX | `parsek-nefx` | [Merge pixel-shift photos](../../docs/pixel-shift.md#english) on the Mac or check alignment. In-camera merging is also available. |
 | CinemaDNG | `zrv-cinemadng` | Turn [RAW video](../../docs/movie-raw.md#english) into numbered DNGs and any available audio for editing. Standard MOV/MP4 recordings can be used directly. |
 | NEFX Repair | `ibis-nefx-repair` | Fix a compression tag in affected older NX Studio merges. Compatible files are skipped. Originals are preserved. |
+| Pixel Shift | `z7ii-pixelshift` | [Merge NEF bursts to linear DNG](../desktop/README.md#pixel-shift) with five algorithms. |
 
 ## Build and try locally
 
@@ -21,11 +22,11 @@ tools/macos/build.sh
 open "artifacts/macos/Z7II Tools.app"
 ```
 
-The app is ad-hoc signed for local testing. It contains one executable. For scripts that need separate command names, run `tools/macos/build.sh --cli-only` to build the standalone commands in `artifacts/macos/bin/`. The build leaves `releases/` untouched.
+The app is ad-hoc signed for local testing. It contains one executable. For scripts that need separate command names, run `tools/macos/build.sh --cli-only` to build the original five Rust commands in `artifacts/macos/bin/`. The build leaves `releases/` untouched.
 
 The app follows the macOS language preference by default. Choose **Language / 语言 → 简体中文** or **English** to switch without restarting. The app remembers your choice. System dialogs follow macOS. Format names, file names and command options stay unchanged.
 
-Press **⌘1** through **⌘5** to switch tools. Each tab keeps its files, settings and results while the window is open. Drop files on the tab’s work area or press **⌘O** to choose them. For a camera-free trial, choose **Photo LUT**, open [Identity.cube](Identity.cube), select an empty destination folder and click **Create LUT Pair**. Expect `Identity.LUT` and `Identity.Y3D`.
+Press **⌘1** through **⌘6** to switch tools. Each tab keeps its files, settings and results while the window is open. Drop files on the tab’s work area or press **⌘O** to choose them. For a camera-free trial, choose **Photo LUT**, open [Identity.cube](Identity.cube), select an empty destination folder and click **Create LUT Pair**. Expect `Identity.LUT` and `Identity.Y3D`.
 
 ## Camera Update
 
@@ -63,7 +64,13 @@ cat "$out/Z7_2_0170.bin.json"
 
 ### Pixel shift and repair
 
-The first frame is the reference. Alignment alone accepts 2–32 NEFs. Merging accepts 4, 8, 16 or 32 full-size 14-bit FX NEFs with matching exposure and orientation. The GUI enables lateral chromatic aberration correction by default. Pass `--correct-ca` to enable it on the command line. Add `--reference-motion` to favor the reference frame in moving areas.
+For a linear DNG, choose **Pixel Shift** and drop the burst folder, or use the same executable in Terminal.
+
+```sh
+"$app" pixelshift merge --files a.NEF b.NEF c.NEF d.NEF --output "$out/Merge.DNG"
+```
+
+For Parsek NEFX, the first frame is the reference. Alignment alone accepts 2–32 NEFs. Merging accepts 4, 8, 16 or 32 full-size 14-bit FX NEFs with matching exposure and orientation. The GUI enables lateral chromatic aberration correction by default. Pass `--correct-ca` to enable it on the command line. Add `--reference-motion` to favor the reference frame in moving areas.
 
 ```sh
 "$app" parsek-nefx --calculate-only -- a.NEF b.NEF
@@ -105,7 +112,7 @@ If Terminal cannot access the original file, choose it in **Camera Update → Ho
 
 在 macOS 13 或更高版本上安装 Xcode 命令行工具和稳定版 Rust。从仓库根目录运行 `tools/macos/build.sh`，打开 `artifacts/macos/Z7II Tools.app`。构建脚本会为应用及内置工具进行本地临时签名（ad hoc）。
 
-应用默认跟随 macOS 的语言设置。可在菜单栏选择 **Language / 语言 → 简体中文** 或 **English**，切换后立即生效并自动保存。系统对话框跟随 macOS。按 **⌘1–⌘5** 可在相机更新、照片 LUT、Parsek 合成、CinemaDNG 导出和 NEFX 修复之间切换。
+应用默认跟随 macOS 的语言设置。可在菜单栏选择 **Language / 语言 → 简体中文** 或 **English**，切换后立即生效并自动保存。系统对话框跟随 macOS。按 **⌘1–⌘6** 可在相机更新、照片 LUT、Parsek 合成、CinemaDNG 导出、NEFX 修复和像素偏移之间切换。第六个标签页可将 2–32 张全尺寸 14 位 FX NEF 原片合成为 DNG。
 
 **刷入修改版固件有变砖风险。** 请先备份数据、充满电并阅读[快速开始](../../docs/quick-start.md#简体中文)。正常拍摄无需连接 Mac。
 

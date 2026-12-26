@@ -49,7 +49,7 @@ fn every_tab_renders_in_both_languages() {
             app.dispatch(Event::new(Action::Tab, i));
             let view = app.view();
             assert_eq!(view.selected, i);
-            assert_eq!(view.tabs.len(), 5);
+            assert_eq!(view.tabs.len(), TOOLS.len());
             assert_eq!(view.heading.is_ascii(), chinese == 0);
             assert!(!enabled(&view, Action::Run));
             assert!(view.rows.iter().any(|r| matches!(r, Row::Files { .. })));
@@ -139,6 +139,57 @@ fn merge_reference_and_input_limits() {
     app.dispatch(Event::new(Action::Tab, 4));
     select(&mut app, Action::Input, &[dir.path()]);
     assert!(enabled(&app.view(), Action::Run));
+}
+
+#[test]
+fn pixel_shift_keeps_capture_order_and_filters_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new(Language::English);
+    app.dispatch(Event::new(Action::Tab, 5));
+    for file in ["DSC_10.NEF", "DSC_2.nef", "._DSC_2.nef", "DSC_2.JPG"] {
+        fs::write(dir.path().join(file), []).unwrap();
+    }
+    select(&mut app, Action::Input, &[dir.path()]);
+    select(&mut app, Action::Folder, &[dir.path()]);
+    app.dispatch(Event::new(Action::Reference, 1));
+    app.dispatch(Event::new(Action::Scale, 2));
+    app.dispatch(Event::new(Action::LocalMotion, 1));
+    let f = &app.sessions[5].form;
+    assert_eq!(f.files.len(), 2);
+    assert!(f.files[0].ends_with("DSC_2.nef"));
+    assert_eq!(f.name, "DSC_2");
+    assert!(enabled(&app.view(), Action::Run));
+    assert!(!enabled(&app.view(), Action::Calculate));
+    let args = |app: &App| {
+        let mut cmd = std::process::Command::new("Z7IITools");
+        app.sessions[5].form.pixel.configure(&mut cmd);
+        cmd.get_args()
+            .map(|a| a.to_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        args(&app),
+        "pixelshift merge --algorithm adaptive --scale 2 --reference 1 --local-motion"
+    );
+    app.dispatch(Event::new(Action::Algorithm, 3));
+    assert_eq!(args(&app), "pixelshift merge --algorithm legacy");
+    assert!(!enabled(&app.view(), Action::Run));
+    app.dispatch(Event::new(Action::Algorithm, 2));
+    app.dispatch(Event::new(Action::Compensation, 2));
+    assert_eq!(
+        args(&app),
+        "pixelshift merge --algorithm handheld --scale 2 --reference 1 --motion-compensation off"
+    );
+    let original = dir.path().join("DSC_2.DNG");
+    fs::write(&original, b"keep").unwrap();
+    app.dispatch(Event::new(Action::Run, ""));
+    assert!(enabled(&app.view(), Action::Cancel));
+    settle(&mut app);
+    assert!(app.view().failed);
+    assert_eq!(fs::read(original).unwrap(), b"keep");
+    app.dispatch(Event::new(Action::Clear, ""));
+    assert_eq!(app.sessions[5].form.pixel.reference, 0);
 }
 
 #[test]

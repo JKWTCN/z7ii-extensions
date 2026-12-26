@@ -1,8 +1,9 @@
-//! Shared screen definitions. The native renderers know the controls, not the five workflows.
+//! Shared screen definitions for the native renderers.
 use crate::{
     app::{Action, App, Form, Language, TOOLS, Tool},
     card,
     jobs::Video,
+    pixelshift::Algorithm,
 };
 use serde::Serialize;
 
@@ -190,6 +191,23 @@ impl Tool {
                 drop: t("Drop .NEF files here", "将多张 .NEF 原片拖到这里"),
                 run: t("Merge NEFX", "合成 NEFX"),
             },
+            Self::PixelShift => Page {
+                title: t("Pixel Shift", "像素偏移"),
+                symbol: "square.grid.2x2",
+                heading: t(
+                    "Merge pixel-shift photos into a DNG",
+                    "将像素偏移照片合成为 DNG",
+                ),
+                summary: t(
+                    "Choose 2–32 full-size 14-bit FX NEFs from one Z 7II burst. Keep the same exposure and lens. Each selection is sorted by file name.",
+                    "请选择 Z 7II 同一组连拍的 2–32 张全尺寸 14 位 FX 格式 NEF 原片。曝光和镜头须一致，每次添加的文件会按文件名排序。",
+                ),
+                drop: t(
+                    "Drop .NEF files or a burst folder here",
+                    "将 .NEF 原片或连拍文件夹拖到这里",
+                ),
+                run: t("Merge DNG", "合成 DNG"),
+            },
             Self::Video => Page {
                 title: t("CinemaDNG", "CinemaDNG 导出"),
                 symbol: "film",
@@ -228,7 +246,7 @@ fn input(f: &Form, page: &Page, lang: Language) -> Row {
     if !f.files.is_empty() {
         buttons.push(Button::new(Action::Clear, t("Clear", "清除")));
     }
-    if f.tool == Tool::Repair {
+    if matches!(f.tool, Tool::Repair | Tool::PixelShift) {
         buttons.push(
             Button::new(Action::Input, t("Add Folder…", "添加文件夹…"))
                 .folder(t("Add Folder", "添加文件夹")),
@@ -281,15 +299,15 @@ fn output(rows: &mut Vec<Row>, f: &Form, lang: Language) {
         button: Button::new(Action::Folder, t("Choose Folder…", "选择文件夹…"))
             .folder(t("Choose Folder", "选择文件夹")),
     });
-    if matches!(f.tool, Tool::Lut | Tool::Merge) {
+    if matches!(f.tool, Tool::Lut | Tool::Merge | Tool::PixelShift) {
         rows.push(Row::Field {
             action: Action::Name,
             label: t("File name", "文件名"),
             value: f.name.clone(),
-            suffix: if f.tool == Tool::Lut {
-                ".LUT  +  .Y3D"
-            } else {
-                ".NEFX"
+            suffix: match f.tool {
+                Tool::Lut => ".LUT  +  .Y3D",
+                Tool::PixelShift => ".DNG",
+                _ => ".NEFX",
             }
             .into(),
         });
@@ -299,6 +317,72 @@ fn output(rows: &mut Vec<Row>, f: &Form, lang: Language) {
             "Use 1–19 letters (A–Z, a–z), digits, spaces, hyphens or underscores.",
             "名称长度为 1–19 个字符，仅限英文字母、数字、空格、短横线和下划线。",
         )));
+    }
+}
+
+fn pixel_options(rows: &mut Vec<Row>, f: &Form, lang: Language) {
+    let t = |a, b| lang.t(a, b);
+    let p = &f.pixel;
+    rows.push(Row::Choice {
+        action: Action::Algorithm,
+        label: t("Algorithm", "合成算法"),
+        selected: p.algorithm as usize,
+        options: Algorithm::ALL
+            .map(|algorithm| {
+                match algorithm {
+                    Algorithm::Adaptive => t("Adaptive", "自适应"),
+                    Algorithm::Fast => t("Fast", "快速"),
+                    Algorithm::Handheld => t("Handheld", "手持"),
+                    Algorithm::Legacy => t("Legacy", "传统"),
+                    Algorithm::Reference => t("Reference", "参考算法"),
+                }
+                .to_owned()
+            })
+            .into(),
+        segmented: false,
+    });
+    if p.algorithm == Algorithm::Legacy {
+        rows.push(note(t(
+            "Legacy uses the first frame and automatic scale. Select 4, 8, 16 or 32 NEFs.",
+            "传统模式使用首张原片作为参考，自动选择倍率。请选择 4、8、16 或 32 张 NEF 原片。",
+        )));
+        return;
+    }
+    rows.push(Row::Choice {
+        action: Action::Scale,
+        label: t("Output scale", "输出倍率"),
+        selected: p.scale,
+        options: vec![
+            t(
+                "Auto (2× for 16 or more frames)",
+                "自动（16 张及以上为 2×）",
+            )
+            .into(),
+            "1×".into(),
+            "2×".into(),
+        ],
+        segmented: false,
+    });
+    if p.algorithm.compensation() {
+        rows.push(Row::Choice {
+            action: Action::Compensation,
+            label: t("Motion correction", "运动补偿"),
+            selected: p.compensation,
+            options: vec![
+                t("Default", "默认").into(),
+                t("On", "开启").into(),
+                t("Off", "关闭").into(),
+            ],
+            segmented: false,
+        });
+    }
+    if p.supports_local_motion() {
+        rows.push(Row::Toggle {
+            action: Action::LocalMotion,
+            label: t("Search for local motion (slower)", "搜索局部运动（较慢）"),
+            checked: p.local_motion,
+            enabled: true,
+        });
     }
 }
 
@@ -495,25 +579,35 @@ impl App {
                 "请将主、副模块复制到同一张卡。推出存储卡，关机插卡，开机后检查「自定义固件版本」。若两张卡都有模块，相机会优先从 SD 卡加载。")));
         } else {
             rows.push(input(f, &page, lang));
+            if f.tool == Tool::PixelShift {
+                pixel_options(&mut rows, f, lang);
+            }
+            if !f.files.is_empty()
+                && (f.tool == Tool::Merge
+                    || (f.tool == Tool::PixelShift && f.pixel.algorithm.reference_frame()))
+            {
+                rows.push(Row::Choice {
+                    action: Reference,
+                    label: t("Reference frame", "参考原片"),
+                    selected: if f.tool == Tool::Merge {
+                        0
+                    } else {
+                        f.pixel.reference
+                    },
+                    segmented: false,
+                    options: f
+                        .files
+                        .iter()
+                        .map(|p| {
+                            p.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        })
+                        .collect(),
+                });
+            }
             if f.tool == Tool::Merge {
-                if !f.files.is_empty() {
-                    rows.push(Row::Choice {
-                        action: Reference,
-                        label: t("Reference frame", "参考原片"),
-                        selected: 0,
-                        segmented: false,
-                        options: f
-                            .files
-                            .iter()
-                            .map(|p| {
-                                p.file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .into_owned()
-                            })
-                            .collect(),
-                    });
-                }
                 rows.push(Row::Toggle {
                     action: CorrectCa,
                     label: t("Correct lateral chromatic aberration", "矫正横向色差"),

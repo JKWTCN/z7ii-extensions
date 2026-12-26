@@ -31,13 +31,24 @@ jobs:
           python-version: '3.12'
       - name: Select stable Rust
         run: rustup default stable
+      - name: Select the MinGW-w64 target for Pixel Shift
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gcc --version
+          gcc -print-file-name=libwinpthread.a
       - name: Check native UI bindings
         if: matrix.platform != 'macos-x64'
         env:
           MACOSX_DEPLOYMENT_TARGET: '13.0'
+        shell: bash
         run: |
           rustup component add clippy
-          cargo clippy --locked --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --all-targets -- -D warnings
+          target=()
+          if [[ "$RUNNER_OS" == Windows ]]; then target=(--target x86_64-pc-windows-gnu); fi
+          cargo clippy --locked "${target[@]}" --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --all-targets -- -D warnings
       - name: Check existing Windows tool targets
         if: runner.os == 'Windows'
         shell: pwsh
@@ -52,8 +63,7 @@ jobs:
         run: |
           ./tools/windows/build.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $target = (rustc -vV | Where-Object { $_ -like 'host: *' }) -replace '^host: ', ''
-          cargo test --release --locked --config tools/desktop/.cargo/config.toml --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --target $target
+          cargo test --release --locked --config tools/desktop/.cargo/config.toml --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust --target x86_64-pc-windows-gnu
       - name: Check Windows runtime imports
         if: runner.os == 'Windows'
         shell: pwsh
@@ -64,7 +74,7 @@ jobs:
           $imports = & $dumpbin /dependents artifacts/windows/Z7IITools.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $imports
-          if ($imports -match '(vcruntime|msvcp)\d.*\.dll') { throw 'Unexpected Visual C++ runtime dependency' }
+          if ($imports -match '(vcruntime\d|msvcp\d|libgcc|libstdc\+\+|libwinpthread).*\.dll') { throw 'Unexpected compiler runtime dependency' }
       - name: Build and test on macOS
         if: runner.os == 'macOS'
         env:
@@ -72,14 +82,14 @@ jobs:
         run: |
           tools/macos/build.sh
           cargo test --release --locked --manifest-path tools/desktop/Cargo.toml --target-dir artifacts/desktop-build/rust
-      - name: Exercise all five tools in the packaged executable
+      - name: Exercise all six tools in the packaged executable
         run: python -B tools/desktop/test.py
       - name: Package Windows test build
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory artifacts/download
-          Copy-Item artifacts/windows/Z7IITools.exe, tools/macos/Identity.cube, LICENSE, releases/menu-font-license.txt, tools/desktop/rawler-LICENSE.txt -Destination artifacts/download
+          Copy-Item artifacts/windows/Z7IITools.exe, tools/macos/Identity.cube, artifacts/windows/LICENSE, releases/menu-font-license.txt, tools/desktop/rawler-LICENSE.txt -Destination artifacts/download
       - name: Preserve Mac executable permissions and signature
         if: runner.os == 'macOS'
         run: |

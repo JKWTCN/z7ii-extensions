@@ -258,6 +258,7 @@ private struct Workspace: View {
                         if tab.busy { ProgressView().controlSize(.small) }
                         else { Image(systemName: tab.symbol).font(.system(size: 15, weight: .medium)) }
                         Text(tab.title).fontWeight(active ? .semibold : .medium)
+                            .lineLimit(1).minimumScaleFactor(0.85)
                     }
                     .foregroundColor(active ? .accentColor : .primary)
                     .frame(maxWidth: .infinity, minHeight: 36)

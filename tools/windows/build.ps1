@@ -4,7 +4,9 @@
 param([string]$Target, [switch]$CliOnly)
 
 $ErrorActionPreference = 'Stop'
-if (-not $Target) {
+if (-not $Target -and -not $CliOnly) {
+    $Target = 'x86_64-pc-windows-gnu'
+} elseif (-not $Target) {
     $Target = (rustc -vV | Where-Object { $_ -like 'host: *' }) -replace '^host: ', ''
 }
 if ($Target -notmatch '^[a-z0-9_]+-pc-windows-(msvc|gnu|gnullvm)$') {
@@ -14,6 +16,9 @@ if ($Target -notmatch '^[a-z0-9_]+-pc-windows-(msvc|gnu|gnullvm)$') {
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
 $build = Join-Path $root 'artifacts/windows-build/rust'
 if (-not $CliOnly) {
+    if ($Target -ne 'x86_64-pc-windows-gnu') {
+        throw 'The unified app uses MinGW-w64 with winpthreads. Run rustup target add x86_64-pc-windows-gnu.'
+    }
     $manifest = Join-Path $root 'tools/desktop/Cargo.toml'
     # Cargo discovers .cargo/config.toml from the caller's directory, even with --manifest-path.
     $config = Join-Path $root 'tools/desktop/.cargo/config.toml'
@@ -24,6 +29,22 @@ if (-not $CliOnly) {
     [void][System.IO.Directory]::CreateDirectory($out)
     $exe = Join-Path $out 'Z7IITools.exe'
     Copy-Item -LiteralPath (Join-Path $build "$Target/release/z7ii-tools.exe") -Destination $exe -Force
+    # Keep the same runtime notices as the standalone MinGW build. Only read
+    # the license texts from its archive. All code is compiled above.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'releases/z7ii-pixelshift-windows-x64.zip'))
+    try {
+        $texts = foreach ($file in 'LICENSE', 'NOTICE') {
+            [IO.File]::ReadAllText((Join-Path $root $file))
+        }
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName -like 'licenses/*.txt') {
+                $reader = [IO.StreamReader]::new($entry.Open())
+                try { $texts += $entry.Name + "`n" + $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+        }
+        [IO.File]::WriteAllText((Join-Path $out 'LICENSE'), ($texts -join "`n"))
+    } finally { $archive.Dispose() }
     Write-Output $exe
     return
 }

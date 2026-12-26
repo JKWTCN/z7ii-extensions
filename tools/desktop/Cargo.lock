@@ -1649,6 +1649,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "build-master",
+ "cc",
  "cube-to-lut",
  "ibis-nefx-repair",
  "libc",

@@ -1,4 +1,4 @@
-"""Exercise all five operations in the packaged desktop executable without a camera."""
+"""Exercise all six tools in the packaged desktop executable without a camera."""
 
 import json
 import os
@@ -42,7 +42,7 @@ def make_nef(path):
     # Full-size packed 14-bit Bayer strip and the minimal Z 7II directories
     # required for decoding, alignment, writing NEFX and checking its tags.
     width, height = 8288, 5520
-    stride = width * 14 // 8
+    stride = (width * 14 // 8 + 15) & ~15  # packed NEF rows are padded to 16 bytes
     header = bytearray(4096)
 
     def put(offset, payload):
@@ -65,9 +65,11 @@ def make_nef(path):
                   (0x927C, 7, 192, 1024)]))
     put(608, struct.pack("<IIII", 1, 125, 4, 1))
     put(1024, b"Nikon\0\x02\x11\0\0II*\0\x08\0\0\0")
-    put(1042, ifd([(0x0C, 5, 2, 150), (0x11, 4, 1, 90), (0x45, 3, 4, 118), (0x93, 3, 1, 10)]))
+    put(1042, ifd([(0x0C, 5, 2, 150), (0x11, 4, 1, 90), (0x3D, 3, 4, 126),
+                   (0x45, 3, 4, 118), (0x93, 3, 1, 10)]))
     put(1124, ifd([]))
     put(1152, struct.pack("<HHHH", 16, 8, 8256, 5504))
+    put(1160, struct.pack("<4H", 600, 600, 600, 600))
     put(1184, struct.pack("<IIII", 2, 1, 3, 2))
     tile = random.Random(42).randbytes(stride * 120)
     with path.open("wb") as f:
@@ -86,6 +88,29 @@ class DesktopTools(unittest.TestCase):
         for tool in ("host", "lut", "merge", "repair", "video"):
             with self.subTest(tool=tool):
                 self.assertIn("Usage:", command(tool, "--help"))
+        self.assertIn("z7ii-pixelshift", command("pixelshift", "--help"))
+        self.assertIn("Lensfun", command("z7ii-pixelshift", "licenses"))
+        license_file = EXE.parent / "LICENSE" if WINDOWS else APP / "Contents/Resources/LICENSE"
+        notices = license_file.read_text(encoding="utf-8")
+        self.assertIn((HERE.parents[1] / "NOTICE").read_text(encoding="utf-8"), notices)
+        if WINDOWS:
+            self.assertIn("winpthreads.txt", notices)
+
+    def test_pixel_shift_dng(self):
+        first, second = self.root / "原片 1.NEF", self.root / "原片 2.NEF"
+        make_nef(first)
+        os.link(first, second)
+        output = self.root / "合成.DNG"
+        log = command("pixelshift", "merge", "--algorithm", "adaptive", "--reference", "1",
+                      "--files", first, second, "--output", output)
+        self.assertIn("2/2 frames aligned", log)
+        with output.open("rb") as f:
+            header = f.read(4096)
+        self.assertEqual(header[:4], b"II*\0")
+        tags = fields(header, struct.unpack_from("<I", header, 4)[0])
+        self.assertEqual((tags[256], tags[257]), (8256, 5504))
+        self.assertEqual((tags[262], tags[277]), (34892, 3))  # LinearRaw, RGB
+        self.assertIn(50706, tags)  # DNGVersion
 
     @unittest.skipIf(WINDOWS, "macOS bundle")
     def test_bundle(self):

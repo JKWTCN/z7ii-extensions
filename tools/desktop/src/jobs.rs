@@ -74,7 +74,7 @@ impl Job {
     }
 
     pub fn start(task: Task, lang: Language) -> Result<Self> {
-        let cancellable = matches!(&task, Task::Process(f, Action::Run) if f.tool == Tool::Video);
+        let cancellable = matches!(&task, Task::Process(f, Action::Run) if matches!(f.tool, Tool::Video | Tool::PixelShift));
         let (sender, receiver) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
@@ -218,6 +218,7 @@ fn execute(
             parsek_nefx::merge(&f.files, &output, options, language, report)?;
             log(output.display().to_string());
         }
+        Tool::PixelShift => return crate::pixelshift::merge(&f, folder()?, lang, tx, cancel),
         Tool::Video => {
             let movie = if f.sync && action != Action::Details {
                 f.video

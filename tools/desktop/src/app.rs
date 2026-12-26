@@ -2,6 +2,7 @@
 use crate::{
     card,
     jobs::{self, Job, Message, Outcome, Video},
+    pixelshift::{self, Algorithm},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -32,25 +33,27 @@ pub enum Tool {
     Merge,
     Video,
     Repair,
+    PixelShift,
 }
-pub const TOOLS: [Tool; 5] = [
+pub const TOOLS: [Tool; 6] = [
     Tool::Host,
     Tool::Lut,
     Tool::Merge,
     Tool::Video,
     Tool::Repair,
+    Tool::PixelShift,
 ];
 
 impl Tool {
     pub fn multiple(self) -> bool {
-        matches!(self, Self::Repair | Self::Merge)
+        matches!(self, Self::Repair | Self::Merge | Self::PixelShift)
     }
 
     pub fn extension(self) -> &'static str {
         match self {
             Self::Host => "bin",
             Self::Lut => "cube",
-            Self::Merge => "nef",
+            Self::Merge | Self::PixelShift => "nef",
             Self::Video => "zrv",
             Self::Repair => "nefx",
         }
@@ -87,6 +90,10 @@ pub enum Action {
     Step,
     Calibration,
     Reference,
+    Algorithm,
+    Scale,
+    Compensation,
+    LocalMotion,
     CorrectCa,
     Motion,
     Movie,
@@ -135,6 +142,7 @@ pub struct Form {
     pub built: bool,
     pub correct_ca: bool,
     pub motion: bool,
+    pub pixel: pixelshift::Options,
     pub video: Option<Video>,
     pub sync: bool,
     pub missing: usize,
@@ -157,6 +165,7 @@ impl Form {
             built: false,
             correct_ca: true,
             motion: false,
+            pixel: pixelshift::Options::default(),
             video: None,
             sync: false,
             missing: 0,
@@ -174,6 +183,21 @@ impl Form {
         }
         match self.tool {
             Tool::Repair => return None,
+            Tool::PixelShift
+                if self.pixel.algorithm == Algorithm::Legacy
+                    && !matches!(self.files.len(), 4 | 8 | 16 | 32) =>
+            {
+                return Some(t(
+                    "Legacy requires 4, 8, 16 or 32 NEFs",
+                    "传统模式需要 4、8、16 或 32 张 NEF 原片",
+                ));
+            }
+            Tool::PixelShift if !(2..=32).contains(&self.files.len()) => {
+                return Some(t(
+                    "Choose 2–32 NEFs from one burst",
+                    "请选择同一组的 2–32 张 NEF 原片",
+                ));
+            }
             Tool::Merge if parsek_nefx::dimensions(self.files.len()).is_none() => {
                 return Some(t(
                     "Merge requires 4, 8, 16 or 32 NEFs",
@@ -196,7 +220,7 @@ impl Form {
         if self.folder.is_none() {
             return Some(t("Choose an output folder", "请选择输出文件夹"));
         }
-        if matches!(self.tool, Tool::Lut | Tool::Merge) {
+        if matches!(self.tool, Tool::Lut | Tool::Merge | Tool::PixelShift) {
             if self.name.trim().is_empty()
                 || self
                     .name
@@ -229,13 +253,14 @@ impl Form {
                     name.trim().into()
                 }
             }
-            Tool::Merge => stem.into_owned(),
+            Tool::Merge | Tool::PixelShift => stem.into_owned(),
             _ => String::new(),
         };
     }
 
     fn clear(&mut self) {
         self.files.clear();
+        self.pixel.reference = 0;
         self.name.clear();
         self.built = false;
         self.video = None;
@@ -245,6 +270,25 @@ impl Form {
     }
 
     fn select(&mut self, mut paths: Vec<PathBuf>, lang: Language) -> Result<(), &'static str> {
+        if self.tool == Tool::PixelShift && paths.len() == 1 && paths[0].is_dir() {
+            let error = lang.t("Couldn’t read the burst folder.", "无法读取连拍文件夹。");
+            let entries = paths[0].read_dir().map_err(|_| error)?;
+            paths.clear();
+            for entry in entries {
+                let file = entry.map_err(|_| error)?;
+                if !file.file_name().to_string_lossy().starts_with('.')
+                    && self.tool.accepts(&file.path())
+                {
+                    paths.push(file.path());
+                    if paths.len() > 32 {
+                        return Err(lang.t(
+                            "Choose a folder with up to 32 NEFs.",
+                            "请选择最多包含 32 张 NEF 原片的文件夹。",
+                        ));
+                    }
+                }
+            }
+        }
         if paths.is_empty()
             || (!self.tool.multiple() && paths.len() != 1)
             || !paths.iter().all(|p| self.tool.accepts(p))
@@ -261,7 +305,7 @@ impl Form {
             });
             let mut seen: std::collections::HashSet<_> = self.files.iter().cloned().collect();
             paths.retain(|p| seen.insert(p.clone()));
-            if self.tool == Tool::Merge && seen.len() > 32 {
+            if matches!(self.tool, Tool::Merge | Tool::PixelShift) && seen.len() > 32 {
                 return Err(lang.t("Select up to 32 NEFs.", "最多可选择 32 张 NEF 原片。"));
             }
         } else {
@@ -412,7 +456,7 @@ impl Session {
 }
 
 pub struct App {
-    pub sessions: [Session; 5],
+    pub sessions: [Session; TOOLS.len()],
     pub selected: usize,
     pub lang: Language,
     pub review: Option<card::Plan>,
@@ -501,6 +545,18 @@ impl App {
             Motion => f.motion = checked,
             Sync => f.sync = checked && f.video.as_ref().is_some_and(|v| v.movie.is_some()),
             Missing if index < 3 => f.missing = index,
+            Algorithm if f.tool == Tool::PixelShift && index < pixelshift::Algorithm::ALL.len() => {
+                f.pixel.algorithm = pixelshift::Algorithm::ALL[index];
+            }
+            Scale if f.tool == Tool::PixelShift && index <= 2 => f.pixel.scale = index,
+            Compensation if f.tool == Tool::PixelShift && index <= 2 => {
+                f.pixel.compensation = index
+            }
+            LocalMotion if f.tool == Tool::PixelShift => f.pixel.local_motion = checked,
+            Reference if f.tool == Tool::PixelShift && index < f.files.len() => {
+                // Nominal sensor offsets depend on capture order.
+                f.pixel.reference = index;
+            }
             Reference if f.tool == Tool::Merge && index < f.files.len() => {
                 let reference = f.files.remove(index);
                 f.files.insert(0, reference);

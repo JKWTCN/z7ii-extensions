@@ -10,7 +10,7 @@
 - 修改卡载模块、宿主或发布文件时，CI 会构建主副模块，检查 Hook 冲突并试打包。实际发布仍由 `main` 上的独立发布流程负责。
 - 修改桌面工具或内置模块时，CI 会运行 Rust 测试，在 Windows x64、Apple 芯片和 Intel Mac 上分别构建并测试应用。只改普通说明文档会跳过这些构建。
 
-在拉取请求的 **Checks** 中打开对应的工作流，在 **Summary → Artifacts** 下载测试版，保留 14 天。Windows 请选择 `Z7II-Tools-windows-x64`。解压后可用自带的 `Identity.cube` [测试五个标签页](../tools/desktop/README.md#windows-manual-checks)。只运行可信来源的程序。测试无需连接相机或刷写固件。通过自动检查并不代表通过实机验证。
+在拉取请求的 **Checks** 中打开对应的工作流，在 **Summary → Artifacts** 下载测试版，保留 14 天。Windows 请选择 `Z7II-Tools-windows-x64`。解压后可用自带的 `Identity.cube` [测试六个标签页](../tools/desktop/README.md#windows-manual-checks)。只运行可信来源的程序。测试无需连接相机或刷写固件。通过自动检查并不代表通过实机验证。
 
 ## English
 
@@ -21,7 +21,7 @@
 | Every change | Python syntax, release notes and version consistency, both checksum manifests, CI tests and ARM compilation of the two host loaders |
 | Workflow definitions | actionlint |
 | Extensions, host or release inputs | Both card modules on Windows, including the existing hook and size checks, followed by a dry run of release packaging |
-| Desktop code, processing libraries or bundled release data | Rust formatting and engine tests on Linux, native builds and packaged-app tests on Windows x64, Apple Silicon and Intel Mac |
+| Desktop code, processing libraries (including the camera’s shared Pixel Shift core) or bundled release data | Rust formatting and engine tests on Linux, native builds and packaged-app tests on Windows x64, Apple Silicon and Intel Mac |
 
 The [build selection script](../tools/ci/scope.sh) compares the proposed tree with its base. A missing base triggers all builds. A documentation-only change normally needs just the first row. The central workflow and shared CI scripts trigger both build paths.
 

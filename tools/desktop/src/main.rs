@@ -3,6 +3,7 @@
 mod app;
 mod card;
 mod jobs;
+mod pixelshift;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod platform;
@@ -24,6 +25,7 @@ fn main() -> ExitCode {
         Some("lut" | "cube-to-lut") => cube_to_lut::cli(args),
         Some("repair" | "ibis-nefx-repair") => ibis_nefx_repair::cli(args),
         Some("merge" | "parsek-nefx") => parsek_nefx::cli(args),
+        Some("pixelshift" | "z7ii-pixelshift") => pixelshift::cli(args),
         Some("host" | "build-master") => build_master::cli(args),
         Some("video" | "zrv-cinemadng") => match zrv_cinemadng::cli::run(args) {
             Ok(()) => ExitCode::SUCCESS,
@@ -34,7 +36,7 @@ fn main() -> ExitCode {
         },
         Some("--help" | "-h") => {
             println!(
-                "Usage: z7ii-tools [host|lut|merge|video|repair] [OPTIONS]\nLaunch without arguments for the desktop interface. Use <command> --help for options."
+                "Usage: z7ii-tools [host|lut|merge|video|repair|pixelshift] [OPTIONS]\nLaunch without arguments for the desktop interface. Use <command> --help for options."
             );
             ExitCode::SUCCESS
         }
