@@ -3,6 +3,9 @@ name = "build-master"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+cli = []
+
 [dependencies]
 sha2 = "0.10.9"
 serde_json = "1.0.151"

@@ -61,10 +61,9 @@ fn invalid(reason: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, reason)
 }
 
-pub fn run() -> io::Result<()> {
+pub fn run(mut args: impl Iterator<Item = std::ffi::OsString>) -> io::Result<()> {
     let chinese = use_chinese();
     let saved = if chinese { "已保存" } else { "Saved" };
-    let mut args = std::env::args_os().skip(1);
     let (mut input, mut folder, mut movie) = (None, None, None);
     let (mut black, mut missing) = (None, None);
     let (mut info, mut report, mut details) = (false, false, false);

@@ -19,3 +19,20 @@ for size in [16, 32, 128, 256, 512] {
         try bitmap.representation(using: .png, properties: [:])!.write(to: path)
     }
 }
+
+// Optional Windows ICO container. The payloads are the same PNGs used in the Mac icon.
+if CommandLine.arguments.count == 4 {
+    let sizes = [16, 32, 128, 256]
+    var directory = Data([0, 0, 1, 0, UInt8(sizes.count), 0])
+    var payload = Data()
+    for size in sizes {
+        let png = try Data(contentsOf: folder.appendingPathComponent("icon_\(size)x\(size).png"))
+        let dimension = UInt8(truncatingIfNeeded: size)
+        directory.append(contentsOf: [dimension, dimension, 0, 0, 1, 0, 32, 0])
+        for value in [png.count, 6 + 16 * sizes.count + payload.count] {
+            withUnsafeBytes(of: UInt32(value).littleEndian) { directory.append(contentsOf: $0) }
+        }
+        payload.append(png)
+    }
+    try (directory + payload).write(to: URL(fileURLWithPath: CommandLine.arguments[3]))
+}

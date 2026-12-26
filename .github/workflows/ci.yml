@@ -1,0 +1,139 @@
+name: CI
+
+'on':
+  pull_request:
+    # A return to draft cancels an older run through the PR concurrency group.
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    paths: &desktop_paths
+      - 'tools/desktop/**'
+      - 'tools/macos/**'
+      - 'tools/windows/**'
+      - 'tools/build-master/**'
+      - 'tools/cube_to_lut/**'
+      - 'tools/ibis_nefx_repair/**'
+      - 'tools/parsek_nefx/**'
+      - 'tools/zrv_cinemadng/**'
+      - 'tools/z7ii_pixelshift/src/**'
+      - 'extensions/plugins/pixel_merge/core/**'
+      # App resources, embedded modules and license files used by the packagers.
+      - 'releases/latest/**'
+      - 'releases/menu-font-license.txt'
+      - 'releases/z7ii-pixelshift-windows-x64.zip'
+      - LICENSE
+      - NOTICE
+      - .gitattributes
+      - .github/workflows/desktop.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/desktop-release.yml
+      - 'tools/ci/**'
+      - '!**/*.md'
+  push:
+    branches: [main]
+    paths: *desktop_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Project checks
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+      modules: ${{ steps.scope.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # The first parent of GitHub's PR merge commit is the base.
+          fetch-depth: 2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Select builds from the files changed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash tools/ci/scope.sh >> "$GITHUB_OUTPUT"
+      - name: Lint GitHub Actions workflows
+        if: steps.scope.outputs.workflows == 'true'
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Check Python sources and release inputs
+        run: |
+          python -m compileall -q extensions tools
+          python -B tools/ci/release.py
+          python -B -m unittest discover -v -s tools/ci
+      - name: Compile both ARM host loaders without a firmware image
+        run: bash tools/ci/check-host.sh
+
+  engines:
+    name: Rust processing tests
+    needs: checks
+    if: needs.checks.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check shared UI formatting and test each engine
+        run: |
+          cargo fmt --manifest-path tools/desktop/Cargo.toml --check
+          for tool in build-master cube_to_lut ibis_nefx_repair parsek_nefx zrv_cinemadng; do
+            cargo test --locked --manifest-path "tools/$tool/Cargo.toml" --target-dir artifacts/ci/rust
+          done
+
+  desktop:
+    needs: checks
+    if: needs.checks.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop.yml
+
+  modules:
+    needs: checks
+    if: needs.checks.outputs.modules == 'true'
+    uses: ./.github/workflows/build-card-modules.yml
+
+  package:
+    name: Test release packaging
+    needs: modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: z72-card-modules
+          path: ${{ runner.temp }}/z72-card-modules
+      - name: Stage and verify the release ZIP with this run's module pair
+        run: bash tools/ci/package-release.sh
+
+  complete:
+    name: CI complete
+    # A skipped draft must not start a runner just to aggregate results.
+    if: ${{ !cancelled() && needs.checks.result != 'skipped' }}
+    needs: [checks, engines, desktop, modules, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every selected job to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            .checks.result == "success" and
+            (if .checks.outputs.desktop == "true"
+             then .engines.result == "success" and .desktop.result == "success"
+             else .engines.result == "skipped" and .desktop.result == "skipped" end) and
+            (if .checks.outputs.modules == "true"
+             then .modules.result == "success" and .package.result == "success"
+             else .modules.result == "skipped" and .package.result == "skipped" end)
+          ' <<< "$JOBS"

@@ -1,66 +1,161 @@
+// Native controls for the shared view in tools/desktop/src/ui.rs.
+// Only small screen snapshots and input events cross the in-process C boundary.
 import SwiftUI
+import UniformTypeIdentifiers
 
-// Select the property wrapper even on SDKs where @State is also a macro.
-// Standalone Command Line Tools may lack the SwiftUI macro plugin.
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
+private struct Screen: Decodable {
+    struct Tab: Decodable {
+        let title, symbol: String
+        let busy: Bool
+    }
+    struct Review: Decodable {
+        let title, message, cancel, confirm: String
+    }
+    let tabs: [Tab]
+    let selected: Int
+    let heading, summary, status, log, quitWarning, toolsMenu: String
+    let failed: Bool
+    let result: String?
+    let rows: [Row]
+    let buttons: [Command]
+    let review: Review?
+    var busy: Bool { tabs[selected].busy }
+    var running: Bool { tabs.contains(where: { $0.busy }) }
+}
+
+private struct Command: Decodable {
+    struct Selection: Decodable {
+        let folder, multiple: Bool
+        let extensions: [String]
+        let title: String
+    }
+    let action, label: String
+    let enabled, primary: Bool
+    let picker: Selection?
+}
+
+private struct Row: Decodable {
+    enum Kind: String, Decodable { case Files, Folder, Field, Choice, Toggle, Note }
+    let kind: Kind
+    let label: String
+    let action, value, detail, suffix: String?
+    let options: [String]?
+    let selected: Int?
+    let segmented, checked, enabled, warning: Bool?
+    let buttons: [Command]?
+    let button: Command?
+}
+
+private struct Event: Encodable {
+    let action, value: String
+    let paths: [String]
+}
+
+private func decode(_ bytes: UnsafePointer<CChar>) throws -> Screen {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return try decoder.decode(Screen.self, from: Data(bytes: bytes, count: strlen(bytes)))
+}
+
+@_cdecl("z7_validate_screen")
+func validateScreen(_ json: UnsafePointer<CChar>) -> Bool {
+    (try? decode(json)) != nil
+}
+
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    let sessions = Tool.allCases.map { Session($0) }
+private final class Model: NSObject, ObservableObject, NSApplicationDelegate {
+    @Published var screen: Screen
+    static let preference = "interfaceLanguage"
+
+    static func language(_ choice: String) -> Event {
+        let code = choice == "system" ? Bundle.main.preferredLocalizations.first : choice
+        return Event(action: "Language", value: code?.hasPrefix("zh") == true ? "1" : "0", paths: [])
+    }
+
+    static func send(_ event: Event) -> Screen {
+        let json = String(decoding: try! JSONEncoder().encode(event), as: UTF8.self)
+        return json.withCString { try! decode(z7_event($0)) }
+    }
+
+    override init() {
+        screen = Self.send(Self.language(UserDefaults.standard.string(forKey: Self.preference) ?? "system"))
+        super.init()
+    }
+
+    func dispatch(_ action: String, _ value: String = "", paths: [URL] = []) {
+        screen = Self.send(Event(action: action, value: value, paths: paths.map(\.path)))
+    }
+
+    func perform(_ command: Command) {
+        guard screen.review == nil, command.enabled, !screen.busy || command.action == "Cancel" else { return }
+        if let picker = command.picker {
+            let panel = NSOpenPanel()
+            panel.message = picker.title
+            panel.canChooseDirectories = picker.folder
+            panel.canChooseFiles = !picker.folder
+            panel.canCreateDirectories = picker.folder && command.action != "Copy"
+            panel.allowsMultipleSelection = picker.multiple
+            if command.action == "Copy" { panel.directoryURL = URL(fileURLWithPath: "/Volumes") }
+            if !picker.extensions.isEmpty {
+                panel.allowedContentTypes = picker.extensions.compactMap { UTType(filenameExtension: $0) }
+            }
+            if panel.runModal() == .OK { dispatch(command.action, paths: panel.urls) }
+        } else if command.action == "Open", let path = screen.result {
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        } else {
+            dispatch(command.action)
+        }
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard sessions.contains(where: { $0.runner.busy }) else { return .terminateNow }
+        guard screen.running else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = tr("A task is still running")
-        alert.informativeText = tr("Wait for this task to finish before quitting Z7II Tools.")
+        alert.messageText = screen.quitWarning
         alert.runModal()
         return .terminateCancel
     }
 }
 
-@main
-struct Z7IITools: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var app
-    @ViewState private var selected = 0
-    @AppStorage(InterfaceLanguage.preference) private var language = InterfaceLanguage.system
+private struct Z7IITools: App {
+    @NSApplicationDelegateAdaptor(Model.self) private var model
+    @AppStorage(Model.preference) private var language = "system"
 
     var body: some Scene {
         Window("Z7II Tools", id: "main") {
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    ForEach(app.sessions.indices, id: \.self) { index in
-                        let session = app.sessions[index]
-                        ToolTab(tool: session.tool, runner: session.runner, active: selected == index) {
-                            selected = index
-                        }
-                        .help("\(session.tool.title)  ⌘\(index + 1)")
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
-                .background(.bar)
-                Divider()
-                let session = app.sessions[selected]
-                Workspace(session: session, runner: session.runner)
-                    .id(session.id)
-            }
-            .id(language)
-            .frame(minWidth: 745, minHeight: 520)
+            Workspace(model: model)
+                .frame(minWidth: 765, minHeight: 520)
+                .onChange(of: language) { model.screen = Model.send(Model.language($0)) }
         }
-        .defaultSize(width: 820, height: 610)
+        .defaultSize(width: 840, height: 635)
         .windowResizability(.contentMinSize)
-        .commands {
-            CommandMenu(tr("Tools")) {
-                ForEach(app.sessions.indices, id: \.self) { index in
-                    Button(app.sessions[index].tool.title) { selected = index }
+        .commands { ToolCommands(model: model, language: $language) }
+    }
+}
+
+private struct ToolCommands: Commands {
+    @ObservedObject var model: Model
+    @Binding var language: String
+
+    var body: some Commands {
+        CommandMenu(model.screen.toolsMenu) {
+            if let review = model.screen.review {
+                Button(review.cancel) { model.dispatch("Confirm", "0") }
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                ForEach(model.screen.tabs.indices, id: \.self) { index in
+                    Button(model.screen.tabs[index].title) { model.dispatch("Tab", String(index)) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }
             }
-            CommandMenu("Language / 语言") {
+        }
+        CommandMenu("Language / 语言") {
+            if model.screen.review == nil {
                 Picker("Language / 语言", selection: $language) {
-                    Text("System / 跟随系统").tag(InterfaceLanguage.system)
-                    Text("English").tag(InterfaceLanguage.english)
-                    Text("简体中文").tag(InterfaceLanguage.simplifiedChinese)
+                    Text("System / 跟随系统").tag("system")
+                    Text("English").tag("en")
+                    Text("简体中文").tag("zh-Hans")
                 }
                 .pickerStyle(.inline)
             }
@@ -68,223 +163,194 @@ struct Z7IITools: App {
     }
 }
 
-private struct ToolTab: View {
-    let tool: Tool
-    @ObservedObject var runner: Runner
-    let active: Bool
-    let select: () -> Void
-    @ViewState private var hovering = false
-
-    var body: some View {
-        Button(action: select) {
-            HStack(spacing: 7) {
-                if runner.busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: tool.symbol).font(.system(size: 15, weight: .medium))
-                }
-                Text(tool.title).fontWeight(active ? .semibold : .medium)
-            }
-            .foregroundColor(active ? .accentColor : .primary)
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(active ? Color.accentColor.opacity(0.15) : .primary.opacity(hovering ? 0.06 : 0))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(tool.title)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-}
-
 private struct Workspace: View {
-    @ObservedObject var session: Session
-    @ObservedObject var runner: Runner
+    @ObservedObject var model: Model
     @ViewState private var targeted = false
-    private var tool: Tool { session.tool }
+    @ViewState private var hover: Int? = nil
+    private var screen: Screen { model.screen }
 
     var body: some View {
         VStack(spacing: 0) {
+            tabs
+            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                // Leave room for the file name on long forms at the default size.
+                VStack(alignment: .leading, spacing: screen.rows.count >= 7 ? 10 : 17) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(tool.heading).font(.system(size: 23, weight: .semibold))
-                        Text(tool.summary).foregroundStyle(.secondary).lineSpacing(2)
+                        Text(screen.heading).font(.system(size: 23, weight: .semibold))
+                        Text(screen.summary).foregroundStyle(.secondary).lineSpacing(2)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    if tool == .firmware {
-                        updateOptions
-                    } else {
-                        inputRow
-                        if tool == .merge { mergeOptions }
-                        if tool == .video, let clip = session.clip { videoOptions(clip) }
-                        if tool != .repair { outputSection }
+                    ForEach(screen.rows.indices, id: \.self) { i in
+                        row(screen.rows[i])
                     }
                 }
-                .padding(.horizontal, 26)
-                .padding(.vertical, 22)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 26).padding(.vertical, 22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .disabled(runner.busy)
+            .id(screen.selected)
+            .disabled(screen.busy)
             .dropDestination(for: URL.self) { urls, _ in
-                session.select(urls)
+                guard !screen.busy, screen.rows.contains(where: { $0.kind == .Files }) else { return false }
+                model.dispatch("Input", paths: urls)
+                return true
             } isTargeted: { targeted = $0 }
             Divider()
-            if !runner.log.isEmpty { activity }
-            controls.padding(.horizontal, 22).padding(.vertical, 15).background(.bar)
+            if !screen.log.isEmpty { activity }
+            HStack(spacing: 10) {
+                if screen.busy { ProgressView().controlSize(.small) }
+                if screen.failed { Image(systemName: "exclamationmark.circle").foregroundColor(.red) }
+                Text(screen.status).foregroundStyle(.secondary).lineLimit(2).help(screen.status)
+                Spacer()
+                commands(screen.buttons)
+            }
+            .controlSize(.large)
+            .padding(.horizontal, 22).padding(.vertical, 15).background(.bar)
+        }
+        // Render the review in this window. Opening a second modal panel as the
+        // file picker closes can leave the alert blank until the next redraw.
+        .disabled(screen.review != nil)
+        .accessibilityHidden(screen.review != nil)
+        .overlay {
+            if let review = screen.review {
+                Color.black.opacity(0.2).ignoresSafeArea()
+                cardReview(review)
+            }
+        }
+        .task(id: screen.running) {
+            while screen.running && !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                if let json = z7_event(nil) { model.screen = try! decode(json) }
+            }
         }
     }
 
-    private var updateOptions: some View {
+    private func cardReview(_ review: Screen.Review) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker(tr("Update step"), selection: $session.modules) {
-                Text(tr("1   Host firmware   ·   1.70-r5")).tag(false)
-                Text(tr("2   Card modules   ·   %@", CameraUpdate.version)).tag(true)
+            Label(review.title, systemImage: "sdcard")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(review.message)
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
+            Divider()
+            HStack(spacing: 10) {
+                Spacer()
+                Button(review.confirm) { model.dispatch("Confirm", "1") }
+                Button(review.cancel) { model.dispatch("Confirm", "0") }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.cancelAction)
             }
-            .labelsHidden().pickerStyle(.segmented).controlSize(.large)
-            if session.modules {
-                Text(tr("For hosts 1.70-r4 and r5. Photo LUTs and second-processor autofocus require r5. Move the firmware update file off the card first."))
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label(tr("Main module     Z72APP.BIN"), systemImage: "cpu")
-                        Label(tr("Companion     Z72SLV.BIN"), systemImage: "cpu.fill")
-                        Divider()
-                        Toggle(tr("Include Flexible Color calibration (Z72NPCAL.BIN)"), isOn: $session.calibration)
-                    }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Text(tr("Copy both modules to the same card. Eject it, insert it with the camera off, then power on and check Setup Menu → Custom firmware version for %@. SD takes priority if both cards contain modules.", CameraUpdate.version))
-                    .foregroundStyle(.secondary)
-            } else {
-                inputRow
-                outputSection
-                Label(tr("Modified firmware can brick your camera. Back up your files and fully charge the battery. Never interrupt the update."),
-                      systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                if session.builtHost != nil {
-                    Text(tr("After copying, eject the card and use the primary slot. Open Setup Menu → Firmware version and follow the camera prompts. After completion, power off, move the update file off the card and continue to Card modules."))
-                        .foregroundStyle(.secondary)
-                }
-            }
+            .controlSize(.large)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(24)
+        .frame(width: 440)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
     }
 
-    private var inputRow: some View {
-        HStack(spacing: 14) {
-            Image(systemName: session.sources.isEmpty ? "tray.and.arrow.down" : "doc.fill")
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 42, height: 44)
-            if let first = session.sources.first {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(session.sources.count == 1 ? first.lastPathComponent : tr("%@ items selected", String(session.sources.count)))
-                        .font(.headline)
-                    Text(session.sources.count == 1 ? first.deletingLastPathComponent().path :
-                            session.sources.map(\.lastPathComponent).joined(separator: ", "))
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                .lineLimit(1).truncationMode(.middle)
-                .help(session.sources.map(\.path).joined(separator: "\n"))
-            } else {
-                Text(tool.inputHint).font(.headline)
-            }
-            Spacer()
-            if !session.sources.isEmpty {
-                Button(tr("Clear"), action: session.clearFiles).buttonStyle(.link)
-            }
-            Button(tool.allowsMultiple && !session.sources.isEmpty ? tr("Add Files…") : tr("Choose…"),
-                   action: session.chooseInput)
-                .keyboardShortcut("o").controlSize(.large)
-        }
-        .padding(18)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-            shape.fill(Color.accentColor.opacity(targeted ? 0.14 : 0.045))
-            shape.stroke(Color.accentColor.opacity(targeted ? 0.9 : 0.45),
-                         style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: session.sources.isEmpty ? [6, 4] : []))
-        }
-    }
-
-    private var mergeOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let first = session.sources.first {
-                Picker(tr("Reference frame"), selection: Binding(get: { first }, set: session.setReference)) {
-                    ForEach(session.sources, id: \.self) { url in
-                        Text(url.lastPathComponent).tag(url)
+    private var tabs: some View {
+        HStack(spacing: 4) {
+            ForEach(screen.tabs.indices, id: \.self) { index in
+                let tab = screen.tabs[index]
+                let active = index == screen.selected
+                Button { model.dispatch("Tab", String(index)) } label: {
+                    HStack(spacing: 7) {
+                        if tab.busy { ProgressView().controlSize(.small) }
+                        else { Image(systemName: tab.symbol).font(.system(size: 15, weight: .medium)) }
+                        Text(tab.title).fontWeight(active ? .semibold : .medium)
+                            .lineLimit(1).minimumScaleFactor(0.85)
                     }
+                    .foregroundColor(active ? .accentColor : .primary)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(active ? Color.accentColor.opacity(0.15) : .primary.opacity(hover == index ? 0.06 : 0)))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .onHover { hover = $0 ? index : nil }
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .help("\(tab.title)  ⌘\(index + 1)")
             }
-            Toggle(tr("Correct lateral chromatic aberration"), isOn: $session.correctCA)
-            Toggle(tr("Favor the reference frame in moving areas"), isOn: $session.referenceMotion)
+        }.padding(.horizontal, 16).padding(.vertical, 9).background(.bar)
+    }
+
+    @ViewBuilder
+    private func commands(_ buttons: [Command]) -> some View {
+        ForEach(buttons.indices, id: \.self) { i in
+            let command = buttons[i]
+            let button = Button(command.label) { model.perform(command) }.disabled(!command.enabled)
+            if command.primary {
+                button.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            } else if command.action == "Input", command.picker?.folder == false {
+                button.keyboardShortcut("o")
+            } else if command.action == "Clear" {
+                button.buttonStyle(.link)
+            } else { button }
         }
     }
 
-    private func videoOptions(_ clip: Clip) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(clip.summary).font(.callout).monospacedDigit().textSelection(.enabled)
-            HStack {
-                Text(tr("Black level"))
-                TextField(tr("Black level"), text: $session.black,
-                          prompt: Text(clip.blackLevel.map { tr("Recorded %@", String($0)) } ?? tr("Estimated 256")))
-                    .labelsHidden().frame(width: 125)
-                if clip.dropped > 0 {
-                    Spacer()
-                    Picker(tr("Timeout frames"), selection: $session.missing) {
-                        Text(clip.preferBlack ? tr("Camera setting (black)") : tr("Camera setting (previous)")).tag("camera")
-                        Text(tr("Repeat previous frame")).tag("previous")
-                        Text(tr("Insert black frame")).tag("black")
-                    }.fixedSize()
-                }
+    @ViewBuilder
+    private func row(_ item: Row) -> some View {
+        switch item.kind {
+        case .Files:
+            let empty = item.detail?.isEmpty != false
+            HStack(spacing: 14) {
+                Image(systemName: empty ? "tray.and.arrow.down" : "doc.fill")
+                    .font(.system(size: 24, weight: .medium)).foregroundColor(.accentColor)
+                    .frame(width: 42, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.label).font(.headline)
+                    if !empty { Text(item.detail!).font(.callout).foregroundStyle(.secondary) }
+                }.lineLimit(1).truncationMode(.middle).help(item.detail ?? "")
+                Spacer()
+                commands(item.buttons ?? [])
             }
-            if clip.supportsMovie {
-                HStack {
-                    Toggle(tr("Sync to MOV or MP4"), isOn: $session.sync).disabled(session.movie == nil)
-                    Spacer()
-                    if let movie = session.movie { Text(movie.lastPathComponent).lineLimit(1).truncationMode(.middle) }
-                    Button(tr("Choose Video…"), action: session.chooseMovie)
-                }
-                if session.sync, let timeline = clip.movie {
-                    Text(timeline.summary)
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+            .controlSize(.large)
+            .padding(18)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                shape.fill(Color.accentColor.opacity(targeted ? 0.14 : 0.045))
+                shape.stroke(Color.accentColor.opacity(targeted ? 0.9 : 0.45),
+                             style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: empty ? [6,4] : []))
             }
-        }
-    }
-
-    private var outputSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(tr("Output")).font(.headline)
-            GroupBox {
-                VStack(alignment: .leading, spacing: 12) {
+        case .Folder:
+            VStack(alignment: .leading, spacing: 9) {
+                Text(item.label).font(.headline)
+                GroupBox {
                     HStack {
                         Image(systemName: "folder").foregroundColor(.secondary)
-                        Text(session.folder?.path ?? tr("Select a destination folder"))
-                            .foregroundColor(session.folder == nil ? .secondary : .primary)
-                            .lineLimit(1).truncationMode(.middle).help(session.folder?.path ?? "")
+                        Text(item.value ?? "").lineLimit(1).truncationMode(.middle).help(item.value ?? "")
                         Spacer()
-                        Button(tr("Choose Folder…"), action: session.chooseFolder)
-                    }
-                    if !tool.outputSuffix.isEmpty && tool != .firmware {
-                        Divider()
-                        HStack {
-                            Text(tr("File name"))
-                            TextField(tr("Name"), text: $session.name).labelsHidden()
-                            Text(tool == .lut ? ".LUT  +  .Y3D" : tool.outputSuffix).foregroundStyle(.secondary)
-                        }
-                    }
+                        if let button = item.button { commands([button]) }
+                    }.padding(9)
                 }
-                .padding(9)
             }
-            if tool == .lut {
-                Text(tr("Use 1–19 letters (A–Z, a–z), digits, spaces, hyphens or underscores."))
-                    .font(.callout).foregroundStyle(.secondary)
+        case .Field:
+            HStack {
+                Text(item.label).accessibilityHidden(true)
+                TextField("", text: Binding(get: { item.value ?? "" },
+                    set: { model.dispatch(item.action!, $0) }))
+                    .accessibilityLabel(item.label)
+                Text(item.suffix ?? "").foregroundStyle(.secondary)
             }
-            if tool == .firmware {
-                Text(tr("Choose a separate folder on your Mac for Z7_2_0170.bin and its verification report. Only the BIN goes on the card."))
-                    .font(.callout).foregroundStyle(.secondary)
+        case .Choice:
+            let options = item.options ?? []
+            let picker = Picker(item.label, selection: Binding(get: { item.selected ?? 0 },
+                set: { model.dispatch(item.action!, String($0)) })) {
+                ForEach(options.indices, id: \.self) { i in Text(options[i]).tag(i) }
+            }
+            if item.segmented == true { picker.labelsHidden().pickerStyle(.segmented).controlSize(.large) }
+            else { picker }
+        case .Toggle:
+            Toggle(item.label, isOn: Binding(get: { item.checked == true },
+                set: { model.dispatch(item.action!, $0 ? "1" : "0") })).disabled(item.enabled == false)
+        case .Note:
+            if item.warning == true {
+                Label(item.label, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            } else {
+                Text(item.label).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
     }
@@ -292,62 +358,34 @@ private struct Workspace: View {
     private var activity: some View {
         ScrollViewReader { reader in
             ScrollView {
-                Text(runner.log)
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
+                Text(screen.log).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Color.clear.frame(height: 1).id("end")
             }
             .padding(12)
-            .frame(height: runner.log.contains("\n") ? 96 : 58)
+            .frame(height: screen.log.contains("\n") ? 96 : 58)
             .background(Color(nsColor: .textBackgroundColor))
             .onAppear { reader.scrollTo("end", anchor: .bottom) }
-            .onChange(of: runner.log) { _ in reader.scrollTo("end", anchor: .bottom) }
+            .onChange(of: screen.log) { _ in reader.scrollTo("end", anchor: .bottom) }
         }
     }
+}
 
-    private var controls: some View {
-        HStack(spacing: 12) {
-            if runner.busy {
-                ProgressView().controlSize(.small)
-            } else if !runner.status.isEmpty {
-                Image(systemName: runner.failed ? "exclamationmark.circle" : "checkmark.circle")
-                    .foregroundColor(runner.failed ? .red : .green)
-            }
-            if runner.status.isEmpty {
-                Text(session.hint ?? tr("Ready")).foregroundStyle(.secondary)
-            } else {
-                Text(runner.status).lineLimit(2).help(runner.status)
-            }
-            Spacer()
-            if runner.canCancel { Button(tr("Cancel"), action: runner.cancel) }
-            if let result = runner.resultFolder {
-                Button(tr("Open Folder")) { NSWorkspace.shared.open(result) }
-            }
-            if tool == .merge {
-                Button(tr("Calculate Only"), action: session.calculate)
-                    .disabled(runner.busy || !(2...32).contains(session.sources.count))
-            }
-            if tool == .video {
-                Menu(tr("Export CSV")) {
-                    Button(tr("Frame Details")) { session.run(report: "--details") }
-                    Button(session.sync ? tr("Sync and Timeout Reports") : tr("Timeout Report")) { session.run(report: "--report") }
-                        .disabled(session.clip?.hasReport != true && !session.sync)
-                }.fixedSize().disabled(runner.busy || session.folder == nil || session.clip == nil)
-            }
-            if tool == .firmware && (session.modules || session.builtHost != nil) {
-                if session.modules {
-                    Button(tr("Save to Folder…")) { session.copyUpdate(toCard: false) }.disabled(runner.busy)
-                }
-                Button(tr("Copy to Card…")) { session.copyUpdate(toCard: true) }
-                    .buttonStyle(.borderedProminent).disabled(runner.busy)
-            } else {
-                Button(tool.action) { session.run() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(session.hint != nil || runner.busy)
-            }
-        }
-        .controlSize(.large)
-    }
+@MainActor @_cdecl("z7_launch")
+func launch() { Z7IITools.main() }
+
+// Called for the initial review and again on the worker just before writing.
+@_cdecl("z7_location")
+func location(_ path: UnsafePointer<CChar>) -> Int32 {
+    let url = URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
+    guard let v = try? url.resourceValues(forKeys: [.volumeURLKey, .volumeIsLocalKey,
+        .volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsInternalKey, .volumeIsReadOnlyKey]),
+        let root = v.volume?.resolvingSymlinksInPath() else { return -1 }
+    guard root.path == url.path else { return 0 }
+    guard v.volumeIsLocal == true, v.volumeIsReadOnly == false,
+          v.volumeIsEjectable == true || v.volumeIsRemovable == true || v.volumeIsInternal == false else { return 2 }
+    var fs = statfs()
+    guard statfs(path, &fs) == 0 else { return -1 }
+    let format = withUnsafeBytes(of: &fs.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    return ["exfat", "msdos"].contains(format.lowercased()) ? 1 : 2
 }

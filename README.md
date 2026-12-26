@@ -19,7 +19,7 @@ Z7II Extensions 是基于尼康原厂 **C 1.70** 的开源扩展项目。相机�
 
 ## 安装与更新
 
-macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools/macos/README.md)。相机从存储卡加载扩展，拍摄时无需运行电脑端工具。
+[适用于 Windows x64 和 Apple 芯片 Mac 的 Z7II Tools](tools/desktop/README.md) 将相机更新、照片 LUT、Parsek 合成、CinemaDNG 导出、NEFX 修复和像素偏移合成整合为一个离线应用，也支持命令行调用。相机从存储卡加载扩展，拍摄时无需运行电脑端工具。
 
 | 当前状态                         | 下一步                                                                                                       |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -177,7 +177,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 
 不同机身的防抖位移精度有差异，半像素步进可能偏离目标范围（0.5 ± 0.05 像素）。建议首次使用前完成 [机内自动标定](docs/IBIS-calibration.md)，重要拍摄前再标定一次。启用后相机会临时切换到单张拍摄，并开启静音拍摄和防抖，关闭后恢复原设置。
 
-机内可合成 TIF、NEFX、JPEG 或 DNG。电脑端也可用 [Parsek NEFX（Windows x64）](releases/parsek-nefx-gui.exe) 合成 NEFX，再用尼康工坊导出。
+机内可合成 TIF、NEFX、JPEG 或 DNG。在 Windows 和 macOS 上可用 [Z7II Tools 的像素偏移功能](tools/desktop/README.md#简体中文) 将 NEF 合成为线性 DNG，也可用 [Parsek NEFX（Windows x64）](releases/parsek-nefx-gui.exe) 合成 NEFX，再用尼康工坊导出。
 
 ### 视频规格和回放有哪些限制？
 
@@ -203,6 +203,8 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 鸟类、飞机、车辆、人物和猫狗的训练与数据增强脚本，附公开数据下载和离线评估说明。 [AF 模型训练](docs/af-model-training.md)
 
 ## 构建
+
+请参阅[持续集成](docs/ci.md#简体中文)，了解拉取请求检查、Windows 和 Mac 测试版下载及本地验证方法。
 
 ### 卡载模块
 
