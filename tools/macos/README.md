@@ -15,7 +15,7 @@ The six tabs share the [same screens and processing code as Windows](../desktop/
 
 ## Build and try locally
 
-Use a Mac with macOS 13 or newer, Xcode Command Line Tools and current stable Rust. The build targets the local architecture. Cargo downloads missing dependencies on the first build. From the repository root, run
+Use an Apple silicon Mac with macOS 13 or later, Xcode Command Line Tools and stable Rust for `aarch64-apple-darwin`. Run the build in a native arm64 shell. Cargo downloads missing dependencies on the first build. From the repository root, run
 
 ```sh
 tools/macos/build.sh
@@ -110,7 +110,7 @@ If Terminal cannot access the original file, choose it in **Camera Update → Ho
 
 ## 简体中文
 
-在 macOS 13 或更高版本上安装 Xcode 命令行工具和稳定版 Rust。从仓库根目录运行 `tools/macos/build.sh`，打开 `artifacts/macos/Z7II Tools.app`。构建脚本会为应用及内置工具进行本地临时签名（ad hoc）。
+仅支持搭载 Apple 芯片、运行 macOS 13 或更高版本的 Mac。请安装 Xcode 命令行工具和稳定版 Rust（`aarch64-apple-darwin`），使用原生 arm64 终端构建。从仓库根目录运行 `tools/macos/build.sh`，打开 `artifacts/macos/Z7II Tools.app`。构建脚本会为应用及内置工具进行本地临时签名（ad hoc）。
 
 应用默认跟随 macOS 的语言设置。可在菜单栏选择 **Language / 语言 → 简体中文** 或 **English**，切换后立即生效并自动保存。系统对话框跟随 macOS。按 **⌘1–⌘6** 可在相机更新、照片 LUT、Parsek 合成、CinemaDNG 导出、NEFX 修复和像素偏移之间切换。第六个标签页可将 2–32 张全尺寸 14 位 FX NEF 原片合成为 DNG。
 

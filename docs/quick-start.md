@@ -29,7 +29,7 @@ flowchart TD
 
 ### 刷入宿主固件
 
-在 macOS 上，可[本地构建 Z7II Tools](../tools/macos/README.md#简体中文)，从菜单栏选择 **Language / 语言 → 简体中文**。打开「相机更新 → 宿主固件」，选择尼康原厂 `Z7_2_0170.bin` 和另一个输出文件夹，点击「生成宿主固件」。生成后点击「复制到存储卡…」写入卡根目录。升级完成后关机，从卡中移走升级文件，再通过「卡上模块」复制配对模块。以下生成器截图为 Windows 版。
+在搭载 Apple 芯片的 Mac 上，可[本地构建 Z7II Tools](../tools/macos/README.md#简体中文)，从菜单栏选择 **Language / 语言 → 简体中文**。打开「相机更新 → 宿主固件」，选择尼康原厂 `Z7_2_0170.bin` 和另一个输出文件夹，点击「生成宿主固件」。生成后点击「复制到存储卡…」写入卡根目录。升级完成后关机，从卡中移走升级文件，再通过「卡上模块」复制配对模块。以下生成器截图为 Windows 版。
 
 #### 下载最新固件生成器
 
@@ -132,7 +132,7 @@ flowchart TD
 
 ### Install the host firmware
 
-On macOS, [build Z7II Tools locally](../tools/macos/README.md#camera-update). In **Camera Update → Host firmware**, select Nikon’s original `Z7_2_0170.bin`, choose a separate output folder and click **Build Host Firmware**. Use **Copy to Card…** to prepare the card. After the camera finishes updating, turn it off, move the update BIN off the card and use **Card modules** to copy the matched pair. The screenshots below show the Windows workflow.
+On an Apple silicon Mac, [build Z7II Tools locally](../tools/macos/README.md#camera-update). In **Camera Update → Host firmware**, select Nikon’s original `Z7_2_0170.bin`, choose a separate output folder and click **Build Host Firmware**. Use **Copy to Card…** to prepare the card. After the camera finishes updating, turn it off, move the update BIN off the card and use **Card modules** to copy the matched pair. The screenshots below show the Windows workflow.
 
 #### Download the host firmware builder
 

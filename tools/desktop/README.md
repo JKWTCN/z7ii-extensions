@@ -11,7 +11,7 @@
 | [Windows](../windows/README.md) | `.\tools\windows\build.ps1` | `artifacts\windows\Z7IITools.exe` |
 | [macOS](../macos/README.md) | `tools/macos/build.sh` | `artifacts/macos/Z7II Tools.app` |
 
-两端都需安装稳定版 Rust。Windows 需 MinGW-w64 GCC（含 winpthreads）和 Rust 的 `x86_64-pc-windows-gnu` 目标，macOS 13 及以上需 Xcode 命令行工具。初次编译可能需要下载依赖。
+两端都需安装稳定版 Rust。Windows 需 MinGW-w64 GCC（含 winpthreads）和 Rust 的 `x86_64-pc-windows-gnu` 目标。Mac 需配备 Apple 芯片，运行 macOS 13 或更高版本，并安装 Xcode 命令行工具。初次编译可能需要下载依赖。
 
 按 Ctrl+1 至 Ctrl+6（Mac 上按 ⌘1 至 ⌘6）切换工具。无需连接相机即可试用「照片 LUT」。拖入 [Identity.cube](../macos/Identity.cube)，选择空文件夹，点击「生成 LUT 文件组」。应生成 Identity.LUT 和 Identity.Y3D。
 
@@ -28,7 +28,7 @@ One offline application provides six tabs. The same executable accepts subcomman
 | [Windows](../windows/README.md#english) | `.\tools\windows\build.ps1` | `artifacts\windows\Z7IITools.exe` |
 | [macOS](../macos/README.md) | `tools/macos/build.sh` | `open "artifacts/macos/Z7II Tools.app"` |
 
-Use stable Rust and the native toolchain. Windows needs MinGW-w64 GCC with winpthreads and the Rust target installed by `rustup target add x86_64-pc-windows-gnu`. macOS 13 or later needs Xcode Command Line Tools. The Mac build is ad-hoc signed for testing. Both builds embed the three card files, version and checksums from [the checked-in module release](../../releases/latest/). Rebuild after updating these files.
+Use stable Rust and the native toolchain. Windows needs MinGW-w64 GCC with winpthreads and the Rust target installed by `rustup target add x86_64-pc-windows-gnu`. The Mac app requires Apple silicon, macOS 13 or later and Xcode Command Line Tools to build. The Mac build is ad-hoc signed for testing. Both builds embed the three card files, version and checksums from [the checked-in module release](../../releases/latest/). Rebuild after updating these files.
 
 | Tab | Subcommand | Purpose |
 | --- | --- | --- |

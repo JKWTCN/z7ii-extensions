@@ -115,6 +115,7 @@ class DesktopTools(unittest.TestCase):
     @unittest.skipIf(WINDOWS, "macOS bundle")
     def test_bundle(self):
         subprocess.run(["codesign", "--verify", "--strict", "--deep", APP], check=True)
+        self.assertEqual(subprocess.check_output(["lipo", "-archs", EXE], text=True).strip(), "arm64")
         self.assertFalse((APP / "Contents/Helpers").exists())
         self.assertEqual(list((APP / "Contents/MacOS").iterdir()), [EXE])
         version = (HERE.parents[1] / "releases/latest/VERSION").read_text().strip()

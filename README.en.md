@@ -19,7 +19,7 @@ Z7II Extensions is an open-source project based on Nikon’s **C 1.70** firmware
 
 ## Installation and updates
 
-[Z7II Tools for Windows and macOS](tools/desktop/README.md#english) combines Camera Update, Photo LUT, Parsek NEFX, CinemaDNG, NEFX Repair and Pixel Shift in one offline app. All six tools also work from the command line. The camera runs the extensions from the card independently of the computer.
+[Z7II Tools for Windows x64 and Apple silicon Macs](tools/desktop/README.md#english) combines Camera Update, Photo LUT, Parsek NEFX, CinemaDNG, NEFX Repair and Pixel Shift in one offline app. All six tools also work from the command line. The camera runs the extensions from the card independently of the computer.
 
 | Your current setup                                | What to do                                                                                                                                                                                       |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

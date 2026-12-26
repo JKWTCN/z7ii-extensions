@@ -10,6 +10,10 @@ if [[ $(uname -s) != Darwin ]]; then
     echo "Run this build on macOS with Rust and Xcode Command Line Tools." >&2
     exit 1
 fi
+if [[ $(uname -m) != arm64 ]]; then
+    echo "Z7II Tools requires Apple silicon. Run this build in a native arm64 shell." >&2
+    exit 1
+fi
 build="$PWD/artifacts/macos-build"
 app="$PWD/artifacts/macos/Z7II Tools.app"
 bin="$PWD/artifacts/macos/bin"

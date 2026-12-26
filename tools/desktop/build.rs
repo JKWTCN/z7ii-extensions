@@ -1,9 +1,13 @@
 fn main() {
-    pixelshift();
-    #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        assert!(
+            std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64"),
+            "Z7II Tools for macOS requires Apple silicon (aarch64-apple-darwin)"
+        );
+        #[cfg(target_os = "macos")]
         swift();
     }
+    pixelshift();
     #[cfg(windows)]
     {
         println!("cargo:rerun-if-changed=windows");
@@ -79,14 +83,9 @@ fn swift() {
     println!("cargo:rerun-if-changed=macos");
     println!("cargo:rerun-if-changed=../macos/Z7IITools.swift");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
-        "aarch64" => "arm64",
-        "x86_64" => "x86_64",
-        _ => panic!("unsupported Mac target"),
-    };
     let compiler = || {
         let mut cmd = Command::new("xcrun");
-        cmd.args(["swiftc", "-target", &format!("{arch}-apple-macosx13.0")]);
+        cmd.args(["swiftc", "-target", "arm64-apple-macosx13.0"]);
         cmd
     };
     let info = compiler().arg("-print-target-info").output().unwrap();
