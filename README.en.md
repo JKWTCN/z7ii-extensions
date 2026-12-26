@@ -58,7 +58,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 
 ### Autofocus and subject detection
 
-Photo and movie modes share the extension’s AF areas and remember separate selections. Movie support has been tested in emulation only. [Supported modes and controls](docs/focus-improvements.md#photo-and-movie-focus)
+The Photo and Movie Shooting Menus each remember the AF area, enhanced face detection and enhanced animal detection. Both enhancements default to Off for movies. Movie support has been tested in emulation only. [Supported modes and controls](docs/focus-improvements.md#photo-and-movie-focus)
 
 | Feature                                                                          | Description                                                                                                                                                          |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,7 +71,7 @@ Photo and movie modes share the extension’s AF areas and remember separate sel
 | [Multiple subject AF boxes](docs/subject-af-multiple-boxes.md#english)            | Shows multiple subjects and both eyes in Auto-area AF, Wide-area L and C1/C2. Direction keys can select a subject in wide areas                                      |
 | [Custom wide-area AF (C1/C2)](docs/custom-wide-area-af.md#english)                | Share two presets between photo and movie modes. Set the size and subject for each preset and select it from the i menu or with a command dial                       |
 | [Subject tracking](docs/subject-tracking.md#english)                              | Start tracking with a half-press or AF-ON in photo AF-C. In movie AF-C or AF-F, use OK to start or stop tracking                                                     |
-| [Reacquire after occlusion](docs/focus-improvements.md#reacquire-after-occlusion) | Helps reacquire a briefly occluded subject during tracking. The Photo Shooting Menu switch is off by default.                                                        |
+| [Reacquire after occlusion](docs/focus-improvements.md#reacquire-after-occlusion) | Helps reacquire a briefly occluded subject during tracking. The shared switch in both shooting menus defaults to Off.                                                        |
 | [AF-C focus confirmation](docs/afc-focus-feedback.md#english)                     | Shows a green box on confirmed focus. The extension’s AF-C beep is photo-only and defaults to once per half-press or AF-ON hold                                      |
 | [USB external recognition](docs/usb-external-af.md#english)                       | ZBridge detects birds locally via USB OTG, with wide-area, auto-area and C1/C2 support                                                                               |
 

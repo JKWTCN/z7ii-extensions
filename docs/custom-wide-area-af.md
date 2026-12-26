@@ -2,13 +2,13 @@
 
 ## 中文
 
-1. 在照片拍摄菜单底部的「静音拍摄」之后打开「自定义宽区域 AF」，选择「宽区域 AF（C1）」或「宽区域 AF（C2）」。
+1. 在照片或视频拍摄菜单中打开「自定义宽区域 AF」，选择「宽区域 AF（C1）」或「宽区域 AF（C2）」。
 2. 进入「对焦区域大小」，用左右键调宽度、上下键调高度。宽度和高度可各自调到取景画面的全宽、全高。预览框会即时更新，按 MENU 保存并返回。
 3. 在「主体识别」中选择「人物」「动物」或「关闭」。C1 默认识别人，C2 默认识别动物。「关闭」停用主体识别，并保留宽区域自动对焦。照片和视频模式也可选择[鸟类](bird-af.md)、[飞机](aircraft-af.md)、[车辆](vehicle-af.md)或[外接识别](usb-external-af.md)。
 
-从 v0.34.0 起，C1／C2 的「主体识别」设为「人物」时，可以使用照片拍摄菜单里的「增强人脸识别」在当前对焦区域内补检人头和眼睛。 [增强人脸识别](enhanced-face-detection.md)
+从 v0.34.0 起，C1／C2 的「主体识别」设为「人物」时，可以使用相应拍摄菜单里的「增强人脸识别」在当前对焦区域内补检人头和眼睛。 [增强人脸识别](enhanced-face-detection.md)
 
-从 v0.43.0 起，C1／C2 设为人物或动物时可显示区域内的多个主体。打开「照片拍摄菜单 → 宽区域主体切换」，可用方向键或 f2 分配的方向键切换区内主体，同时保留区域位置。 [多主体识别框与实机截图](subject-af-multiple-boxes.md)
+从 v0.43.0 起，C1／C2 设为人物或动物时可显示区域内的多个主体。在任一拍摄菜单打开「宽区域主体切换」，即可用方向键切换区内主体，同时保留区域位置。照片模式也可使用 f2 分配的方向键。 [多主体识别框与实机截图](subject-af-multiple-boxes.md)
 
 可在当前模式的拍摄菜单或 i 菜单的「AF 区域模式」中选择 C1/C2。高亮 i 菜单里的 AF 区域模式后，也可以用波轮切换。开启「自动旋转信息显示」时，i 菜单和取景状态栏中的 C1/C2 图标会随竖拍界面转正。
 
@@ -20,13 +20,13 @@
 
 ## English
 
-1. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Custom wide-area AF** and select **Wide-area AF (C1)** or **Wide-area AF (C2)**.
+1. Open **Custom wide-area AF** in either shooting menu and select **Wide-area AF (C1)** or **Wide-area AF (C2)**.
 2. Open **Focus area size**. Use Left or Right to change the width and Up or Down to change the height. Each dimension can extend to the corresponding edges of the live-view image. The preview updates as you adjust it. Press MENU to save and return.
 3. Set **Subject detection** to **People**, **Animals**, or **Off**. C1 defaults to People and C2 to Animals. Off disables subject detection while keeping wide-area autofocus active. In either photo or movie mode, you can also choose [Birds](bird-af.md#english), [Aircraft](aircraft-af.md#english), [Vehicles](vehicle-af.md#english), or [External recognition](usb-external-af.md#english).
 
-Starting with v0.34.0, C1/C2 with **Subject detection** set to **People** can use **Enhanced face detection** in the Photo Shooting Menu to supplement head and eye candidates within the active focus area. [Enhanced face detection](enhanced-face-detection.md#english)
+Starting with v0.34.0, C1/C2 with **Subject detection** set to **People** can use **Enhanced face detection** in the corresponding shooting menu to supplement head and eye candidates within the active focus area. [Enhanced face detection](enhanced-face-detection.md#english)
 
-Starting with v0.43.0, C1/C2 with People or Animals can show multiple subjects within the focus area. Enable **Photo Shooting Menu → Wide-area subject switching** to select an in-area subject with a direction key or an f2 direction assignment while keeping the area in place. [Multiple subject boxes and camera screenshots](subject-af-multiple-boxes.md#english)
+Starting with v0.43.0, C1/C2 with People or Animals can show multiple subjects within the focus area. Enable **Wide-area subject switching** in either shooting menu to select a subject with a direction key while keeping the area in place. Photo mode also supports f2 direction assignments. [Multiple subject boxes and camera screenshots](subject-af-multiple-boxes.md#english)
 
 Select C1/C2 under **AF-area mode** in the active shooting menu or the i menu. You can also turn a command dial while the i-menu AF-area tile is highlighted. With **Auto rotate info** enabled, the i-menu and live-view C1/C2 icons follow the portrait layout.
 

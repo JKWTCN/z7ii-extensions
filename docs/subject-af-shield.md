@@ -2,7 +2,7 @@
 
 ## 中文
 
-从 v0.39.0 起，在 **照片拍摄菜单 → 主体识别 AF 防遮挡** 中选择 **ON** 或 **OFF**。默认 **OFF**，已保存的选择保持不变。此功能需要 `1.70-r5` 宿主。设置保存在加载主模块的卡上，文件为 `EXTENSIONS/AFSHIELD.CFG`，支持 U1、U2、U3。
+照片和视频拍摄菜单共用 **主体识别 AF 防遮挡** 开关。选择 **ON** 或 **OFF**。默认 **OFF**，已保存的选择保持不变。此功能需要 `1.70-r5` 宿主。设置保存在加载主模块的卡上，文件为 `EXTENSIONS/AFSHIELD.CFG`，支持 U1、U2、U3。
 
 选择 **AF-S**、**AF-C** 或视频 **AF-F**，再选择带主体识别的**宽区域 AF**（含 C1、C2）或**自动区域 AF**。支持人物、动物、鸟类、飞机、车辆及 USB 外接识别。普通区域和手动指定的主体跟踪不受影响。
 
@@ -11,11 +11,11 @@
 
 主体很小或被完全遮住时，可能没有其他可靠测距格。取景框变绿或回放显示小框都不能保证主体清晰，建议放大照片确认。此开关与「遮挡后找回主体」分别控制不同功能。
 
-如需比较耗时，在 **设定菜单 → 导出日志** 后查看 `[subject_af_timing]`。前缀 `afs_` 和 `afc_` 分别对应两种对焦模式。`model_avg_us` 是单次遮挡判断的平均耗时，`extra_avg_us` 是原厂选点后扩展处理的平均耗时。两者在不同任务中执行，单位为微秒。计数从开机累计，关闭不会清零。
+如需比较耗时，在 **设定菜单 → 导出日志** 后查看 `[subject_af_timing]`。前缀 `afs_` 对应 AF-S，`afc_` 包含 AF-C 和视频 AF-F。`model_avg_us` 是单次遮挡判断的平均耗时，`extra_avg_us` 是原厂选点后扩展处理的平均耗时。两者在不同任务中执行，单位为微秒。计数从开机累计，关闭不会清零。
 
 ## English
 
-Starting with v0.39.0, choose **Photo shooting menu → Subject AF occlusion guard → ON** or **OFF**. The default is **OFF**. Existing saved choices are preserved. The guard requires host `1.70-r5`. Its setting is stored in `EXTENSIONS/AFSHIELD.CFG` on the card that loaded the main module and supports U1, U2 and U3.
+Open **Subject AF occlusion guard** in either shooting menu and choose **ON** or **OFF**. The switch applies to both modes. The default is **OFF**. Existing saved choices are preserved. The guard requires host `1.70-r5`. Its setting is stored in `EXTENSIONS/AFSHIELD.CFG` on the card that loaded the main module and supports U1, U2 and U3.
 
 Use **AF-S** or **AF-C** in either mode or **AF-F** in movies. Enable subject detection in **Wide-area AF** (including C1 and C2) or **Auto-area AF**. Supported subjects include people, animals, birds, aircraft, vehicles and USB detections. Plain AF areas and manually initiated subject tracking are unaffected.
 
@@ -24,7 +24,7 @@ Use **AF-S** or **AF-C** in either mode or **AF-F** in movies. Enable subject de
 
 Very small or fully obscured subjects may offer no reliable alternative sample. Zoom in to check sharpness even if the box turns green or playback shows a small focus box. Reacquisition after occlusion has its own setting.
 
-For timing, choose **Setup menu → Export log** and find `[subject_af_timing]`. The `afs_` and `afc_` prefixes identify the focus mode. The `model_avg_us` and `extra_avg_us` fields report average occlusion analysis and additional phase selection times in microseconds. They run in separate tasks. Counters accumulate from startup and persist when you turn the guard off.
+For timing, choose **Setup menu → Export log** and find `[subject_af_timing]`. The `afs_` prefix covers AF-S. The `afc_` prefix includes AF-C and movie AF-F. The `model_avg_us` and `extra_avg_us` fields report average occlusion analysis and additional phase selection times in microseconds. They run in separate tasks. Counters accumulate from startup and persist when you turn the guard off.
 
 ## 版本更新 / Version history
 

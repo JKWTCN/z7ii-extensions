@@ -81,6 +81,7 @@ def replay(firmware):
     success.update((0x1052336a, 0x10633290, 0x10604b0c, 0x10542628, 0x10360f2e))
 
     beeps, cursors, texts = [], [], {}
+    pressed = set()
 
     def service(cpu, address, size, _):
         arg = cpu.reg_read(UC_ARM_REG_R0)
@@ -98,6 +99,10 @@ def replay(firmware):
             if not fail_save:
                 saved[arg] = read(value)
                 result = 1
+        elif address == 0x1022cfa6:
+            result = int(arg in pressed)
+        elif address == 0x103a30f0:
+            write(arg, 1000000, 8)
         elif address == 0x10636a06:
             texts[value] = bytes(cpu.mem_read(arg, 4)).split(b'\0')[0]
         elif address == 0x1063ac0c:
@@ -123,7 +128,7 @@ def replay(firmware):
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     # Leave the native AF setters, row lookups and cursor logic in the replay.
-    services = [0x1063ab74, 0x10636a06, 0x1063464e, 0x10634622, 0x1063bf76, 0x10638982, 0x1063ac0c,
+    services = [0x10580590, 0x103a30f0, 0x1063ab74, 0x10636a06, 0x1063464e, 0x10634622, 0x1063bf76, 0x10638982, 0x1063ac0c,
                 0x1063c7d4, 0x1063c7e0, 0x10360bce, 0x10360fac, 0x10360f44,
                 symbol('extension_settings_write_slot') & ~1, 0x10554cf8, 0x10553eec, 0x106332fe,
                 0x106355a0, 0x1061dcbe, 0x1062e59c, 0x104e6402, 0x10631946, 0x10632494,
@@ -185,6 +190,11 @@ def replay(firmware):
             assert [read(BUFFER+i*4) for i in range(count)] == expected
             for target in set(ids) - set(expected):
                 assert not select(bank, target)
+            # f2 cycling stays in photo mode and respects the native focus restrictions.
+            count = call('z72_photo_af_cycle_targets', BUFFER)
+            native = [i for i in range(1, 11) if i != (3 if mode == 1 else 1)]
+            cycle = native + expected if not bank and mode in (1, 2) else []
+            assert [read(BUFFER+i*4) for i in range(count)] == cycle
         if bank:
             assert not select(bank, 1) and not select(bank, 3)  # Pinpoint and Dynamic-area AF
         props[focus] = 4 if bank else 2
@@ -541,6 +551,30 @@ def replay(firmware):
     assert not choose(0, 'people_af', 1, 0)
     check_detection((1, 0), (1, 0))
     print('PASS independent face and animal profiles, menu cursors, switching and failed writes')
+
+    # Present an eligible native face to the occlusion guard. timed_focus
+    # stays zero if this focus mode should leave phase selection to Nikon.
+    work, table, state = 0xb21ade80, 0xb3141000, 0xb3142000
+    meas = work+0xfb90
+    for address, value in [(work+0x14, 4), (work+0x84, 1), (0xb1862dc4, work),
+                           (0xb18636b8, work+4), (meas+0x64, 1), (meas+0xa4, 0xb21d8bdc),
+                           (0xb1863684, state), (work+0x8c, 1), (work+0x98, 0x1000100),
+                           (work+0x9c, 0x800080), (meas+0xa8, 0x1000100), (meas+0xac, 0x10001)]:
+        write(address, value)
+    write(table+4, 1, 2)
+    write(state+0x3c, 4, 1)
+    write(state+9, 1, 1)
+    switch(1)
+    props[0xc2a], props[0xc3c] = 6, 1
+    for mode, released, held in [(0, 0, 0), (1, 0, 1), (2, 0, 2), (4, 2, 0)]:
+        props[0xc29] = mode
+        for half_press, expected in enumerate((released, held)):
+            pressed = {0x58} if half_press else set()
+            write(BUFFER, 0)
+            call('meter_select', table, 1, 1, BUFFER, BUFFER+32)
+            assert read(BUFFER) == expected, (mode, half_press, read(BUFFER))
+    pressed.clear()
+    print('PASS movie occlusion guard respects AF-S, AF-C, AF-F half-press lock and MF')
 
     # Reload from a card with all four files, then one with only the two
     # legacy files. The settings loader must keep the existing photo values.

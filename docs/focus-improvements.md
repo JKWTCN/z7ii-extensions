@@ -10,7 +10,14 @@
 | 主体跟踪和遮挡后找回主体 | AF-C | AF-C、AF-F |
 | 非 CPU 镜头合焦辅助 | 手动对焦 | 手动对焦 |
 
-在照片拍摄菜单中编辑 C1／C2 的尺寸和主体，或设置人脸、动物补检、主体切换和防遮挡。两种模式共用这些设置。视频 AF-F 可连续对焦，无需一直按住 AF-ON。使用主体跟踪时按 OK 开始或停止跟踪，按 W（Q）退出。视频保留 g2 按键分配，扩展不会播放 AF-C 蜂鸣音。
+照片和视频拍摄菜单均提供以下七项设置。先在对应的拍摄菜单中设定，再选择匹配的对焦模式和 AF 区域。
+
+- 照片和视频**分别保存两项增强识别设置**。「增强人脸识别」在照片中默认开启，在视频中默认关闭。「增强动物识别」可分别选择关、猫或狗，均默认关闭。使用相应的人物或动物区域，也可将 C1／C2 设为识别该主体。关闭补检后仍可使用原厂识别。
+- 两种模式**共用**自定义宽区域 AF 的 C1／C2 尺寸和主体、宽区域主体切换、主体识别 AF 防遮挡、遮挡后找回主体及非 CPU 镜头合焦辅助。
+
+视频 **AF-S** 适合静止主体。**AF-C** 在半按快门或按住 AF-ON 时跟随主体。**AF-F** 自动连续对焦，半按快门锁定焦点。使用主体跟踪时按 OK 开始或停止跟踪，按 W（Q）退出。**MF** 下不使用扩展自动对焦区域。
+
+原厂触屏选点在视频模式下仍可使用。微点 AF、动态区域 AF、f2 的 AF 区域循环、陷阱对焦和自动拍摄仍仅用于照片。视频保留 g2 按键分配，扩展不会播放 AF-C 蜂鸣音。
 
 视频功能已通过模拟器检查，尚未实机验证。原厂对焦模式和镜头驱动保持不变。扩展需要相机提供兼容的识别帧，具体录制格式下的识别效果和对焦速度需要实测。
 
@@ -24,13 +31,20 @@ Set the photo/movie selector first. Open **AF-area mode** in the corresponding s
 | Subject tracking and reacquisition after occlusion | AF-C | AF-C, AF-F |
 | Non-CPU lens focus assist | Manual focus | Manual focus |
 
-Use the Photo Shooting Menu to edit C1/C2 dimensions and subjects or configure face and animal detection, subject switching and the occlusion guard. Both modes share those settings. Movie AF-F focuses continuously without holding AF-ON. For tracking, press OK to start or stop and W (Q) to exit. Movie mode retains g2 assignments and the extension keeps its AF-C beep off.
+Both shooting menus offer seven focus settings. You can configure them before choosing a compatible focus mode and AF area.
+
+- The two modes **save detector preferences separately**. Enhanced face detection defaults to On for photos and Off for movies. Enhanced animal detection allows Off, Cat or Dog independently and defaults to Off for both. Select the matching people or animal area, including C1/C2 with that subject. Turning off an enhancement leaves Nikon’s detection available.
+- Both modes **share five settings** including Custom wide-area AF presets (C1/C2 size and subject), Wide-area subject switching, Subject AF occlusion guard, Reacquire after occlusion and Non-CPU lens focus assist.
+
+For movies, use **AF-S** for a stationary subject. **AF-C** follows while you hold the focus control. **AF-F** focuses continuously and locks focus on a shutter half-press. For tracking, press OK to start or stop and W (Q) to exit. **MF** leaves the extension’s AF areas inactive.
+
+Touch focus remains available in movies. Pinpoint AF, Dynamic-area AF, f2 AF-area cycling, Trap focus and Auto capture remain photo-only. Movie mode retains g2 assignments and the extension keeps its AF-C beep off.
 
 Movie support has been tested in emulation only. [Nikon’s focus modes](https://onlinemanual.nikonimglib.com/z7II_z6II/en/05_basic_settings_01.html) and lens control still apply. The extension needs compatible recognition frames from the camera. Detection and lens response at individual recording settings still need on-camera testing.
 
 ## 遮挡后找回主体
 
-在照片拍摄菜单底部的「静音拍摄」之后，打开「遮挡后找回主体」并选择 ON 或 OFF。默认关闭，设置保存在加载卡的 `EXTENSIONS/REACQDEV.CFG`。
+在照片或视频拍摄菜单中打开「遮挡后找回主体」并选择 ON 或 OFF。默认关闭，设置保存在加载卡的 `EXTENSIONS/REACQDEV.CFG`。
 
 在照片模式选择 **AF-C → 主体跟踪**，对准目标后半按快门或按住 AF-ON。视频模式下选择 AF-C 或 AF-F，按 OK 开始跟踪。启用后，模块在低置信度时用最近可靠的位置引导原厂匹配。该位置从最后一次可靠匹配起保留 400 毫秒，辅助匹配之间至少间隔 80 毫秒。禁用时，主体跟踪使用原厂匹配流程。 [主体跟踪操作](subject-tracking.md)
 
@@ -38,7 +52,7 @@ Movie support has been tested in emulation only. [Nikon’s focus modes](https:/
 
 ## Reacquire after occlusion
 
-At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Reacquire after occlusion**, then choose ON or OFF. It defaults to off and is saved in `EXTENSIONS/REACQDEV.CFG` on the module card.
+Open **Reacquire after occlusion** in either shooting menu and choose ON or OFF. It defaults to off and is saved in `EXTENSIONS/REACQDEV.CFG` on the module card.
 
 In photo mode, select **AF-C → Subject tracking**, aim at the subject, and hold a half-press or AF-ON. In movie mode, select AF-C or AF-F and press OK to start tracking. When enabled, the module uses the last reliable position to guide native matching during low-confidence frames. The position expires 400 ms after the last reliable match, and assisted matches are at least 80 ms apart. With the switch disabled, subject tracking uses the native matching path. [Subject tracking controls](subject-tracking.md)
 

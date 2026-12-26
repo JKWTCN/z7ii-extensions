@@ -6,7 +6,7 @@ Z 7 II 的照片和视频取景均可显示多个主体识别框。视频模式�
 
 ## 宽区域主体切换
 
-在「照片拍摄菜单 → 宽区域主体切换」中选择 **ON** 或 **OFF**。
+在照片或视频拍摄菜单的「宽区域主体切换」中选择 **ON** 或 **OFF**。
 
 - **OFF**（默认）时，方向键移动对焦区域。
 - **ON** 时，方向键选择该方向上的区内候选，对焦区域留在原位。该方向没有有效候选时保留当前主体。
@@ -29,7 +29,7 @@ The Z 7 II can show multiple subject boxes in photo and movie live view with `1.
 
 The current subject uses the camera's AF status colors and other candidates appear in gray. Eye boxes take priority over larger subject boxes, and both eyes can appear together. In AF-S, the focused eye turns green when focus is confirmed. Auto-area AF retains Nikon's directional selection and shows arrows when candidates are available on either side.
 
-**Photo Shooting Menu → Wide-area subject switching** defaults to **OFF**, so directions move the focus area. Choose **ON** to select a candidate in the pressed direction while keeping the area in place. If no candidate is available in that direction, the current subject stays selected.
+Both shooting menus share the **Wide-area subject switching** setting. It defaults to **OFF**, so directions move the focus area. Choose **ON** to select a candidate in the pressed direction while keeping the area in place. If no candidate is available in that direction, the current subject stays selected.
 
 Under **Custom Settings Menu → f2 Custom controls → Press**, assign **Direction key (up/down/left/right)** to a button such as Fn1. These assignments follow the same switch. Any other f2 assignment to a physical direction key still takes priority. The switch and direction assignments are saved as `WIDESEL.CFG` under `EXTENSIONS/` on the module card, or `Z72EXT/` on FAT32. [Photo f2 Custom controls](f2-custom-controls.md#english) · [On-camera screenshots](#实机截图)
 
