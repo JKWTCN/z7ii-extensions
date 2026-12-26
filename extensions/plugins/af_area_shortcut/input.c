@@ -67,7 +67,7 @@ static void af_shortcut_update(void)
             u32 mask=z72_f2_active_target(&af_cycle_action,i);
             if (mask) target=cycle_next(mask);
         }
-        if (target) z72_photo_af_select(target);
+        if (target) z72_photo_af_select(Z72_AF_PHOTO,target);
         return;
     }
 }

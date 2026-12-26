@@ -43,7 +43,7 @@ static int same_view(const struct pet_sample *a,const struct pet_sample *b)
 
 static int current(const struct pet_sample *sample)
 {
-    u32 focus=CALL(0x1063c7d5u,u32,u32)(Z72_SUBJECT_AF_FOCUS);
+    u32 focus=z72_face_focus();
     return sample->epoch==pet_af_enabled_epoch() && sample->native_generation==LOAD(native_generation) &&
         sample->focus==focus && z72_face_area(focus,Z72_FACE_ANIMALS)==sample->area &&
         z72_subject_af_tick()-sample->tick<=MAX_AGE_MS;

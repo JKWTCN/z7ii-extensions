@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "photo_menu.h"
+#include "movie_menu.h"
 #include "feature_labels.h"
 #include "setup_switch.h"
 
@@ -77,6 +78,7 @@ void z72_photo_menu_refresh_status(const struct z72_feature_setup *setup)
         const struct z72_feature_setup *s=z72_feature_visible_menu(i);
         if (!s || s->group!=Z72_PHOTO_GROUP) continue;
         if (s==setup) {
+            if (s->movie) z72_movie_menu_refresh_status(s);
             u32 *item=photo.rows[row];
             u32 value;
             if ((item[4]&8u) && s->value_text_slot) {

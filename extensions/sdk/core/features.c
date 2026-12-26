@@ -86,12 +86,19 @@ const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72
     return setup->label(translation,offset);
 }
 
+static const struct z72_feature_setup *menu_entry(z72_u32 index,enum z72_menu_group group)
+{
+    const struct z72_feature_setup *setup=z72_feature_visible_menu(index);
+    if (setup && group==Z72_MOVIE_AF_GROUP && setup->group==Z72_PHOTO_GROUP) return setup->movie;
+    return setup && setup->group==group ? setup : 0;
+}
+
 z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows)
 {
     z72_u32 count=0;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *setup=z72_feature_visible_menu(i);
-        if (setup && setup->group==group) rows[count++]=(struct z72_menu_row){0,setup->open,setup->value()};
+        const struct z72_feature_setup *setup=menu_entry(i,group);
+        if (setup) rows[count++]=(struct z72_menu_row){0,setup->open,setup->value()};
     }
     return count;
 }
@@ -101,13 +108,16 @@ struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 ro
 {
     struct z72_menu_page initial={0};
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *setup=z72_feature_visible_menu(i);
+        const struct z72_feature_setup *setup=menu_entry(i,group);
         const z72_u32 label=text;
         const z72_u32 labels=z72_feature_label_count(i);
         text+=labels;
-        if (!setup || setup->group!=group) continue;
+        if (!setup) continue;
         struct z72_menu_page view;
-        if (setup->bind_page) {
+        if (group==Z72_MOVIE_AF_GROUP) {
+            /* The photo root binds this child once before either root is published. */
+            view=(struct z72_menu_page){0};
+        } else if (setup->bind_page) {
             view=setup->bind_page(label,open);
         } else if (setup->options) {
             view=z72_movie_options_bind(i,setup->options,label,&rows[first][5],first);

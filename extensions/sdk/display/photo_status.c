@@ -69,17 +69,10 @@ static int owns_sprite(z72_u32 layout,z72_u32 index,z72_u32 object)
         WORD(object+0x48)==layouts[layout].root && WORD(object+0x4c)==SPRITE_PAINTER;
 }
 
-static int status_mode_visible(z72_u32 mode)
-{
-    z72_u32 state=HALF(0xb202c016u);
-    /* Movie live view uses display states 0 through 3, including recording. */
-    return mode==1u ? !(state&0xffu) && (state>>8)<4u : !mode && !state;
-}
-
 static z72_u32 draw_live_status(z72_u32 root,z72_u32 abort_draw)
 {
     z72_u32 mode=WORD(0xb25519b8u);
-    if (status_mode_visible(mode) && !!last_movie_layout==(mode==1u) &&
+    if (z72_live_display_state(mode) && !!last_movie_layout==(mode==1u) &&
         ((root==LCD_ROOT && last_output==Z72_LCD_OUTPUT) ||
          (root==EVF_ROOT && last_output==Z72_EVF_OUTPUT)) && live_status_output()==last_output) {
         z72_u32 slots=status_slots(WORD(LIVE_POOL));
@@ -178,7 +171,7 @@ void z72_live_status_update(z72_u32 output_before)
     z72_u32 count=0;
     const z72_u32 mode=WORD(0xb25519b8u);
     const z72_u32 movie_layout=mode==1u ? 1u+BYTE(0xb202c017u) : 0;
-    if (status_mode_visible(mode)) {
+    if (z72_live_display_state(mode)) {
         for (z72_u32 i=0;i<Z72_FEATURE_COUNT && count<Z72_PHOTO_STATUS_COUNT;++i) {
             const struct z72_feature *feature=z72_feature_registry[i];
             z72_u32 (*status_icon)(void)=movie_layout ? feature->movie_status_icon : feature->photo_status_icon;

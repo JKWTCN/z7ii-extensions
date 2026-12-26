@@ -296,5 +296,5 @@ static const unsigned short *text(u32 language,u32 offset)
 static u32 status(void) { return 0xd7u; }
 
 const struct z72_feature_setup wide_menu={
-    .group=Z72_PHOTO_GROUP,.label_count=TEXT_COUNT,.label=text,.open=wide_open,.value=status,.bind_page=prepare
+    .group=Z72_PHOTO_GROUP,.movie=&wide_menu,.label_count=TEXT_COUNT,.label=text,.open=wide_open,.value=status,.bind_page=prepare
 };

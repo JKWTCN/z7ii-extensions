@@ -162,6 +162,6 @@ static const struct z72_menu_font direction_font={
 };
 
 const struct z72_feature_setup subject_boxes_menu={
-    .group=Z72_PHOTO_GROUP,.labels={u"Wide-area subject switching",u"宽区域主体切换",u"寬區域主體切換"},
+    .group=Z72_PHOTO_GROUP,.movie=&subject_boxes_menu,.labels={u"Wide-area subject switching",u"宽区域主体切换",u"寬區域主體切換"},
     .open=open,.value=status,.prepare=prepare,.menu_font=&direction_font
 };

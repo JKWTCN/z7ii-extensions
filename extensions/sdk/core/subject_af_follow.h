@@ -37,9 +37,10 @@ static struct {
     u32 epoch,source,tick;
 } burst_head;
 
-static int wide_afc_held(int af_on)
+static int wide_afc_held(u32 focus,int af_on)
 {
-    return WORD(WIDE_SHUTTER_FULL) || af_on || NATIVE(0x1022cfa7u,u32,u32)(0x58u);
+    return focus==Z72_AF_FULL_TIME || (focus==Z72_AF_CONTINUOUS &&
+        (WORD(WIDE_SHUTTER_FULL) || af_on || NATIVE(0x1022cfa7u,u32,u32)(0x58u)));
 }
 
 /* Mild motion blur lowers contrast without necessarily moving the
@@ -272,9 +273,9 @@ static int subject_follow_read(const struct z72_subject_af_detector *detector,u3
                                struct z72_subject_af_eye *eye)
 {
 #ifdef Z72_BIRD_S4
-    int burst=(epoch&AREA_MASK)==Z72_SUBJECT_AF_WIDE && detector->peer_model==Z72_SUBJECT_AF_BIRD &&
-        property(Z72_SUBJECT_AF_FOCUS)==2u &&
-        wide_afc_held(NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0);
+    u32 focus=detector->peer_model==Z72_SUBJECT_AF_BIRD ? z72_af_focus(epoch_bank(epoch)) : 0;
+    int burst=(epoch&AREA_MASK)==Z72_SUBJECT_AF_WIDE && focus &&
+        wide_afc_held(focus,NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0);
 #endif
     if (__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return 0;
     if (epoch!=LOAD(generation)) {
@@ -292,7 +293,8 @@ static int subject_follow_read(const struct z72_subject_af_detector *detector,u3
          * Only a freshly matched frame can enter the AF candidate table. */
         if (!image) {
             if ((epoch&AREA_MASK)==Z72_SUBJECT_AF_AUTO &&
-                (NATIVE(0x1022cfa7u,u32,u32)(0x5au) || NATIVE(0x1022cfa7u,u32,u32)(0x58u))) {
+                (focus==Z72_AF_FULL_TIME || NATIVE(0x1022cfa7u,u32,u32)(0x5au) ||
+                 NATIVE(0x1022cfa7u,u32,u32)(0x58u))) {
                 int matched=auto_candidate.epoch==epoch && tick-auto_candidate.tick<=SUBJECT_TRACK_GRACE;
                 if (matched) *hit=auto_candidate.hit;
                 STORE(result_lock,0);
@@ -305,7 +307,7 @@ static int subject_follow_read(const struct z72_subject_af_detector *detector,u3
             STORE(result_lock,0);
             return verified || valid;
         }
-        /* Both AF-S and AF-C need consecutive handoffs to establish a
+        /* All focus modes need consecutive handoffs to establish a
          * wide-area head. Always recheck against the original source. */
         u32 age=tick-follow_seed.eye_tick;
         int wide_head=(epoch&AREA_MASK)==Z72_SUBJECT_AF_WIDE && follow_seed.eye.target==Z72_BIRD_HEAD;

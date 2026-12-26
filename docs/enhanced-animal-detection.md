@@ -4,11 +4,11 @@
 
 ## 简体中文
 
-v0.44.0 的「照片拍摄菜单 → 增强动物识别」提供关、猫、狗三种选项，默认关闭。使用 `1.70-r5` 宿主，并把配套的 `Z72APP.BIN` 和 `Z72SLV.BIN` 放在同一卡根目录。
+在「照片拍摄菜单」或「视频拍摄菜单」的「增强动物识别」中选择关、猫或狗。两种模式分别保存，默认均为关。使用 `1.70-r5` 宿主，并把配套的 `Z72APP.BIN` 和 `Z72SLV.BIN` 放在同一卡根目录。
 
-模式保存在模块加载卡的 `EXTENSIONS/PETMODE.CFG`，FAT32 使用 `Z72EXT` 目录。从旧版升级后请重新选猫或狗。旧版开关保留在原来的 `PETAF.CFG`，换回旧版时仍可使用。
+照片沿用 `PETMODE.CFG`，视频使用 `PETMOV.CFG`，两个文件都在模块加载卡的[配置目录](quick-start.md#配置目录)中。仅有旧版 `PETAF.CFG` 时，请重新选择猫或狗。
 
-选择照片 AF-S 或 AF-C，再选择「自动区域 AF（动物）」「宽区域 AF（L－动物）」，或将 C1／C2 的「主体识别」设为「动物」。原厂候选优先。空缺时，副 E6 运行 Gen3 串联模型，依次检查全身、猫或狗的头部，以及眼睛。主 E6 在 180 ms 内两次补检的位置和尺寸一致时确认候选，再核对当前画面并提交。 [PR #48](https://github.com/JKWTCN/z7ii-extensions/pull/48)
+选择 AF-S、AF-C 或视频 AF-F，再选择「自动区域 AF（动物）」「宽区域 AF（L－动物）」，或将 C1／C2 的「主体识别」设为「动物」。原厂候选优先。空缺时，副 E6 运行 Gen3 串联模型，依次检查全身、猫或狗的头部，以及眼睛。主 E6 在 180 ms 内两次补检的位置和尺寸一致时确认候选，再核对当前画面并提交。 [PR #48](https://github.com/JKWTCN/z7ii-extensions/pull/48)
 
 ### v0.44.0 实机记录
 
@@ -58,9 +58,11 @@ Z 7 II 实机确认了副核推理与往返计时，295 次完成的请求中返
 
 ## English
 
-In v0.44.0, **Photo Shooting Menu → Enhanced animal detection** offers Off, Cat, and Dog. It defaults to Off. Use host `1.70-r5` with matching `Z72APP.BIN` and `Z72SLV.BIN` files on the same card. The module saves the mode to `EXTENSIONS/PETMODE.CFG` or `Z72EXT/PETMODE.CFG` on FAT32. After upgrading, select Cat or Dog again. The previous switch stays in `PETAF.CFG` for use with the older module.
+Open **Enhanced animal detection** in the **Photo Shooting Menu** or **Movie Shooting Menu**. Each mode remembers Off, Cat or Dog independently. Both default to Off. Use host `1.70-r5` with matching `Z72APP.BIN` and `Z72SLV.BIN` files on the same card.
 
-Use photo AF-S or AF-C with **Auto-area AF (animals)**, **Wide-area AF (L-animals)**, or C1/C2 with **Subject detection** set to **Animals**. Nikon's candidates take priority. When the list is empty, the second EXPEED 6 runs the Gen3 cascade to look for a body, a cat or dog head, and eyes. The main processor confirms two supplementary detections with similar positions and sizes within 180 ms, checks the current image, and then submits the candidate. [PR #48](https://github.com/JKWTCN/z7ii-extensions/pull/48)
+Photos retain `PETMODE.CFG`. Movies use `PETMOV.CFG`. Both files live in the module card’s [settings folder](quick-start.md#settings-folder). If you only have the older `PETAF.CFG` switch, select Cat or Dog again.
+
+Use AF-S, AF-C or movie AF-F with **Auto-area AF (animals)**, **Wide-area AF (L-animals)**, or C1/C2 with **Subject detection** set to **Animals**. Nikon's candidates take priority. When the list is empty, the second EXPEED 6 runs the Gen3 cascade to look for a body, a cat or dog head, and eyes. The main processor confirms two supplementary detections with similar positions and sizes within 180 ms, checks the current image, and then submits the candidate. [PR #48](https://github.com/JKWTCN/z7ii-extensions/pull/48)
 
 ### v0.44.0 camera results
 

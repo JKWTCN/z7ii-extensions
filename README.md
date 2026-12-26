@@ -58,20 +58,22 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 
 ### 对焦与识别
 
+照片和视频拍摄菜单分别记住 AF 区域、增强人脸识别和增强动物识别的选择。视频的两项增强识别默认关闭。视频功能已通过模拟器检查，尚未实机验证。[支持的模式和操作](docs/focus-improvements.md#照片和视频对焦)
+
 | 功能                                                             | 说明                                                                                                 |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | [鸟类 AF](docs/bird-af.md)                                        | 在自动区域或宽区域搜索鸟身、鸟头和鸟眼，眼点不可靠时沿用鸟头位置                                     |
 | [增强人脸识别](docs/enhanced-face-detection.md)                   | 在原厂识别基础上补检人头、人脸和眼点，支持人物自动区域、宽区域和 C1／C2                              |
 | [增强动物识别](docs/enhanced-animal-detection.md)                 | 实验性猫狗头部补检，提供关、猫、狗三种模式，需要 1.70-r5 和配对主、副模块                                          |
-| [主体识别 AF 防遮挡](docs/subject-af-shield.md)                   | 照片 AF-S、AF-C 核对主体内部的测距点，减少树枝等前景干扰，默认关闭                                   |
-| [飞机 AF](docs/aircraft-af.md)                                    | 照片 AF-S／AF-C 飞机识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                              |
-| [车辆 AF](docs/vehicle-af.md)                                     | 照片 AF-S／AF-C 车辆识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                              |
-| [多主体识别框与宽区域主体切换](docs/subject-af-multiple-boxes.md) | 照片自动区域、宽区域 L、C1／C2 显示多主体和双眼框，宽区域可用方向键或 f2 分配切换主体                |
-| [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 分别调整两个照片 AF 区域的宽度、高度和识别主体 |
-| [主体跟踪](docs/subject-tracking.md)                              | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                                      |
-| [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，照片拍摄菜单提供开关，默认关闭                                               |
-| [AF-C 合焦反馈](docs/afc-focus-feedback.md)                       | 照片 AF-C 合焦时对焦框变绿。蜂鸣音可按 AF-S 或 AF-C 筛选，AF-C 默认每次半按快门或按住 AF-ON 只响一次 |
-| [USB 外接识别](docs/usb-external-af.md)                           | ZBridge 通过 USB OTG 本地识鸟，支持照片 AF-S／AF-C 的宽区域、自动区域及 C1／C2                       |
+| [主体识别 AF 防遮挡](docs/subject-af-shield.md)                   | 核对主体内部的测距点，减少树枝等前景干扰，默认关闭                                                   |
+| [飞机 AF](docs/aircraft-af.md)                                    | 飞机识别支持自动区域、宽区域及 C1／C2，附离线评估数据                                                |
+| [车辆 AF](docs/vehicle-af.md)                                     | 车辆识别支持自动区域、宽区域及 C1／C2，附离线评估数据                                                |
+| [多主体识别框与宽区域主体切换](docs/subject-af-multiple-boxes.md) | 自动区域、宽区域 L、C1／C2 显示多主体和双眼框，宽区域可用方向键切换主体                              |
+| [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md)           | 照片和视频共用两组预设，分别设置宽度、高度和主体识别，支持 i 菜单和拨盘切换                          |
+| [主体跟踪](docs/subject-tracking.md)                              | 照片 AF-C 下半按快门或按住 AF-ON 开始跟踪，视频 AF-C 或 AF-F 下按 OK 开始或停止跟踪                  |
+| [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，两个拍摄菜单共用开关，默认关闭                                               |
+| [AF-C 合焦反馈](docs/afc-focus-feedback.md)                       | 合焦时对焦框变绿。扩展的 AF-C 蜂鸣音仅用于照片，默认每次半按快门或按住 AF-ON 只响一次                |
+| [USB 外接识别](docs/usb-external-af.md)                           | ZBridge 通过 USB OTG 本地识鸟，支持宽区域、自动区域及 C1／C2                                         |
 
 ### 照片拍摄
 

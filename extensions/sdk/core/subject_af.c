@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "subject_af.h"
 #include "features.h"
+#include "display_state.h"
 #include "host_version.h"
 #ifdef Z72_BIRD_S4
 #include "inline_call.h"
@@ -22,7 +23,7 @@ enum {
     FACE_RING=0xafc3dc00u, FACE_SLOT=0x18000u, FACE_WIDTH=Z72_SUBJECT_AF_WIDTH, FACE_HEIGHT=Z72_SUBJECT_AF_HEIGHT,
     WIDE_RECT=0xb23cce18u, WIDE_MODE=0xb1866d5du, FULL_WIDTH=8256u, FULL_HEIGHT=5504u,
     CAPTURE_INTERVAL_MS=65u, BIRD_SEARCH_INTERVAL_MS=32u, FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
-    AREA_MASK=7u, PROVIDER_SHIFT=3u, PROVIDER_MASK=255u, EPOCH_STEP=0x800u,
+    AREA_MASK=7u, PROVIDER_SHIFT=3u, PROVIDER_MASK=255u, BANK_BIT=0x800u, EPOCH_STEP=0x1000u,
     INPUT_IDLE=0, INPUT_FILLING, INPUT_READY, INPUT_BUSY
 };
 _Static_assert(Z72_FEATURE_COUNT<=PROVIDER_MASK,"Subject AF provider IDs fit the epoch");
@@ -45,25 +46,22 @@ static struct {
 } auto_candidate;
 #endif
 
-static u32 property(u32 id)
-{
-    return NATIVE(0x1063c7d5u,u32,u32)(id);
-}
+/* Inference can finish after the selector moves, even when both banks
+ * have the same native area and subject. The bank travels with every job. */
+static u32 epoch_bank(u32 epoch) { return !!(epoch&BANK_BIT); }
 
-static int subject_photo(u32 area,u32 focus)
+static int subject_live(u32 bank,u32 area,u32 focus)
 {
     u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
-    return area && !WORD(0xb25519b8u) && !(menu>=1u && menu<=3u) &&
-        !(playback>=1u && playback<=3u) && !HALF(0xb202c016u) &&
-        z72_subject_af_focus_supported(focus) && property(Z72_SUBJECT_AF_AREA)==area;
+    return area && z72_live_display_state(bank) && !(menu>=1u && menu<=3u) &&
+        !(playback>=1u && playback<=3u) && z72_af_supported(bank,focus) && z72_af_area(bank)==area;
 }
 
 static int subject_mode(u32 epoch)
 {
-    u32 area=epoch&AREA_MASK;
-    return area && subject_photo(area,property(Z72_SUBJECT_AF_FOCUS)) &&
-        property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT)==
-            Z72_SUBJECT_AF_BACKING;
+    u32 area=epoch&AREA_MASK,bank=epoch_bank(epoch);
+    return area && bank==z72_af_bank() && subject_live(bank,area,z72_af_focus(bank)) &&
+        z72_af_subject(bank,area)==Z72_SUBJECT_AF_BACKING;
 }
 
 int z72_subject_af_roi_get(u32 area,struct z72_subject_af_roi *roi)
@@ -189,7 +187,7 @@ static const unsigned char *subject_capture(u32 image,u32 epoch,u32 tick,struct 
     }
     last_capture=tick;
     last_generation=epoch;
-    sample=(struct z72_subject_af_frame){epoch,tick,property(Z72_SUBJECT_AF_FOCUS),epoch&AREA_MASK,roi};
+    sample=(struct z72_subject_af_frame){epoch,tick,z72_af_focus(epoch_bank(epoch)),epoch&AREA_MASK,roi};
     copy(snapshots[input_slot],(const void *)image,FACE_SLOT);
     return snapshots[input_slot];
 }
@@ -204,7 +202,7 @@ static void subject_publish(int bird)
 int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi)
 {
     return frame->tick && z72_subject_af_current(frame->epoch) &&
-        frame->focus==property(Z72_SUBJECT_AF_FOCUS) && z72_subject_af_roi_get(frame->area,roi);
+        frame->focus==z72_af_focus(epoch_bank(frame->epoch)) && z72_subject_af_roi_get(frame->area,roi);
 }
 
 int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,unsigned char *pixels,
@@ -336,7 +334,7 @@ static void subject_apply(u32 job,u32 epoch)
     int valid=0;
 #ifdef Z72_BIRD_S4
     int wide_afc=bird && area==Z72_SUBJECT_AF_WIDE &&
-        (captured ? sample.focus : property(Z72_SUBJECT_AF_FOCUS))==2u && wide_afc_held(af_on);
+        wide_afc_held(captured ? sample.focus : z72_af_focus(epoch_bank(epoch)),af_on);
 #endif
     if (captured) {
 #ifdef Z72_BIRD_S4
@@ -406,7 +404,8 @@ static u32 auto_display_epoch;
 static u32 subject_auto_draw(u32 rects,u32 mode,u32 request,u32 draw)
 {
     u32 epoch=LOAD(auto_display_epoch);
-    int bird=epoch && epoch==LOAD(generation) && !mode && request==0xb1fa34e8u &&
+    int bird=epoch && epoch==LOAD(generation) && epoch_bank(epoch)==z72_af_selector() &&
+        !mode && request==0xb1fa34e8u &&
         BYTE(request+4u)==7u && WORD(request+0x1b4u)==1u &&
         WORD(0xb181a5bcu)==0xb1fa375cu && BYTE(0xb1fa375cu+0x44u)==Z72_SUBJECT_AF_AUTO &&
         WORD(0xb1fa375cu+0xc0u)==display_snapshot[0xc0u/4] &&
@@ -543,7 +542,7 @@ int z72_subject_af_current(u32 epoch)
 int z72_subject_af_active(const struct z72_subject_af_detector *detector)
 {
     u32 epoch=LOAD(generation);
-    return (epoch&AREA_MASK) && detector_at(epoch)==detector;
+    return (epoch&AREA_MASK) && epoch_bank(epoch)==z72_af_bank() && detector_at(epoch)==detector;
 }
 
 int z72_subject_af_custom_mode(void)
@@ -551,7 +550,7 @@ int z72_subject_af_custom_mode(void)
     return subject_mode(LOAD(generation));
 }
 
-void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area)
+void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area,u32 bank)
 {
     u32 epoch=LOAD(generation);
     u32 owner=0;
@@ -559,8 +558,8 @@ void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area)
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
             if (z72_feature_registry[i]->subject_af==detector) { owner=i+1u; break; }
         if (!owner || (area!=Z72_SUBJECT_AF_AUTO && area!=Z72_SUBJECT_AF_WIDE)) return;
-    } else if (!(epoch&AREA_MASK) || detector_at(epoch)!=detector) return;
-    STORE(generation,((epoch+EPOCH_STEP)&~(EPOCH_STEP-1u))|(owner<<PROVIDER_SHIFT)|area);
+    } else if (!(epoch&AREA_MASK) || epoch_bank(epoch)!=bank || detector_at(epoch)!=detector) return;
+    STORE(generation,((epoch+EPOCH_STEP)&~(EPOCH_STEP-1u))|(bank*BANK_BIT)|(owner<<PROVIDER_SHIFT)|area);
 #ifdef Z72_BIRD_S4
     if (area==Z72_SUBJECT_AF_AUTO && detector->eye && LOAD(detector->eye->auto_hook)==Z72_INLINE_BUSY &&
         z72_host_detect()==Z72_HOST_R5)

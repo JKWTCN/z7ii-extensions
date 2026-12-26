@@ -25,7 +25,7 @@ struct z72_menu_page {
     const z72_u32 *header,*callbacks;
 };
 enum z72_menu_group { Z72_SETUP_GROUP, Z72_MOVIE_GROUP, Z72_PLAYBACK_GROUP, Z72_PLAYBACK_TOP_GROUP, Z72_PHOTO_GROUP,
-                      Z72_SETUP_BOTTOM_GROUP, Z72_MOVIE_BOTTOM_GROUP };
+                      Z72_SETUP_BOTTOM_GROUP, Z72_MOVIE_BOTTOM_GROUP, Z72_MOVIE_AF_GROUP };
 typedef z72_u32 (*z72_open_setup_choice)(const z72_u32 *header,const z72_u32 *callbacks);
 typedef void (*z72_card_peer_handler)(z72_u32 event,z72_u32 packet);
 
@@ -46,6 +46,9 @@ struct z72_feature_setup {
     z72_u32 (*value_text_slot)(void);
     z72_u32 help; /* Optional nonzero help label offset within the feature's label block. */
     int (*visible)(void); /* Optional row visibility, fixed for this boot. */
+    /* Optional movie row for a photo page. Reuse the same setup for shared
+     * settings or supply separate open/value callbacks for per-mode settings. */
+    const struct z72_feature_setup *movie;
 };
 
 struct z72_icon_resource {
@@ -70,7 +73,7 @@ struct z72_feature {
     void (*install_hooks)(void);
     void (*load_settings)(void);
     void (*observe_input)(z72_u32 packet); /* Input task, before the stock handler. */
-    int (*consume_photo_direction)(z72_u32 button); /* Logical direction after f2 assignment. */
+    int (*consume_focus_direction)(z72_u32 button); /* Logical photo direction or physical movie direction. */
     void (*observe_raw_input)(z72_u32 packet); /* Physical packet before F2 remapping. */
     int (*consume_shutter)(z72_u32 callback); /* Physical edge claimed before observers and native dispatch. */
     void (*observe_shutter)(z72_u32 callback); /* Native shutter input task, before dispatch. */
