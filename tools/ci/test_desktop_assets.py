@@ -48,6 +48,19 @@ class DesktopAssets(unittest.TestCase):
 
     @patch.dict(os.environ, MACOS_RELEASE_REPOSITORY="signer/repo", MACOS_TEAM_ID="A123456789")
     @patch.object(assets, "api")
+    @patch.object(assets, "download")
+    @patch.object(assets, "check_mac")
+    def test_mac_import_needs_only_the_arm64_archive(self, check, download, api):
+        asset = dict(name="Z7II-Tools-v1.2.3-macos-arm64.zip", id=42)
+        api.side_effect = [dict(tag_name="macos-v1.2.3", draft=False, prerelease=False, assets=[asset]),
+                           dict(sha="abc")]
+        dest = Path("dist")
+        assets.macos("v1.2.3", "abc", dest)
+        download.assert_called_once_with("signer/repo", "releases/assets/42", asset, dest / asset["name"])
+        check.assert_called_once_with(dest / asset["name"], "v1.2.3", "A123456789")
+
+    @patch.dict(os.environ, MACOS_RELEASE_REPOSITORY="signer/repo", MACOS_TEAM_ID="A123456789")
+    @patch.object(assets, "api")
     def test_wrong_mac_tag_fails_before_downloading(self, api):
         api.side_effect = [dict(tag_name="macos-v1.2.3", draft=False, prerelease=False), dict(sha="def")]
         with self.assertRaisesRegex(ValueError, "commit"):

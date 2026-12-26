@@ -8,11 +8,11 @@
 
 如需重试，请在 **Actions → Attach desktop releases → Run workflow** 选择 `main`，填写正式版标签（如 `v1.2.3`），选择 `windows`。CI 测试包保留 14 天，过期后需先重新运行该提交的原始 CI。
 
-## macOS
+## macOS（Apple 芯片）
 
 1. 维护者在 **Settings → Secrets and variables → Actions → Variables** 配置可信签名仓库 `MACOS_RELEASE_REPOSITORY`（`owner/repo`）和签名证书的 Apple Team ID `MACOS_TEAM_ID`。上游无需 Apple 私钥。
-2. 签名方在自己的仓库完成签名和公证，发布 `macos-v1.2.3`。该标签须与上游 `v1.2.3` 指向同一提交。
-3. 维护者在上游手动运行上述工作流，选择 `main`、`v1.2.3` 和 `macos`。两个架构的 ZIP 均通过校验后，才会开始上传。
+2. 签名方在自己的仓库完成签名和公证，在 `macos-v1.2.3` 下发布 `Z7II-Tools-v1.2.3-macos-arm64.zip`。该标签须与上游 `v1.2.3` 指向同一提交。
+3. 维护者在上游手动运行上述工作流，选择 `main`、`v1.2.3` 和 `macos`。工作流校验 arm64 应用、签名和公证票据后上传 ZIP。
 
 ## English
 
@@ -22,8 +22,8 @@ The [workflow](../.github/workflows/desktop-release.yml) adds ZIPs to existing, 
 
 To retry, open **Actions → Attach desktop releases → Run workflow**, select `main`, enter the stable tag and choose `windows`. If the artifact has expired after 14 days, rerun the original push CI for that commit first.
 
-**macOS** requires a maintainer to opt in.
+**macOS (Apple silicon)** requires a maintainer to opt in.
 
 1. Under **Settings → Secrets and variables → Actions → Variables**, set `MACOS_RELEASE_REPOSITORY` to the trusted public signing repository (`owner/repo`) and `MACOS_TEAM_ID` to the expected Apple Developer Team ID. Apple credentials stay with the signer.
-2. The signer publishes `Z7II-Tools-v1.2.3-macos-arm64.zip` and `Z7II-Tools-v1.2.3-macos-x64.zip` under `macos-v1.2.3` at the exact upstream tag commit.
-3. Run **Attach desktop releases** on upstream `main` with `v1.2.3` and `macos`. Both ZIPs must pass digest, bundle ID, version, architecture, Developer ID, stapled notarization ticket and Gatekeeper checks before upload starts.
+2. The signer publishes `Z7II-Tools-v1.2.3-macos-arm64.zip` under `macos-v1.2.3` at the exact upstream tag commit.
+3. Run **Attach desktop releases** on upstream `main` with `v1.2.3` and `macos`. Before uploading the ZIP, the workflow checks its digest, bundle ID, version, arm64 architecture, Developer ID, stapled notarization ticket and Gatekeeper assessment.

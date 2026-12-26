@@ -67,7 +67,7 @@ def windows(repo, run_id, tag, commit, dest):
     check_windows(path, commit)
 
 
-def check_mac(path, tag, arch, team):
+def check_mac(path, tag, team):
     # Reject links and paths outside this single app before restoring Apple metadata.
     with zipfile.ZipFile(path) as archive:
         for entry in archive.infolist():
@@ -82,7 +82,7 @@ def check_mac(path, tag, arch, team):
         require(info["Z7IIModuleVersion"] == tag and info["CFBundleExecutable"] == "Z7IITools"
                 and info["CFBundleIdentifier"] == "local.z7ii.extensions.tools", "Wrong app or version")
         cpu = subprocess.check_output(["lipo", "-archs", contents / "MacOS/Z7IITools"], text=True).strip()
-        require(cpu == arch, "Wrong Mac architecture")
+        require(cpu == "arm64", "Expected an arm64 Mac executable")
         requirement = ('anchor apple generic and identifier "local.z7ii.extensions.tools" and '
                        'certificate leaf[field.1.2.840.113635.100.6.1.13] exists and '
                        f'certificate leaf[subject.OU] = "{team}"')
@@ -104,12 +104,12 @@ def macos(tag, commit, dest):
     require(re.fullmatch(r"[A-Z0-9]{10}", team), "Configure MACOS_TEAM_ID")
     release = published(source, f"macos-{tag}")
     require(api(source, f"commits/refs/tags/macos-{tag}")["sha"] == commit, "Wrong Mac source commit")
-    assets = {a["name"]: a for a in release["assets"]}
-    for label, arch in [("arm64", "arm64"), ("x64", "x86_64")]:
-        path = dest / f"Z7II-Tools-{tag}-macos-{label}.zip"
-        asset = assets[path.name]
-        download(source, f"releases/assets/{asset['id']}", asset, path)
-        check_mac(path, tag, arch, team)
+    path = dest / f"Z7II-Tools-{tag}-macos-arm64.zip"
+    matches = [a for a in release["assets"] if a["name"] == path.name]
+    require(len(matches) == 1, f"Expected one {path.name} in the signing release")
+    asset = matches[0]
+    download(source, f"releases/assets/{asset['id']}", asset, path)
+    check_mac(path, tag, team)
 
 
 def main():

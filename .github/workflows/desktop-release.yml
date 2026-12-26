@@ -13,7 +13,7 @@ name: Attach desktop releases
         required: true
         type: string
       platform:
-        description: Retry Windows or import both signed Mac builds
+        description: Retry Windows or import the signed Apple silicon build
         type: choice
         required: true
         options: [windows, macos]
@@ -34,7 +34,7 @@ jobs:
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.conclusion == 'success'))
-    runs-on: ${{ inputs.platform == 'macos' && 'macos-26-intel' || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-26' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.stage.outputs.tag }}
