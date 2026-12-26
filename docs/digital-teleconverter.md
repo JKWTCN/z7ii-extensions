@@ -101,3 +101,18 @@ The factor from the menu is saved in `TELECONV.CFG`, the button assignments in `
 ### Exported log
 
 **Setup Menu → Export log** writes a `preview_crop` section with the last photo of each processor (`main_`, `companion_`). `result` is 1 if its previews were cropped, 2 to 4 if the photo, its size, or its previews were not as expected, 5 if memory was short, and 6 if another photo was in work. `picture` and `size_` hold the height in the upper and the width in the lower 16 bits. `ms` is the time the crop added.
+
+## 实机截图 / Camera screenshots
+
+以下为 Z 7II 上用[屏幕截图](screen-capture.md)功能拍下的后背屏画面。拍摄时使用的是包含其他功能的版本，因此列表中可能出现其他选项。在「关闭」和 2.0x 两张图中，红色宽区域对焦框的大小与画面不符，原因正在查找。
+
+Rear screen of a Z 7II, captured with [Screen capture](screen-capture.md). The build used also has other features, so the lists may show other options. In the captures for Off and 2.0x, the size of the red wide-area focus frame does not match the picture. The cause is being looked into.
+
+| 关闭 / Off | 1.4x | 2.0x |
+| --- | --- | --- |
+| ![关闭数码增距时的取景画面 / Live view with the teleconverter off](images/digital-teleconverter/live-view-off.jpg) | ![1.4x 取景画面，左侧显示 TC 1.4 / Live view at 1.4x with TC 1.4 at the left edge](images/digital-teleconverter/live-view-1.4x.jpg) | ![2.0x 取景画面，左侧显示 TC 2.0 / Live view at 2.0x with TC 2.0 at the left edge](images/digital-teleconverter/live-view-2.0x.jpg) |
+
+| 菜单 / Menu | f2 自定义控制 / f2 Custom controls |
+| --- | --- |
+| ![照片拍摄菜单中的数码增距 / Digital teleconverter in the Photo Shooting Menu](images/digital-teleconverter/photo-shooting-menu.jpg) | ![Fn2 的功能列表 / Functions offered for the Fn2 button](images/digital-teleconverter/button-list.jpg) |
+| ![关闭、1.4x 和 2.0x 选项 / Off, 1.4x, and 2.0x](images/digital-teleconverter/choice-page.jpg) | ![f2 一览中 Fn2 显示带循环箭头的 TC / TC with circling arrows for Fn2 in the f2 overview](images/digital-teleconverter/f2-overview.jpg) |
