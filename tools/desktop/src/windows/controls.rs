@@ -573,8 +573,10 @@ impl Layout<'_> {
         );
         let mut y = 120;
         y += self.paragraph(view.summary, y, false) + 18;
+        // Keep long forms and their job actions in view at the default window size.
+        let spacing = if view.rows.len() >= 7 { 5 } else { 13 };
         for row in &view.rows {
-            y += self.row(row, y) + 13;
+            y += self.row(row, y) + spacing;
         }
         let log_height = if view.log.is_empty() { 0 } else { 90 };
         let footer = (y + 7 + log_height).max(height - 66);

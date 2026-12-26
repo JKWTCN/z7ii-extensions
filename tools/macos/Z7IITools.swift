@@ -174,7 +174,8 @@ private struct Workspace: View {
             tabs
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
+                // Leave room for the file name on long forms at the default size.
+                VStack(alignment: .leading, spacing: screen.rows.count >= 7 ? 10 : 17) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(screen.heading).font(.system(size: 23, weight: .semibold))
                         Text(screen.summary).foregroundStyle(.secondary).lineSpacing(2)
