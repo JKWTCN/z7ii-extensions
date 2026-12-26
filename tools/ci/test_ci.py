@@ -28,6 +28,8 @@ class Checks(unittest.TestCase):
         header.parent.mkdir(parents=True)
         header.write_text('#define Z72_MODULE_VERSION "v1.2.3-preview.1"\n')
         (self.latest / "VERSION").write_text("v1.2.3-preview.1\n")
+        (self.root / "NOTICE").write_bytes(b"third-party data")
+        shutil.copyfile(self.root / "NOTICE", self.latest / "NOTICE")
         for name in ["Z72APP.BIN", "Z72SLV.BIN", "Z72NPCAL.BIN"]:
             (self.latest / name).write_bytes(b"committed")
         self.manifest = self.latest / "SHA256SUMS"
@@ -82,6 +84,7 @@ class Checks(unittest.TestCase):
                        env={**os.environ, "RUNNER_TEMP": str(self.root), "GITHUB_OUTPUT": str(output)})
         self.assertEqual(output.read_text(), "version=v1.2.3-preview.1\n")
         with zipfile.ZipFile(self.root / "release-assets/z7ii-extensions-v1.2.3-preview.1-latest.zip") as archive:
+            self.assertEqual(archive.read("NOTICE"), (self.root / "NOTICE").read_bytes())
             self.assertEqual(archive.read("Z72NPCAL.BIN"), b"committed")
             for p in fresh.iterdir():
                 self.assertEqual(archive.read(p.name), p.read_bytes())

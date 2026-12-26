@@ -64,8 +64,8 @@ def main():
         # Check the committed copies separately. The release ZIP replaces the
         # module pair and recalculates its two hashes from the current build.
         releases = root / "releases"
-        verify_manifest(releases, (p.name for p in releases.glob("*.exe")))
-        verify_manifest(releases / "latest", ["VERSION", "Z72APP.BIN", "Z72SLV.BIN", "Z72NPCAL.BIN"])
+        verify_manifest(releases, [p.name for p in releases.glob("*.exe")] + ["z7ii-pixelshift-windows-x64.zip"])
+        verify_manifest(releases / "latest", ["VERSION", "NOTICE", "Z72APP.BIN", "Z72SLV.BIN", "Z72NPCAL.BIN"])
     print(version)
 
 

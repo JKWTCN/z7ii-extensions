@@ -10,6 +10,7 @@ for folder in releases/*/; do
     stage="$RUNNER_TEMP/release-latest"
     mkdir -p "$stage"
     git -c core.autocrlf=false archive --format=tar "HEAD:$folder" | tar -xf - -C "$stage"
+    cmp NOTICE "$stage/NOTICE"
     for name in Z72APP.BIN Z72SLV.BIN; do
       binary="$RUNNER_TEMP/z72-card-modules/$name"
       [[ -s "$binary" ]] || { echo "Missing or empty module $name" >&2; exit 1; }

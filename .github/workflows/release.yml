@@ -48,7 +48,7 @@ jobs:
             if [[ "$(jq -r .isDraft <<< "$release")" == false ]]; then
               contents="repos/$GITHUB_REPOSITORY/contents/releases"
               tagged_tools=$(gh api --method GET "$contents" -f ref="$RELEASE_VERSION" \
-                --jq '.[] | select(.type == "file" and (.name | endswith(".exe"))) | .name')
+                --jq '.[] | select(.type == "file" and (.name | (endswith(".exe") or . == "z7ii-pixelshift-windows-x64.zip"))) | .name')
               missing=()
               while IFS= read -r name; do
                 if [[ -z "$name" ]] || jq -e --arg name "$name" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
@@ -77,7 +77,7 @@ jobs:
           fi
 
           shopt -s nullglob
-          tools=(releases/*.exe)
+          tools=(releases/*.exe releases/z7ii-pixelshift-*.zip)
           gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP"/release-assets/*.zip "${tools[@]}" --clobber
           gh release edit "$RELEASE_VERSION" --draft=false --target "$GITHUB_SHA" \
             --title "$RELEASE_VERSION" --notes-file "$notes" \
