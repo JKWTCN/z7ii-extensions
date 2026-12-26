@@ -49,7 +49,7 @@ static u32 focus_overlay(unsigned char *frame)
     if (mf_green) *mf_style=MF_UNCONFIRMED;
 
     u32 focus=BYTE(OVERLAY_STATE+1u);
-    if ((focus==Z72_AF_CONTINUOUS || focus==Z72_AF_FULL_TIME) && confirmed(Z72_FOCUS_FEEDBACK_AFC)) {
+    if (z72_af_continuous(z72_af_selector(),focus) && confirmed(Z72_FOCUS_FEEDBACK_AFC)) {
         if (frame[0xb] && frame[0xa]<=FRAME_ACTIVE) frame[0xa]=FRAME_FOCUSED;
         if ((frame[4]==5 || frame[4]==6) && frame[0xd] && frame[0xc]<=FRAME_ACTIVE)
             frame[0xc]=FRAME_FOCUSED;

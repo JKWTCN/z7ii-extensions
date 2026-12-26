@@ -66,8 +66,7 @@ int focus_beep_save_once(int enabled)
 static int afc_active(void)
 {
     u32 mode=WORD(SHOOTING_MODE),focus=BYTE(AF_DRIVE_MODE);
-    return WORD(AF_DRIVE) && mode<=Z72_AF_MOVIE &&
-        (focus==Z72_AF_CONTINUOUS || (mode==Z72_AF_MOVIE && focus==Z72_AF_FULL_TIME));
+    return WORD(AF_DRIVE) && z72_af_continuous(mode,focus);
 }
 
 static u32 single_af_beep_mode(u32 property)

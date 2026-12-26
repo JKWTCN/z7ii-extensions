@@ -55,10 +55,15 @@ static inline int z72_af_write(z72_u32 id,z72_u32 value)
     return z72_af_read(id)==value;
 }
 
+static inline int z72_af_continuous(z72_u32 bank,z72_u32 focus)
+{
+    return (bank<=Z72_AF_MOVIE && focus==Z72_AF_CONTINUOUS) ||
+           (bank==Z72_AF_MOVIE && focus==Z72_AF_FULL_TIME);
+}
+
 static inline int z72_af_supported(z72_u32 bank,z72_u32 focus)
 {
-    return bank<=Z72_AF_MOVIE && (focus==Z72_AF_SINGLE || focus==Z72_AF_CONTINUOUS ||
-        (bank==Z72_AF_MOVIE && focus==Z72_AF_FULL_TIME));
+    return (bank<=Z72_AF_MOVIE && focus==Z72_AF_SINGLE) || z72_af_continuous(bank,focus);
 }
 
 static inline int z72_af_available(z72_u32 bank)

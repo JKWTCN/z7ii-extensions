@@ -206,9 +206,12 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
     u32 epoch=LOAD(generation);
     if (!kind && (epoch&AREA_MASK)!=area) return;
     u32 bank=z72_af_bank(),focus=z72_af_focus(bank);
-    if (!subject_live(bank,area,focus) || (!kind && epoch_bank(epoch)!=bank) ||
-        !(focus==Z72_AF_FULL_TIME || (focus==Z72_AF_CONTINUOUS && WORD(WIDE_SHUTTER_FULL)) ||
-          NATIVE(0x1022cfa7u,u32,u32)(0x5au) || NATIVE(0x1022cfa7u,u32,u32)(0x58u))) return;
+    if (!subject_live(bank,area,focus) || (!kind && epoch_bank(epoch)!=bank)) return;
+    /* Half-press locks movie AF-F. Leave Nikon's phase choice alone while locked. */
+    if (focus==Z72_AF_FULL_TIME) {
+        if (NATIVE(0x1022cfa7u,u32,u32)(0x58u)) return;
+    } else if (!(focus==Z72_AF_CONTINUOUS && WORD(WIDE_SHUTTER_FULL)) &&
+               !NATIVE(0x1022cfa7u,u32,u32)(0x5au) && !NATIVE(0x1022cfa7u,u32,u32)(0x58u)) return;
     u32 subject=z72_af_subject(bank,area);
     if (subject!=Z72_SUBJECT_AF_BACKING && subject!=2u) return;
     u32 tick=z72_subject_af_tick(),choice=0,eye=0;

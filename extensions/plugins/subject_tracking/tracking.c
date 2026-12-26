@@ -59,8 +59,7 @@ static int remember(u32 bank,u32 enabled)
 
 static int available(u32 bank)
 {
-    u32 focus=z72_af_focus(bank);
-    return focus==Z72_AF_CONTINUOUS || (bank==Z72_AF_MOVIE && focus==Z72_AF_FULL_TIME);
+    return z72_af_continuous(bank,z72_af_focus(bank));
 }
 static int backed(u32 bank) { return z72_af_area(bank)==Z72_SUBJECT_AF_AUTO; }
 static int active(u32 bank) { return is_selected() && active_bank==bank && available(bank) && backed(bank); }

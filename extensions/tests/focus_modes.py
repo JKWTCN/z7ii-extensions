@@ -35,7 +35,6 @@ def replay(firmware):
         if offset == 0xc024:
             size = 0x20000  # Include the following shooting and i-menu descriptors.
         cpu.mem_write(dst, firmware[src-BASE:src-BASE+size])
-    cpu.mem_write(MODULE, packed[64:64+info['image_bytes']])
 
     def read(address, size=4):
         return int.from_bytes(cpu.mem_read(address, size), 'little')
@@ -63,11 +62,16 @@ def replay(firmware):
             raise
         return cpu.reg_read(UC_ARM_REG_R0)
 
-    for offset in info['relocations']:
-        write(MODULE + offset, MODULE + read(MODULE + offset))
+    def load_module():
+        cpu.mem_write(MODULE, packed[64:64+info['image_bytes']])
+        cpu.mem_write(MODULE+info['image_bytes'], bytes(info['bss_bytes']))
+        for offset in info['relocations']:
+            write(MODULE + offset, MODULE + read(MODULE + offset))
+
+    load_module()
 
     props = {0x56b: 2, 0xc29: 4}
-    saved = {}
+    saved, card = {}, {}
     fail_save = False
     output = 1
     success = {symbol(name) & ~1 for name in ('z72_subject_af_start_task', 'bird_af_prepare',
@@ -76,7 +80,7 @@ def replay(firmware):
                                                   'mf_rangefinder_install'))
     success.update((0x1052336a, 0x10633290, 0x10604b0c, 0x10542628, 0x10360f2e))
 
-    beeps = []
+    beeps, cursors, texts = [], [], {}
 
     def service(cpu, address, size, _):
         arg = cpu.reg_read(UC_ARM_REG_R0)
@@ -86,10 +90,18 @@ def replay(firmware):
             result = props.get(arg, 0)
         elif address == 0x1063c7e0:
             props[arg] = value
-        elif address == symbol('extension_settings_save') & ~1:
-            if not fail_save:
-                saved[arg] = value
+        elif address == symbol('extension_settings_load_record') & ~1:
+            if arg in card:
+                write(value, card[arg])
                 result = 1
+        elif address == symbol('extension_settings_write_slot') & ~1:
+            if not fail_save:
+                saved[arg] = read(value)
+                result = 1
+        elif address == 0x10636a06:
+            texts[value] = bytes(cpu.mem_read(arg, 4)).split(b'\0')[0]
+        elif address == 0x1063ac0c:
+            cursors.append(value)
         elif address == 0x10228d3a:
             beeps.append(arg)
         elif address == 0x1062e59c:
@@ -111,8 +123,9 @@ def replay(firmware):
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     # Leave the native AF setters, row lookups and cursor logic in the replay.
-    services = [0x1063c7d4, 0x1063c7e0, 0x10360bce, 0x10360fac, 0x10360f44,
-                symbol('extension_settings_save') & ~1, 0x10554cf8, 0x10553eec, 0x106332fe,
+    services = [0x1063ab74, 0x10636a06, 0x1063464e, 0x10634622, 0x1063bf76, 0x10638982, 0x1063ac0c,
+                0x1063c7d4, 0x1063c7e0, 0x10360bce, 0x10360fac, 0x10360f44,
+                symbol('extension_settings_write_slot') & ~1, 0x10554cf8, 0x10553eec, 0x106332fe,
                 0x106355a0, 0x1061dcbe, 0x1062e59c, 0x104e6402, 0x10631946, 0x10632494,
                 0x1060cfa4, 0x106230f6, 0x106230fc, 0x1060d03e, 0x10604782, 0x10604962,
                 0x106119fa, 0x1061006a, 0x10612d08, 0x106127cc, 0x10612b8a, 0x106101c0,
@@ -170,6 +183,10 @@ def replay(firmware):
                 i for i in ids if mode != 1 or i != 13]
             count = call('z72_photo_af_available_targets', BUFFER)
             assert [read(BUFFER+i*4) for i in range(count)] == expected
+            for target in set(ids) - set(expected):
+                assert not select(bank, target)
+        if bank:
+            assert not select(bank, 1) and not select(bank, 3)  # Pinpoint and Dynamic-area AF
         props[focus] = 4 if bank else 2
         other = [props.get(k) for k in PROPS[1-bank]]
         header = read(page+40)
@@ -426,6 +443,122 @@ def replay(firmware):
         switch(1-bank)
         assert not call('mf_session')
     print('PASS focus confirmation, movie beep suppression and manual focus sessions')
+
+    # Bind the two shooting roots in startup order. Use the real profile save
+    # and apply callbacks, stubbing only card writes and native widget calls.
+    for slot in (267, 268):
+        write(0xb20287b8 + 12*slot, BUFFER+128)
+    write(BUFFER, 0, 8)
+    assert call('z72_movie_menu_prepare', BUFFER)
+    assert call('z72_photo_menu_prepare', symbol('z72_setup_menu_open'), BUFFER)
+    call('z72_setup_menu_publish_choice', read(BUFFER), read(BUFFER+4))
+    call('z72_movie_menu_publish')
+    call('z72_photo_menu_publish')
+
+    rotation = 0xb2bb720c
+    roots = (0xb18556dc, 0xb1852724)
+    label = 0x9e5
+    labels = {}
+    for index, name in enumerate(build_modules.FEATURES):
+        labels[name] = label
+        label += call('z72_feature_label_count', index)
+
+    def rows(header):
+        table = read(header+12)
+        return {read(table+28*i): i for i in range(read(header+20, 2))}
+
+    def action(header, index, event):
+        events = read(read(header+16)+4*index)
+        for offset in range(0, 107*16, 16):
+            code = read(events+offset)
+            if code == event:
+                return read(events+offset+4)
+            if code == 0x31a:
+                break
+        raise AssertionError((hex(header), index, hex(event)))
+
+    photo, movie = map(rows, roots)
+    linked = ('people_af', 'pet_af', 'custom_wide_af', 'subject_boxes',
+              'subject_shield', 'tracking_reacquire', 'non_cpu_focus')
+    assert set(photo) & set(movie) & set(labels.values()) == {labels['z72_'+n] for n in linked}
+
+    def open_page(bank, name, event=0x257):
+        header = roots[bank]
+        index = (photo, movie)[bank][labels['z72_'+name]]
+        callback = action(header, index, event)
+        assert callback == action(header, index, 0x27d) != 0
+        assert not call(callback, 0, 0, 0, 0)
+        return read(rotation+40)
+
+    def status(bank, name):
+        index = (photo, movie)[bank][labels['z72_'+name]]
+        return read(read(roots[bank]+12)+28*index+20)
+
+    for name in linked:
+        assert open_page(0, name) == open_page(1, name, 0x27d)
+    for name in ('subject_shield', 'tracking_reacquire', 'subject_boxes'):
+        for bank in (1, 0):
+            child = open_page(bank, name)
+            assert not call(action(child, 1-bank, 0x257), 0, 0, 0, 0)
+            assert status(0, name) == status(1, name) == 0xd1+bank
+    print('PASS seven focus pages in both shooting menus and shared controls')
+
+    def choose(bank, name, old, new, event=0x257):
+        switch(1-bank)  # Opening a menu must target that menu even with the selector opposite.
+        child = open_page(bank, name, event)
+        call(read(read(rotation+16)), rotation)
+        assert cursors[-1] == (0x3650 if name == 'people_af' else 0x3652) + old
+        return call(action(child, new, event), 0, 0, 0, 0)
+
+    def check_detection(faces, pets):
+        for bank in (0, 1):
+            switch(bank)
+            assert bool(call('people_af_enabled_epoch')) == faces[bank]
+            assert call('pet_af_mode') == pets[bank]
+            assert status(bank, 'people_af') == 0xd1+faces[bank]
+            assert status(bank, 'pet_af') == 268-bank
+            assert texts[268-bank] == (b'OFF', b'Cat', b'Dog')[pets[bank]]
+        write(SELECTOR, 0)  # The switch is still in progress.
+        assert not call('people_af_enabled_epoch') and not call('pet_af_enabled_epoch')
+
+    check_detection((1, 0), (0, 0))
+    assert not choose(0, 'pet_af', 0, 1)
+    assert not choose(1, 'pet_af', 0, 2, 0x27d)
+    assert not choose(1, 'people_af', 1, 0, 0x27d)
+    assert not choose(0, 'people_af', 0, 1)
+    check_detection((0, 1), (1, 2))
+    for name, values in [('people_af', (0, 1)), ('pet_af', (1, 2))]:
+        for bank, value in enumerate(values):
+            file = read(profile(name, bank))
+            assert saved[file] == value
+            card[file] = value
+    fail_save = True
+    assert choose(1, 'pet_af', 2, 0) and choose(1, 'people_af', 0, 1)
+    check_detection((0, 1), (1, 2))
+    fail_save = False
+    assert not choose(1, 'pet_af', 2, 0)
+    assert not choose(1, 'people_af', 0, 1)
+    assert not choose(0, 'people_af', 1, 0)
+    check_detection((1, 0), (1, 0))
+    print('PASS independent face and animal profiles, menu cursors, switching and failed writes')
+
+    # Reload from a card with all four files, then one with only the two
+    # legacy files. The settings loader must keep the existing photo values.
+    for name, stems in [('people_af', (b'PEOPLEAF', b'PEOPMOV')), ('pet_af', (b'PETMODE', b'PETMOV'))]:
+        for bank, stem in enumerate(stems):
+            assert bytes(cpu.mem_read(read(profile(name, bank))+1, 8)).rstrip(b'\0') == stem
+
+    for legacy in (False, True):
+        if legacy:
+            for name in ('people_af', 'pet_af'):
+                del card[read(profile(name, 1))]
+        load_module()
+        assert call('z72_user_settings_load')
+        for bank in (0, 1):
+            switch(bank)
+            assert bool(call('people_af_enabled_epoch')) == (bank and not legacy)
+            assert call('pet_af_mode') == (1 if not bank else 0 if legacy else 2)
+    print('PASS restoration of separate detector settings and legacy photo-only files')
 
 
 if __name__ == '__main__':
