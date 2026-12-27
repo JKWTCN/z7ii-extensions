@@ -2,7 +2,9 @@
 
 **Experimental, for research use.** The [ridge6 independent search](ASYMMETRY.md) retries unevenly lit faces, adjusts the eye crop for an off-centre face and can return a single visible eye. On 3,466 normally lit portraits correct pairs rose from 2,770 to 2,929 and frames with a wrong eye rose from 105 to 128. The **v0.46.0** neural reference produced 2,942 correct pairs and 197 frames with a wrong eye. Use **Enable** for normal operation.
 
-**[Proto + NN face backup](FALLBACK.md)** adds a sixth photo option. It runs the neural face detector only when the independent tracker and search have no usable face. Every eye comes from the prototype. With tracking on the one-minute replay, eye proposals rose from 321 to 419 of 616 frames. The full-frame neural reference returned eyes on 438. On labeled portraits, correct pairs rose from 2,929 to 3,000 and wrong-eye frames rose from 128 to 144.
+**[Proto + NN face backup](FALLBACK.md)** adds a sixth photo option. It runs the neural face detector only when the independent tracker and search have no usable face. Every eye comes from the prototype.
+
+**[Eye surroundings and tracked replay](CONTEXT.md)** covers the latest build. Both full-frame prototype modes can check the lid, cheek and nose bridge when a face lacks eyes. With backup and tracking, eye proposals rose from 419 to 426 of 616 frames. The full-frame neural reference returned eyes on 438. On regular portraits, correct pairs rose from 3,000 to 3,003 while wrong-eye frames held at 144. The extra work on difficult frames is measurable.
 
 The [original independent tracker](SEARCH.md), [pair verifier](PAIRS.md) and [ridge5 acquisition](ACQUISITION.md) reports use the earlier v0.45.0 reference. The [ridge6 replay](ASYMMETRY.md#first-minute-replay) shows where the independent detector loses backlit faces. A proposal alone cannot establish focus.
 

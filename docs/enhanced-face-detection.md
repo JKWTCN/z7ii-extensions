@@ -7,7 +7,7 @@
 - 「启用 + 眼部识别原型」在原厂给出单张脸但未找到眼睛时先试原型，置信度不足时回退到原有网络。
 - 「仅眼部使用原型」（四项版为「仅使用原型」）借用原厂单人脸框，清除原厂眼点，跳过两个神经网络阶段。未找到单张脸时不提交候选。
 - 「人脸和眼部使用原型」需要同时编入人脸检测器。它在有效灰度帧的对焦区域内自行查找并跟踪一张脸，按候选窗口判断亮度，不使用原厂人脸框、原厂眼点或神经网络。如果编入双眼验证器，在 384 × 256 灰度图中人脸框宽度达到 20 像素时尝试检测双眼，两个不同裁剪区域的结果一致时也可以只提交一只眼。未编入验证器时，宽度达到 24 像素才尝试双眼检测。没有可信眼点时保留已确认的人脸框，未找到人脸时不提交候选。机身仍会运行原厂检测并控制镜头。
-- 「原型 + 神经网络人脸后备」先用原型跟踪和搜索，只有在找不到可用的人脸时才调用神经网络确认头部或人脸框。眼点始终由原型在原图上定位，不使用原厂坐标或网络眼点。仅眼部识别失败时保留人脸框。请使用同一次构建的主、副处理器模块。详见[测试结果](../tools/portrait_ridge/FALLBACK.md)。
+- 「原型 + 神经网络人脸后备」先用原型跟踪和搜索，只有在找不到可用的人脸时才调用神经网络确认头部或人脸框。眼点始终由原型在原图上定位，不使用原厂坐标或网络眼点。仅眼部识别失败时保留人脸框。请使用同一次构建的主、副处理器模块。详见[人脸后备](../tools/portrait_ridge/FALLBACK.md)和[眼周特征测试](../tools/portrait_ridge/CONTEXT.md)。
 
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
 
@@ -87,7 +87,7 @@ The [research build](../tools/portrait_ridge/README.md) offers additional choice
 - **Enable + eye prototype** tries the prototype on one Nikon face with no eyes and falls back to the existing network.
 - **Prototype eyes only** (**Prototype only** on the four-choice build) keeps one Nikon face box, clears its eye points and skips both neural stages. Zero or multiple faces yield no candidates.
 - **Prototype face + eyes** requires the optional face detector. It finds and follows one face in the active area using local brightness estimates. On valid frames it ignores Nikon face and eye detections and skips both neural stages. With the pair verifier, the search tries eyes on faces at least 20 pixels wide in the 384 × 256 image. Two agreeing crops can supply one eye. Without the verifier, it tries pairs from 24 pixels. A reliable face stays available when neither eye qualifies. A failed search supplies no target. Nikon still runs its own detection and drives the lens.
-- **Proto + NN face backup** starts with the same tracker and independent search. Only a face miss requests a verified neural head or face box. The prototype alone locates eyes on the original pixels. A missing eye leaves the face available. This mode ignores Nikon coordinates and skips neural eye inference. Use matching main and companion modules. See the [replay and test instructions](../tools/portrait_ridge/FALLBACK.md).
+- **Proto + NN face backup** starts with the same tracker and independent search. Only a face miss requests a verified neural head or face box. The prototype alone locates eyes on the original pixels. A missing eye leaves the face available. This mode ignores Nikon coordinates and skips neural eye inference. Use matching main and companion modules. See the [backup test instructions](../tools/portrait_ridge/FALLBACK.md) and the [eye surroundings replay](../tools/portrait_ridge/CONTEXT.md).
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
 

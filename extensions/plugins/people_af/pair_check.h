@@ -63,11 +63,59 @@ static int pair_visible(const uint8_t image[PAIR_HEIGHT][PAIR_WIDTH])
     return 1;
 }
 
+/* On a retry, look for two dark lid lines between lighter skin above
+ * and below. Compare equal 5x3 areas in the roll-aligned patch, using
+ * each side's own contrast range. A flat strip across the nose can be
+ * the edge of an occluder, even when both outer peaks look plausible. */
+static int pair_context(const uint8_t image[PAIR_HEIGHT][PAIR_WIDTH])
+{
+    int eyes=0,ranges=0,widest=0;
+    for (int cx=6;cx<=22;cx+=16) {
+        int lo=255,hi=0,cheek_lo=255,cheek_hi=0,eye=0,above=0,below=0;
+        for (int j=0;j<PAIR_HEIGHT;++j)
+            for (int i=cx-5;i<=cx+5;++i) {
+                int v=image[j][i];
+                if (v<lo) lo=v;
+                if (v>hi) hi=v;
+                if (j>=12 && i>=cx-2 && i<=cx+2) {
+                    if (v<cheek_lo) cheek_lo=v;
+                    if (v>cheek_hi) cheek_hi=v;
+                }
+            }
+        int span=hi-lo;
+        /* An eyebrow over a covered eye can have the same dark line. */
+        if (span<20 || 40*(cheek_hi-cheek_lo)<span) return 0;
+        for (int j=7;j<=9;++j)
+            for (int i=cx-2;i<=cx+2;++i) {
+                eye+=image[j][i];
+                above+=image[j-4][i];
+                below+=image[j+4][i];
+            }
+        /* At least 15% on each flank and 20% on average. */
+        int scale=15*(span+1);
+        if (100*(above-eye)<15*scale || 100*(below-eye)<15*scale ||
+            100*(above+below-2*eye)<40*scale) return 0;
+        eyes+=eye;
+        ranges+=span;
+        if (span>widest) widest=span;
+    }
+    int lo=255,hi=0,bridge=0;
+    for (int j=6;j<=10;++j)
+        for (int i=12;i<=16;++i) {
+            int v=image[j][i];
+            if (v<lo) lo=v;
+            if (v>hi) hi=v;
+            if (j>=7 && j<=9) bridge+=v;
+        }
+    return 100*(hi-lo)>=6*widest && 4*(2*bridge-eyes)>=15*ranges;
+}
+
 /* Compare normalized scores as fractions. Avoid division by a variable on
- * the worker. Reuse the score map storage after extracting the peaks. */
-static inline int pair_select(const uint8_t *frame,struct ridge_workspace *work,int gate,
-                              const int *scores,const struct ridge_peak candidates[][2],
-                              int count,struct ridge_peak pair[2])
+ * the worker. Reuse the score map storage after extracting the peaks.
+ * Only the final retry supplies a nonzero face width. */
+static int pair_rank(const uint8_t *frame,struct ridge_workspace *work,int gate,
+                     const int *scores,const struct ridge_peak candidates[][2],
+                     int count,struct ridge_peak pair[2],int retry_width)
 {
     int best=-1,best_num=0,best_den=1,visible=0;
     for (int k=0;k<count;++k) {
@@ -94,7 +142,15 @@ static inline int pair_select(const uint8_t *frame,struct ridge_workspace *work,
         /* |value| <= 1215*255*128. Scale both terms before applying gain. */
         if (norm<3*PAIR_CELLS) continue;
         int den=norm/64;
-        int num=(scores[k]-gate*2/3)*den+(value/64)*PAIR_GAIN;
+        int evidence=(value/64)*PAIR_GAIN;
+        int num=(scores[k]-gate*2/3)*den+evidence;
+        if (retry_width) {
+            /* Require both strong aligned evidence and a large combined
+             * margin. Tiny faces need the full gate on the patch alone. */
+            int margin=gate*5/8;
+            if (evidence<(retry_width<32 ? gate : margin)*den ||
+                num<margin*den || !pair_context(image)) continue;
+        }
         if (num>=0 && (best<0 || (int64_t)num*best_den>(int64_t)best_num*den)) {
             best=k;
             best_num=num;
@@ -105,6 +161,13 @@ static inline int pair_select(const uint8_t *frame,struct ridge_workspace *work,
     if (best<0 || !visible) return 0;
     for (int k=0;k<2;++k) pair[k]=candidates[best][k];
     return 1;
+}
+
+static inline int pair_select(const uint8_t *frame,struct ridge_workspace *work,int gate,
+                              const int *scores,const struct ridge_peak candidates[][2],
+                              int count,struct ridge_peak pair[2])
+{
+    return pair_rank(frame,work,gate,scores,candidates,count,pair,0);
 }
 #endif
 #endif

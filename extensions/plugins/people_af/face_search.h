@@ -453,6 +453,48 @@ static int search_single(const struct face_hit *box,const struct ridge_peak peak
         }
     return mask;
 }
+
+/* Last resort after both the pair and single-eye paths abstain. Reuse
+ * their three slots. Cascade crops tend to miss high, off-centre eyes.
+ * A borrowed head box needs a lower, narrower band on a turned face. */
+static int search_context(const uint8_t *frame,const struct face_hit *box,int borrowed,
+                          const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
+                          int gate,struct ridge_workspace *work,struct ridge_peak pts[3][2],
+                          struct ridge_peak pair[2])
+{
+    int width=box->width,peak[2]={0,0};
+    if (width<20 || width>96) return 0;
+    for (int i=0;i<3;++i)
+        for (int k=0;k<2;++k)
+            if (pts[i][k].score>peak[k]) peak[k]=pts[i][k].score;
+    /* Need an anchor. If both sides already had strong peaks but the
+     * pair and single tests disagreed, preserve that rejection. */
+    if ((peak[0]<500 && peak[1]<500) || (peak[0]>=800 && peak[1]>=800)) return 0;
+    int cx=box->x,cy=box->y;
+    int w=subject_patch_limit(((borrowed ? 65 : 75)*width+50)/100,24,128);
+    int h=subject_patch_limit((int)box->height,1,(w*14+5)/10);
+    int step=((borrowed ? 17 : 10)*width+50)/100;
+    int y=cy+(borrowed ? (13*width+50)/100 : -((6*width+50)/100));
+    int scores[3];
+    for (int i=0;i<3;++i) {
+        struct ridge_peak *p=pts[i];
+        int x=cx+(i-1)*step;
+        int score=ridge_pair(frame,x,y,w,h,roi,table,work,p);
+        scores[i]=-32768;
+        if (score<gate/2 || p[0].score<375 || p[1].score<375) continue;
+        int dx=p[1].x-p[0].x,dy=p[1].y-p[0].y;
+        int up=2*cy-p[0].y-p[1].y;
+        /* Separation 28–42% of face width, midpoint in the upper face. */
+        if (100*dx<28*width || 100*dx>42*width || 3*subject_patch_abs(dy)>dx ||
+            up<0 || 100*up>60*width ||
+            100*subject_patch_abs(2*cx-p[0].x-p[1].x)>44*width) continue;
+        scores[i]=score;
+        for (int k=0;k<2;++k)
+            if (2*subject_patch_abs(p[k].x-cx)>=width ||
+                2*subject_patch_abs(p[k].y-cy)>=(int)box->height) scores[i]=-32768;
+    }
+    return pair_rank(frame,work,gate,scores,pts,3,pair,width);
+}
 #endif
 
 /* Return an eye mask. Only the indicated slots have valid coordinates.
@@ -499,7 +541,9 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,int borro
     if (pair_select(frame,work,gate,score,candidates,3,pair) ||
         search_recenter(frame,box,roi,table,gate,work,candidates,pair) ||
         (borrowed && search_turn(frame,box,roi,table,gate,work,pair))) return 3;
-    return search_single(box,candidates,pair);
+    int single=search_single(box,candidates,pair);
+    if (single) return single;
+    return search_context(frame,box,borrowed,roi,table,gate,work,candidates,pair) ? 3 : 0;
 #else
     if (score[best]<gate) {
         int floor=(gate*82+99)/100;

@@ -1,0 +1,376 @@
+{
+  "screen": {
+    "before": {
+      "eye_frames": 419,
+      "pairs": 416,
+      "frames": 616,
+      "tracked": 268,
+      "fallback_runs": 244,
+      "fallback_boxes": 80,
+      "fallback_tracks": 69,
+      "faces": 452
+    },
+    "after": {
+      "eye_frames": 426,
+      "pairs": 423,
+      "frames": 616,
+      "tracked": 268,
+      "fallback_runs": 244,
+      "fallback_boxes": 80,
+      "fallback_tracks": 69,
+      "faces": 452
+    },
+    "neural": {
+      "eye_frames": 438,
+      "pairs": 426,
+      "frames": 616,
+      "tracked": 0,
+      "faces": 440
+    },
+    "changes": {
+      "gaps_over_180ms": 2,
+      "added_pairs": 7,
+      "neural_eye_vs_face_only": 27,
+      "below_20px": 5,
+      "recovered": 7,
+      "borrowed_eligible": 13,
+      "borrowed_recovered": 2,
+      "cascade_eligible": 9,
+      "cascade_recovered": 5,
+      "within_neural_tolerance": 7
+    },
+    "timestamped_luma_sha256": "a6d7dbb16df88d1ede48777b456e52021afbbde8c717cee9155d96e8f1e78abb",
+    "arm_eye_stage": {
+      "withheld_before": {
+        "frames": 26,
+        "total_instructions": 13548679,
+        "max_instructions": 1081054,
+        "max_stack": 488
+      },
+      "withheld_after": {
+        "frames": 26,
+        "total_instructions": 19885620,
+        "max_instructions": 1533628,
+        "max_stack": 528
+      },
+      "added_before": {
+        "frames": 7,
+        "total_instructions": 5190397,
+        "max_instructions": 1023047,
+        "max_stack": 488
+      },
+      "added_after": {
+        "frames": 7,
+        "total_instructions": 9083741,
+        "max_instructions": 1581732,
+        "max_stack": 528
+      }
+    }
+  },
+  "clips": {
+    "guiyang": {
+      "before": {
+        "eye_frames": 105,
+        "pairs": 105,
+        "frames": 120,
+        "tracked": 100,
+        "faces": 120,
+        "fallback_runs": 1,
+        "fallback_boxes": 1,
+        "fallback_tracks": 3
+      },
+      "after": {
+        "eye_frames": 105,
+        "pairs": 105,
+        "frames": 120,
+        "tracked": 100,
+        "faces": 120,
+        "fallback_runs": 1,
+        "fallback_boxes": 1,
+        "fallback_tracks": 3
+      },
+      "neural": {
+        "eye_frames": 120,
+        "pairs": 112,
+        "frames": 120,
+        "tracked": 0,
+        "faces": 120
+      },
+      "changes": {
+        "gaps_over_180ms": 0,
+        "added_pairs": 0,
+        "neural_eye_vs_face_only": 15,
+        "below_20px": 0,
+        "recovered": 0,
+        "cascade_eligible": 12,
+        "cascade_recovered": 0,
+        "borrowed_eligible": 3,
+        "borrowed_recovered": 0
+      },
+      "timestamped_luma_sha256": "9b3abefbc747342a8a8356ab57bfb7650a113bae759bbf03bfcbaa5a4570d0b0"
+    },
+    "couples": {
+      "before": {
+        "eye_frames": 107,
+        "pairs": 106,
+        "frames": 130,
+        "tracked": 104,
+        "faces": 130,
+        "fallback_runs": 6,
+        "fallback_boxes": 6,
+        "fallback_tracks": 18
+      },
+      "after": {
+        "eye_frames": 116,
+        "pairs": 115,
+        "frames": 130,
+        "tracked": 104,
+        "faces": 130,
+        "fallback_runs": 6,
+        "fallback_boxes": 6,
+        "fallback_tracks": 18
+      },
+      "neural": {
+        "eye_frames": 122,
+        "pairs": 101,
+        "frames": 130,
+        "tracked": 0,
+        "faces": 126
+      },
+      "changes": {
+        "gaps_over_180ms": 0,
+        "added_pairs": 9,
+        "neural_eye_vs_face_only": 17,
+        "below_20px": 0,
+        "recovered": 7,
+        "cascade_eligible": 17,
+        "cascade_recovered": 7,
+        "within_neural_tolerance": 1
+      },
+      "timestamped_luma_sha256": "15c39a5dbdd33c5433f8d2290a8a9b9f40ff6c45d3c17f1777b261221a0e38f6"
+    },
+    "seoul": {
+      "before": {
+        "eye_frames": 37,
+        "pairs": 36,
+        "frames": 60,
+        "tracked": 35,
+        "faces": 60,
+        "fallback_runs": 14,
+        "fallback_boxes": 14,
+        "fallback_tracks": 19
+      },
+      "after": {
+        "eye_frames": 37,
+        "pairs": 36,
+        "frames": 60,
+        "tracked": 35,
+        "faces": 60,
+        "fallback_runs": 14,
+        "fallback_boxes": 14,
+        "fallback_tracks": 19
+      },
+      "neural": {
+        "eye_frames": 53,
+        "pairs": 52,
+        "frames": 60,
+        "tracked": 0,
+        "faces": 56
+      },
+      "changes": {
+        "gaps_over_180ms": 0,
+        "added_pairs": 0,
+        "neural_eye_vs_face_only": 17,
+        "below_20px": 0,
+        "recovered": 0,
+        "cascade_eligible": 1,
+        "cascade_recovered": 0,
+        "borrowed_eligible": 16,
+        "borrowed_recovered": 0
+      },
+      "timestamped_luma_sha256": "7cd3e09c4af5afb2335775e55724bd0885dc890ad4521cfd57bcac6284df2972"
+    },
+    "taichung": {
+      "before": {
+        "eye_frames": 21,
+        "pairs": 21,
+        "frames": 150,
+        "tracked": 53,
+        "fallback_runs": 90,
+        "fallback_boxes": 18,
+        "fallback_tracks": 29,
+        "faces": 78
+      },
+      "after": {
+        "eye_frames": 23,
+        "pairs": 23,
+        "frames": 150,
+        "tracked": 53,
+        "fallback_runs": 90,
+        "fallback_boxes": 18,
+        "fallback_tracks": 29,
+        "faces": 78
+      },
+      "neural": {
+        "eye_frames": 46,
+        "pairs": 42,
+        "frames": 150,
+        "tracked": 0,
+        "faces": 61
+      },
+      "changes": {
+        "gaps_over_180ms": 0,
+        "added_pairs": 2,
+        "neural_eye_vs_face_only": 27,
+        "below_20px": 14,
+        "recovered": 2,
+        "borrowed_eligible": 10,
+        "borrowed_recovered": 0,
+        "cascade_eligible": 3,
+        "cascade_recovered": 2,
+        "within_neural_tolerance": 1
+      },
+      "timestamped_luma_sha256": "e2176c880f005155e2f471f7982cd4bf280e5d654f723701e2abc858a8f07821"
+    },
+    "xian": {
+      "before": {
+        "eye_frames": 0,
+        "pairs": 0,
+        "frames": 100,
+        "tracked": 47,
+        "fallback_runs": 51,
+        "fallback_boxes": 31,
+        "fallback_tracks": 42,
+        "faces": 80
+      },
+      "after": {
+        "eye_frames": 0,
+        "pairs": 0,
+        "frames": 100,
+        "tracked": 47,
+        "fallback_runs": 51,
+        "fallback_boxes": 31,
+        "fallback_tracks": 42,
+        "faces": 80
+      },
+      "neural": {
+        "eye_frames": 29,
+        "pairs": 14,
+        "frames": 100,
+        "tracked": 0,
+        "faces": 63
+      },
+      "changes": {
+        "gaps_over_180ms": 0,
+        "added_pairs": 0,
+        "neural_eye_vs_face_only": 29,
+        "below_20px": 29,
+        "recovered": 0,
+        "borrowed_eligible": 0,
+        "borrowed_recovered": 0,
+        "cascade_eligible": 0,
+        "cascade_recovered": 0
+      },
+      "timestamped_luma_sha256": "6bb7e6068aa4d62d05297314f8459f4fe8cfd0a72b569364e7e9dee0b0f6e754"
+    },
+    "kyoto": {
+      "before": {
+        "eye_frames": 68,
+        "pairs": 65,
+        "frames": 120,
+        "tracked": 75,
+        "fallback_runs": 36,
+        "fallback_boxes": 27,
+        "fallback_tracks": 56,
+        "faces": 111
+      },
+      "after": {
+        "eye_frames": 68,
+        "pairs": 65,
+        "frames": 120,
+        "tracked": 75,
+        "fallback_runs": 36,
+        "fallback_boxes": 27,
+        "fallback_tracks": 56,
+        "faces": 111
+      },
+      "neural": {
+        "eye_frames": 109,
+        "pairs": 100,
+        "frames": 120,
+        "tracked": 0,
+        "faces": 111
+      },
+      "changes": {
+        "gaps_over_180ms": 0,
+        "added_pairs": 0,
+        "neural_eye_vs_face_only": 41,
+        "below_20px": 4,
+        "recovered": 0,
+        "borrowed_eligible": 35,
+        "borrowed_recovered": 0,
+        "cascade_eligible": 2,
+        "cascade_recovered": 0
+      },
+      "timestamped_luma_sha256": "f81576852d1084aeef332ae4e8d382bd5d81c239b9b0fa3f55ea784f882c8d52"
+    }
+  },
+  "cuhk": {
+    "regular": {
+      "frames": 3466,
+      "prior_face_only": 237,
+      "added_pairs": 3,
+      "added_wrong": 0
+    },
+    "regular_covered": {
+      "frames": 3466,
+      "prior_face_only": 1731,
+      "added_pairs": 0,
+      "added_wrong": 0,
+      "before_covered_eye": 68,
+      "after_covered_eye": 68
+    },
+    "small": {
+      "frames": 3466,
+      "prior_face_only": 178,
+      "added_pairs": 3,
+      "added_wrong": 0
+    },
+    "small_covered": {
+      "frames": 3466,
+      "prior_face_only": 1318,
+      "added_pairs": 0,
+      "added_wrong": 0,
+      "before_covered_eye": 101,
+      "after_covered_eye": 101
+    },
+    "mirror_regular": {
+      "frames": 3466,
+      "prior_face_only": 253,
+      "added_pairs": 6,
+      "added_wrong": 0
+    },
+    "mirror_regular_covered": {
+      "frames": 3466,
+      "prior_face_only": 1697,
+      "added_pairs": 0,
+      "added_wrong": 0,
+      "before_covered_eye": 85,
+      "after_covered_eye": 85
+    },
+    "mirror_small": {
+      "frames": 3466,
+      "prior_face_only": 194,
+      "added_pairs": 4,
+      "added_wrong": 0
+    },
+    "mirror_small_covered": {
+      "frames": 3466,
+      "prior_face_only": 1187,
+      "added_pairs": 0,
+      "added_wrong": 0,
+      "before_covered_eye": 75,
+      "after_covered_eye": 75
+    }
+  }
+}

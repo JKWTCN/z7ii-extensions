@@ -48,9 +48,10 @@ void probe(const int *args, int *output)
     search.snapshot.epoch=sample->epoch;
     search.snapshot.tick=sample->tick;
 #ifdef TEST_PAIR_COST
-    /* Isolate the independent mode's eye stage on a previously found face. */
+    /* Isolate eye work on a supplied box. In this fixture use mode 4
+     * for cascade boxes and mode 5 only for borrowed head boxes. */
     answer.valid=1;
-    ridge_eyes(&answer,pixels,0);
+    ridge_eyes(&answer,pixels,(sample->epoch & 7)==5);
 #else
     portrait_refresh(&answer,pixels);
 #endif

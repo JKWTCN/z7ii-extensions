@@ -15,8 +15,39 @@ static const struct z72_subject_af_roi full = {0, 0, 384, 256};
 #include "face_search.h"
 
 #ifdef Z72_PEOPLE_PAIR
+static void check_context(void)
+{
+    uint8_t image[PAIR_HEIGHT][PAIR_WIDTH];
+    memset(image,100,sizeof(image));
+    assert(!pair_context(image));
+    /* Shaded left eye, bright right eye, textured bridge. */
+    for (int j=0;j<PAIR_HEIGHT;++j)
+        for (int i=0;i<PAIR_WIDTH;++i) {
+            int lid=j>=7 && j<=9;
+            image[j][i]=(uint8_t)(i<12 ? (lid ? 40 : 70+j) :
+                                   i>16 ? (lid ? 80 : 190+j) : 110+3*j);
+        }
+    assert(pair_context(image));
+    for (int j=6;j<=10;++j) memset(&image[j][12],140,5);
+    assert(!pair_context(image)); /* Flat bridge */
+    image[6][14]=120;
+    assert(pair_context(image));
+    for (int j=6;j<=10;++j) memset(&image[j][12],40+2*j,5);
+    assert(!pair_context(image)); /* Dark band across the face */
+    for (int j=6;j<=10;++j) memset(&image[j][12],110+3*j,5);
+    for (int j=3;j<=5;++j) memset(&image[j][4],38,5);
+    assert(!pair_context(image)); /* Dark above one peak */
+    for (int j=3;j<=5;++j) memset(&image[j][4],70,5);
+    assert(pair_context(image));
+    for (int j=12;j<PAIR_HEIGHT;++j) memset(&image[j][20],200,5);
+    assert(!pair_context(image)); /* Brow over a covered eye */
+    for (int j=0;j<PAIR_HEIGHT;++j) memset(&image[j][17],80,11);
+    assert(!pair_context(image)); /* Covered right eye */
+}
+
 static void check_pair(void)
 {
+    check_context();
     assert(sizeof(work)==1252);
     assert(!pair_sample(frame,INT_MIN,0,INT_MAX,0,work.aligned));
     assert(!pair_sample(frame,20,20,20,20,work.aligned));

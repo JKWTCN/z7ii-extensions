@@ -1,5 +1,7 @@
 # Neural face backup with prototype eyes
 
+This report records the initial backup implementation at [debdf9d](https://github.com/jackControls/z7ii-extensions/tree/debdf9dcd4c2ebbf6b4d421f92be2a64c3843b31). For the current results and a direct comparison, see [Eye surroundings and tracked replay](CONTEXT.md).
+
 In **Photo Shooting Menu → Enhanced face detection**, select **Proto + NN face backup**. This sixth choice is saved as value 5. The default remains **Enable**. Select **Prototype face + eyes** to repeat the same test with all neural inference disabled. Both options ignore Nikon coordinates on valid photo jobs. The short bar by a selected eye identifies a prototype eye. It cannot confirm lens focus.
 
 ## First minute with tracking
