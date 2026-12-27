@@ -34,7 +34,7 @@ static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
 static struct z72_subject_af_task inference_task;
 static u32 generation,input_state,input_slot,result_lock,last_capture,last_generation,installed,inference_event;
 static u32 associate_hooked;
-static void (*observer)(u32 job);
+static void (*observers[4])(u32 job);
 static struct z72_subject_af_frame sample;
 #ifdef Z72_BIRD_S4
 /* The active auto-area preview can only reuse a candidate actually handed to Nikon.
@@ -390,8 +390,10 @@ static u32 subject_associate(u32 job)
     if (z72_subject_af_meter_enabled()) meter_capture(job);
 #endif
     /* Candidates are final here: Nikon's, or the module detector's above. */
-    void (*watch)(u32)=LOAD(observer);
-    if (watch) watch(job);
+    for (unsigned i=0;i<4u;++i) {
+        void (*watch)(u32)=LOAD(observers[i]);
+        if (watch) watch(job);
+    }
     return NATIVE(ASSOCIATE_NATIVE,u32,u32)(job);
 }
 
@@ -456,9 +458,16 @@ static int associate_hook(void)
 
 int z72_subject_af_observe(void (*watch)(u32 job))
 {
-    if (!associate_hook()) return 0;
-    STORE(observer,watch);
-    return 1;
+    if (!watch || !associate_hook()) return 0;
+    for (unsigned i=0;i<4u;++i) {
+        void (*cur)(u32)=LOAD(observers[i]);
+        if (cur==watch) return 1;
+        if (!cur) {
+            STORE(observers[i],watch);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void subject_display(u32 event,u32 data)

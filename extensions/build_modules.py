@@ -150,6 +150,7 @@ FEATURES = {
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
     "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
     "z72_pet_af": ("pet_af/pet.c", "pet_af/menu.c"),
+    "z72_unified_af": ("unified_af/unified_af.c", "unified_af/menu.c"),
     "z72_subject_shield": ("subject_shield/menu.c",),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),
