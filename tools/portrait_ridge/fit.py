@@ -19,7 +19,7 @@ EYES = np.ctypeslib.ndpointer(np.int32, shape=(2, 3), flags='C_CONTIGUOUS, WRITE
 
 
 def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=None, pairs=None,
-                   trial=ROOT / 'extensions'):
+                   trial=ROOT / 'extensions', fallback=False):
     output = Path(build) / 'ridge.so'
     flags = ['-I', sdk / 'sdk/core', '-I', trial / 'plugins/people_af']
     if cascade is not None:
@@ -42,6 +42,8 @@ def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=N
             source[source.index('static int patch('):source.index('static int same_patch(')] +
             source[source.index('static unsigned portrait_scene_mean('):source.index(end)])
         flags = ['-I', people, *flags, '-DREFERENCE', '-Wno-unused-function', '-I', build]
+        if fallback:
+            flags = ['-DZ72_PEOPLE_SEARCH', '-I', trial / 'plugins/people_af', *flags]
     subprocess.run(['clang', '-shared', '-fPIC', '-O3', '-Wall', '-Wextra', '-Werror',
                     '-std=c11', *flags, HERE / 'replay.c', '-o', output], check=True)
     lib = ct.CDLL(str(output.resolve()))

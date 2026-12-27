@@ -112,15 +112,21 @@ static u32 search(u32 a,u32 b,u32 c,u32 d)
     (void)a; (void)b; (void)c; (void)d;
     return save(PEOPLE_SEARCH);
 }
+
+static u32 face_fallback(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return save(PEOPLE_FACE_FALLBACK);
+}
 #endif
 
 static const unsigned short *label(u32 language,u32 offset)
 {
     static const unsigned short *const names[][EXTRA]={
 #ifdef Z72_PEOPLE_SEARCH
-        {u"Enable + eye prototype",u"Prototype eyes only",u"Prototype face + eyes"},
-        {u"启用 + 眼部识别原型",u"仅眼部使用原型",u"人脸和眼部使用原型"},
-        {u"啟動 + 眼部辨識原型",u"僅眼部使用原型",u"人臉和眼部使用原型"}
+        {u"Enable + eye prototype",u"Prototype eyes only",u"Prototype face + eyes",u"Proto + NN face backup"},
+        {u"启用 + 眼部识别原型",u"仅眼部使用原型",u"人脸和眼部使用原型",u"原型 + 神经网络人脸后备"},
+        {u"啟動 + 眼部辨識原型",u"僅眼部使用原型",u"人臉和眼部使用原型",u"原型 + 神經網路人臉備援"}
 #else
         {u"Enable + eye prototype",u"Prototype only"},
         {u"启用 + 眼部识别原型",u"仅使用原型"},
@@ -137,7 +143,7 @@ static void add_prototype_choices(u32 text)
     static u32 rows[ROWS][7],maps[ROWS],events[EXTRA][ROTATION_EVENTS][4];
     const z72_menu_callback actions[]={prototype,prototype_only,
 #ifdef Z72_PEOPLE_SEARCH
-        search,
+        search,face_fallback,
 #endif
     };
     void (*copy)(void *,const void *,u32)=Z72_SWITCH_CALL(0x10360facu,void,void *,const void *,u32);
@@ -152,7 +158,7 @@ static void add_prototype_choices(u32 text)
             if (events[n][i][1]==(u32)on) events[n][i][1]=(u32)actions[n];
         maps[2+n]=(u32)events[n];
     }
-    choice.header[1]=ROWS==5 ? 0x1187c540u : 0x1187c530u;
+    choice.header[1]=ROWS==6 ? 0x1187c550u : 0x1187c530u;
     choice.header[3]=(u32)rows;
     choice.header[4]=(u32)maps;
     choice.header[5]=(ROWS<<16)|ROWS;

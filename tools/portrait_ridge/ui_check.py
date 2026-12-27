@@ -27,7 +27,7 @@ def check(directory, firmware, trial):
     if trial:
         args.append('-DZ72_PEOPLE_RIDGE')
     if trial >= 2:
-        args.append('-DZ72_PEOPLE_SEARCH')
+        args.extend(['-DZ72_PEOPLE_SEARCH', '-DZ72_BIRD_S4'])
         (directory / 'face_cascade.h').write_text('static const struct search_tree search_trees[SEARCH_TREES];\n')
     if trial == 3:
         args.append('-DZ72_PEOPLE_PAIR')
@@ -62,8 +62,8 @@ def check(directory, firmware, trial):
         raise RuntimeError('Menu replay failed to return')
     if line := cpu.reg_read(UC_ARM_REG_R0):
         raise AssertionError(f'ui_check.c line {line}')
-    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent mode and marker',
-                   'pair verifier, independent mode and marker'][trial])
+    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent and fallback modes',
+                   'pair verifier, independent and fallback modes and marker'][trial])
 
 
 if __name__ == '__main__':

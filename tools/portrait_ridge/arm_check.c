@@ -15,6 +15,7 @@ void __aeabi_memcpy4(void *dst, const void *src, unsigned n)
 #define z72_subject_af_tick() 0u
 #endif
 #define z72_subject_af_peer_infer(...) (__builtin_trap(), 0)
+#define z72_subject_af_peer_infer_with_data(...) (__builtin_trap(), 0)
 /* Force the local route. The isolated modes must skip this call. */
 #ifdef Z72_PEOPLE_SEARCH
 #define z72_people_eye_try(...) (__builtin_trap(), Z72_EYE_CANCELLED)
@@ -49,7 +50,7 @@ void probe(const int *args, int *output)
 #ifdef TEST_PAIR_COST
     /* Isolate the independent mode's eye stage on a previously found face. */
     answer.valid=1;
-    ridge_eyes(&answer,pixels);
+    ridge_eyes(&answer,pixels,0);
 #else
     portrait_refresh(&answer,pixels);
 #endif

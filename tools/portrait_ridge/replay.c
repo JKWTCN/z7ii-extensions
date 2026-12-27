@@ -68,8 +68,9 @@ int baseline(const uint8_t *frame, const int *b, struct eye_pair *out)
 #ifdef TEST_SEARCH
 #include "face_search.h"
 
-/* Cold full-frame comparison. Only the sequence test requests a warm state.
- * Both paths return the eye mask, or -1 for no usable box. */
+/* 0 = complete neural. Odd modes restart, even modes continue the sequence.
+ * 1/2 = cascade, 3/4 = fallback, 5/6 = fallback with original eye windows.
+ * Return the emitted eye mask, or -1 for no usable box. */
 int fullframe(const uint8_t *frame, int *b, struct eye_pair *eyes, const int8_t table[RIDGE_CELLS][16],
               int gate, int mode, const struct z72_subject_af_roi *roi, int *stats)
 {
@@ -78,7 +79,7 @@ int fullframe(const uint8_t *frame, int *b, struct eye_pair *eyes, const int8_t 
     uint8_t probe[PATCH_BYTES];
     unsigned mask = 0;
     if (mode) {
-        if (mode == 1) {
+        if (mode & 1) {
             state.life = 0;
 #ifdef SEARCH_EYE_MASK
             state.phase = 0;
@@ -91,11 +92,26 @@ int fullframe(const uint8_t *frame, int *b, struct eye_pair *eyes, const int8_t 
         stats[3] = sizeof(state);
         if (!found || !patch(frame, &box, probe)) {
             state.life = 0;
+#ifdef Z72_PEOPLE_SEARCH
+            if (mode < 3) return -1;
+            stats[0] = 5; /* Tried the neural fallback but found no usable face. */
+            if (!people_twostage_detect(reference_input(frame), roi, &box, 0, 0) ||
+                !patch(frame, &box, probe)) return -1;
+            search_seed(&state, frame, &box, 1);
+            stats[0] = 3;
+        } else if (state.borrowed) {
+            stats[0] = 4;
+#else
             return -1;
+#endif
         }
         static struct ridge_workspace work;
         struct ridge_peak pair[2];
+#ifdef SEARCH_BOX_ORIGIN
+        mask = search_eyes(frame, &box, state.borrowed && mode < 5, roi, table, gate, &work, pair);
+#else
         mask = search_eyes(frame, &box, roi, table, gate, &work, pair);
+#endif
 #ifndef SEARCH_EYE_MASK
         /* Older search headers returned a boolean for a complete pair. */
         if (mask) mask = 3;

@@ -17,7 +17,11 @@ from search_replay import Replay, overlaps, translate, wider
 def score(counts, result, truth=None):
     mask, _, eyes, stats = result
     counts['frames'] += 1
-    counts['tracked'] += int(stats[0] != 0)
+    counts['tracked'] += int(stats[0] in (1, 2, 4))
+    if stats[0] >= 3:
+        counts['fallback_runs'] += int(stats[0] in (3, 5))
+        counts['fallback_boxes'] += int(stats[0] == 3)
+        counts['fallback_tracks'] += int(stats[0] == 4)
     if mask < 0:
         return
     counts['faces'] += 1
@@ -89,7 +93,7 @@ def small_faces(models, images, labels):
                     reason = 'other_face' if matched.any() else 'unmatched'
                 counts[reason] += 1
                 reasons[name] = reason
-            for name in ('ridge5', 'ridge6'):
+            for name in models:
                 if reasons['neural'] == 'matched' and reasons[name] != 'matched':
                     report[group][name]['neural_hit_' + reasons[name]] += 1
     return report

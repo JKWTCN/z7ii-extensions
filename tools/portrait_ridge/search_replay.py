@@ -78,15 +78,19 @@ def overlaps(box, rects):
 
 
 class Replay:
-    def __init__(self, tmp, upstream, cascade, model, *, verify_pairs=True, trial=ROOT / 'extensions'):
+    def __init__(self, tmp, upstream, cascade, model, *, verify_pairs=True, trial=ROOT / 'extensions',
+                 fallback=False):
         pairs = model / 'pair_weights.h'
+        self.fallback = fallback
         self.verify_pairs = verify_pairs and pairs.is_file()
         self.lib = compile_replay(tmp, upstream, True, cascade=cascade, trial=trial,
-                                  pairs=pairs if self.verify_pairs else None)
+                                  pairs=pairs if self.verify_pairs else None, fallback=fallback)
         with np.load(model / 'weights.npz') as weights:
             self.table, self.gate = weights['table'], int(weights['gate'])
 
     def predict(self, frame, mode=1, roi=FULL):
+        if mode not in range(7 if self.fallback else 3):
+            raise ValueError('Mode unavailable in this replay build')
         eyes = np.zeros((2, 3), np.int32)
         box, stats = np.zeros((2, 4), np.int32)
         mask = self.lib.fullframe(frame, box, eyes, self.table, self.gate, mode, np.array(roi, np.int32), stats)

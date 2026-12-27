@@ -12,6 +12,7 @@ enum {
     FACE_IMAGE_WIDTH = 384,
     FACE_IMAGE_HEIGHT = 256,
     PEOPLE_TS_TAG = 0x32504550u,
+    PEOPLE_TS_BOX_TAG = 0x31584250u,
 
     PEOPLE_TS_HP3_OFF = -6,
     PEOPLE_TS_HP4_OFF = 66,
@@ -396,9 +397,11 @@ struct people_ts_s2_out {
     int erx, ery, er_sc, er_vis;
 };
 
+enum people_ts_output { PEOPLE_TS_BOTH, PEOPLE_TS_EYES_ONLY, PEOPLE_TS_BOX_ONLY };
+
 /* Stage 2: 18-layer 16/24/48 single-branch ConvNorm with decoupled box/obj and eye/vis branches. */
 static void people_ts_run_stage2(const unsigned char *crop, int cx, int cy, int act_s,
-                                 struct people_ts_s2_out *res, int eyes_only)
+                                 struct people_ts_s2_out *res, enum people_ts_output output)
 {
     const struct bird_ts_layer *L = people_ts_s2_layers;
     int left = people_ts_origin(cx, act_s, FACE_IMAGE_WIDTH);
@@ -454,7 +457,7 @@ static void people_ts_run_stage2(const unsigned char *crop, int cx, int cy, int 
     bird_ts_conv_pw(people_ts_ws.s2.t0, people_ts_ws.s2.t1, 12u, 12u, &L[13], 1);
     bird_ts_upadd_sat(people_ts_ws.s2.p1, people_ts_ws.s2.t1, 24u, 24u, 16u);
 
-    if (!eyes_only) {
+    if (output != PEOPLE_TS_EYES_ONLY) {
         /* Decoupled Box/Obj branch: fpn_1_box_dw(16) -> head_box(16 -> 8, ch0..4 active). */
         bird_ts_conv_dw(people_ts_ws.s2.p1, people_ts_ws.s2.t1, 24u, 24u, &L[14]);
         bird_ts_conv_pw(people_ts_ws.s2.t1, people_ts_ws.s2.t0, 24u, 24u, &L[15], 0);
@@ -482,6 +485,7 @@ static void people_ts_run_stage2(const unsigned char *crop, int cx, int cy, int 
     res->h  = face_clamp(people_ts_roi_q4_to_px(rh_q4, act_s), 6, 252);
     }
 
+    if (output == PEOPLE_TS_BOX_ONLY) return;
     /* Decoupled Eye/Vis branch: fpn_1_eye_dw(16) -> head_eye(16 -> 8 exact). */
     bird_ts_conv_dw(people_ts_ws.s2.p1, people_ts_ws.s2.t1, 24u, 24u, &L[16]);
     bird_ts_conv_pw(people_ts_ws.s2.t1, people_ts_ws.s2.t0, 24u, 24u, &L[17], 0);
@@ -538,7 +542,7 @@ static inline unsigned people_ts_crop_eyes(const unsigned char *crop, const stru
 {
     struct people_ts_s2_out s2;
     int side = people_ts_box_to_side((int)box->width, (int)box->height, 0);
-    people_ts_run_stage2(crop, (int)box->x, (int)box->y, side, &s2, 1);
+    people_ts_run_stage2(crop, (int)box->x, (int)box->y, side, &s2, PEOPLE_TS_EYES_ONLY);
     return people_ts_build_eyes(&s2, (int)box->x, (int)box->y, (int)box->width, (int)box->height, eyes);
 }
 
@@ -643,7 +647,8 @@ static int people_twostage_detect(const unsigned char *pixels, const struct z72_
     struct people_ts_s2_out s2;
     int side = people_ts_box_to_side(pick->w, pick->h, use_head);
     people_ts_crop_roi_48(pixels, pick->cx, pick->cy, side, people_ts_ws.s2.roi, 0);
-    people_ts_run_stage2(people_ts_ws.s2.roi, pick->cx, pick->cy, side, &s2, 0);
+    people_ts_run_stage2(people_ts_ws.s2.roi, pick->cx, pick->cy, side, &s2,
+                         eyes ? PEOPLE_TS_BOTH : PEOPLE_TS_BOX_ONLY);
 
     int joint = (PEOPLE_TS_JOINT_W1 * pick->score + PEOPLE_TS_JOINT_W2 * s2.obj_sc + 128) >> 8;
     if (joint < PEOPLE_TS_JOINT_GATE || s2.obj_sc < PEOPLE_TS_S2_OBJ_FLOOR) {

@@ -19,7 +19,7 @@ from samples import samples
 
 FULL = (0, 0, 384, 256)
 UNKNOWN = (-1, -1)
-STOP, ARGS, OUT, STACK = 0x100000, 0x101000, 0x101100, 0x10f000
+STOP, ARGS, OUT, STACK = 0x200000, 0x201000, 0x201100, 0x20f000
 
 
 def build(tmp, ext, cpu, name, model=None, *, search=False, pair_cost=False, verify_pairs=True):
@@ -43,18 +43,21 @@ def build(tmp, ext, cpu, name, model=None, *, search=False, pair_cost=False, ver
 
 
 class Worker:
-    def __init__(self, target, profile):
+    def __init__(self, target, profile, *, count=True):
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         uc.ctl_set_cpu_model(profile)
-        uc.mem_map(0x10000, 0x100000)
+        uc.mem_map(0x10000, 0x200000)
         with target.open('rb') as handle:
             elf = ELFFile(handle)
             for seg in elf.iter_segments():
+                if seg['p_type'] == 'PT_LOAD' and seg['p_vaddr'] + seg['p_memsz'] > STOP:
+                    raise ValueError('Worker image overlaps the emulator control area')
                 if seg['p_type'] == 'PT_LOAD' and seg['p_filesz']:
                     uc.mem_write(seg['p_vaddr'], seg.data())
             self.symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()}
             self.size = elf.get_section_by_name('.symtab').get_symbol_by_name('answer')[0]['st_size']
-        uc.hook_add(UC_HOOK_CODE, self.count)
+        if count:
+            uc.hook_add(UC_HOOK_CODE, self.count)
 
     def count(self, *_):
         self.instructions += 1

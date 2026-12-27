@@ -30,7 +30,7 @@ struct search_state {
     /* The first trees see the most windows. Scale their offsets once per level. */
     int16_t offsets[SEARCH_CACHE][64][2];
     struct search_peak peaks[SEARCH_PEAKS];
-    unsigned count,remaining,life,phase;
+    unsigned count,remaining,life,phase,borrowed;
     struct subject_patch seed;
     struct face_hit face;
 };
@@ -315,6 +315,21 @@ static int search_verify(struct search_state *s,const uint8_t *frame,int x,int y
            search_side_score(s,center,p->size)>=3*SEARCH_Q;
 }
 
+/* A neural box has no cascade peak to recheck. Give it at most three
+ * template matches, then return to a fresh independent search. */
+static void search_seed(struct search_state *s,const uint8_t *frame,const struct face_hit *box,
+                        unsigned borrowed)
+{
+    s->borrowed=borrowed;
+    s->face=*box;
+    s->seed.x=box->x;
+    s->seed.y=box->y;
+    s->seed.side=subject_patch_limit(box->width,16,40);
+    s->life=0;
+    if (subject_patch_sample(frame,s->seed.x,s->seed.y,s->seed.side,s->seed.pixels))
+        s->life=(borrowed ? SEARCH_VERIFY_INTERVAL : SEARCH_RESCAN_INTERVAL)-1;
+}
+
 /* Caller invalidates life on mode, focus, area, ROI or timing discontinuity.
  * Move the sampling centre but keep the original template to limit drift.
  * Always rescan on a failed match. Never reuse the previous eye points. */
@@ -340,17 +355,13 @@ static int search_face(struct search_state *s,const uint8_t *frame,
         }
         s->life=0;
     }
+    s->borrowed=0;
     if (!search_scan(s,frame,roi,box)) {
         s->phase=(s->phase+1)&3;
         return SEARCH_MISS;
     }
     s->phase=0;
-    s->face=*box;
-    s->seed.x=box->x;
-    s->seed.y=box->y;
-    s->seed.side=subject_patch_limit(box->width,16,40);
-    if (subject_patch_sample(frame,s->seed.x,s->seed.y,s->seed.side,s->seed.pixels))
-        s->life=SEARCH_RESCAN_INTERVAL-1;
+    search_seed(s,frame,box,0);
     return SEARCH_FOUND;
 }
 
@@ -385,6 +396,36 @@ static int search_recenter(const uint8_t *frame,const struct face_hit *box,
     return pair_select(frame,work,gate,&score,pts,1,pair);
 }
 
+/* A turned head can put both eyes on one side of a neural head box.
+ * Test two shifted centres only after the usual crops and anchor fail.
+ * Both measured peaks must pass the texture, separation, roll, face
+ * bounds and aligned-pair checks. */
+static int search_turn(const uint8_t *frame,const struct face_hit *box,
+                       const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
+                       int gate,struct ridge_workspace *work,struct ridge_peak pair[2])
+{
+    int width=box->width;
+    if (width<24 || width>144) return 0;
+    int w=subject_patch_limit((70*width+50)/100,24,128);
+    int h=subject_patch_limit((int)box->height,1,(w*14+5)/10);
+    int dx=(15*width+50)/100;
+    int y=(int)box->y+(8*width+50)/100;
+    struct ridge_peak pts[2][2];
+    int scores[2];
+    for (int i=0;i<2;++i) {
+        int x=(int)box->x+(i ? dx : -dx);
+        scores[i]=ridge_pair(frame,x,y,w,h,roi,table,work,pts[i]);
+        if (scores[i]<gate*4/5) {
+            scores[i]=-32768;
+            continue;
+        }
+        for (int k=0;k<2;++k)
+            if (2*subject_patch_abs(pts[i][k].x-(int)box->x)>=width ||
+                2*subject_patch_abs(pts[i][k].y-(int)box->y)>=(int)box->height) scores[i]=-32768;
+    }
+    return pair_select(frame,work,gate,scores,pts,2,pair);
+}
+
 /* Only report a visible eye if two distinct crops agree on its position
  * within 5% of face width. Never mirror a point onto the occluded side. */
 static int search_single(const struct face_hit *box,const struct ridge_peak peaks[3][2],
@@ -417,7 +458,8 @@ static int search_single(const struct face_hit *box,const struct ridge_peak peak
 /* Return an eye mask. Only the indicated slots have valid coordinates.
  * Keep 16–19 px faces for tracking. A 20–23 px face needs the verifier. */
 #define SEARCH_EYE_MASK 1
-static int search_eyes(const uint8_t *frame,const struct face_hit *box,
+#define SEARCH_BOX_ORIGIN 1
+static int search_eyes(const uint8_t *frame,const struct face_hit *box,int borrowed,
                        const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
                        int gate,struct ridge_workspace *work,struct ridge_peak pair[2])
 {
@@ -426,16 +468,19 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,
 #else
     if (box->width<24) return 0;
 #endif
-    static const int percent[]={90,80,105};
+    /* Verified neural boxes include more of the head. Sample a narrower
+     * eye band lower down without changing the AF box or tracking seed. */
+    static const uint8_t percent[2][3]={{90,80,105},{90,70,95}};
+    static const uint8_t down[2][3]={{0,4,0},{0,10,6}};
     struct ridge_peak candidates[3][2];
     int score[3],width=(int)box->width;
 #ifndef Z72_PEOPLE_PAIR
     int best=0;
 #endif
     for (int i=0;i<3;++i) {
-        int w=subject_patch_limit((width*percent[i]+50)/100,24,128);
+        int w=subject_patch_limit((width*percent[!!borrowed][i]+50)/100,24,128);
         int h=subject_patch_limit((int)box->height,1,(w*14+5)/10);
-        int y=(int)box->y+(i==1 ? (width+12)/25 : 0);
+        int y=(int)box->y+(width*down[!!borrowed][i]+50)/100;
 #ifdef Z72_PEOPLE_PAIR
         score[i]=ridge_candidates(frame,box->x,y,w,h,roi,table,work,candidates[i],1);
         /* Strong peaks already passed geometry, texture and ROI checks. */
@@ -452,7 +497,8 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,
     }
 #ifdef Z72_PEOPLE_PAIR
     if (pair_select(frame,work,gate,score,candidates,3,pair) ||
-        search_recenter(frame,box,roi,table,gate,work,candidates,pair)) return 3;
+        search_recenter(frame,box,roi,table,gate,work,candidates,pair) ||
+        (borrowed && search_turn(frame,box,roi,table,gate,work,pair))) return 3;
     return search_single(box,candidates,pair);
 #else
     if (score[best]<gate) {

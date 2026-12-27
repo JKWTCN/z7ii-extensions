@@ -168,7 +168,7 @@ static int locate(const unsigned char *image,const struct people_result *result,
     const struct subject_patch *seed=&result->seed;
     int wide=from->area==Z72_SUBJECT_AF_WIDE;
 #ifdef Z72_PEOPLE_SEARCH
-    if ((from->epoch&PEOPLE_MODE_MASK)==PEOPLE_SEARCH) wide=1;
+    if ((from->epoch&PEOPLE_MODE_MASK)>=PEOPLE_SEARCH) wide=1;
 #endif
     if (!wide && same_patch(image,result,box)) return 1;
     if (!seed->side || !subject_patch_track(image,seed,0,0,0,wide ? 8 : 4,&m))
@@ -288,14 +288,22 @@ static int find_person(struct people_sample *job,const unsigned char *input,
                        struct eye_pair *eyes,unsigned *eye_mask,int *have_eyes)
 {
     struct z72_subject_af_hit hit;
-    *have_eyes=0;
-    *eye_mask=0;
+    if (eyes) {
+        *have_eyes=0;
+        *eye_mask=0;
+    }
     INC(head_runs);
-    int found=z72_subject_af_peer_infer(Z72_SUBJECT_AF_PEOPLE,input,&job->roi,job->epoch,peer_current,&hit);
+    /* A null eye destination requests only a verified box on either CPU. */
+#if defined(Z72_PEOPLE_SEARCH) && defined(Z72_BIRD_S4)
+    int found=z72_subject_af_peer_infer_with_data(Z72_SUBJECT_AF_PEOPLE,input,&job->roi,job->epoch,
+                                                  eyes ? 0 : PEOPLE_TS_BOX_TAG,peer_current,&hit);
+#else
+    int found=eyes ? z72_subject_af_peer_infer(Z72_SUBJECT_AF_PEOPLE,input,&job->roi,job->epoch,peer_current,&hit) : -1;
+#endif
     if (found<0) {
         if (!current(job) || !claim_local()) return 0;
         INC(local_frames);
-        *have_eyes=1;
+        if (eyes) *have_eyes=1;
         int ok=people_twostage_detect(input,&job->roi,&job->box,eyes,eye_mask);
         STORE(local_busy,0);
         return ok;
@@ -307,6 +315,7 @@ static int find_person(struct people_sample *job,const unsigned char *input,
     INC(peer_hits);
 #ifdef Z72_BIRD_S4
     const struct z72_subject_af_work *work=z72_subject_af_people_work();
+    if (!eyes) return work->tag==PEOPLE_TS_BOX_TAG;
     if (work->tag==PEOPLE_TS_TAG) {
         *eye_mask=unpack_eyes(work,eyes);
         *have_eyes=1;
@@ -319,7 +328,7 @@ static int find_person(struct people_sample *job,const unsigned char *input,
 static struct portrait_duration ridge_time;
 static u32 ridge_hits,ridge_frames,ridge_native_skipped;
 
-static int ridge_eyes(struct people_result *next,const unsigned char *pixels)
+static int ridge_eyes(struct people_result *next,const unsigned char *pixels,int borrowed)
 {
     /* Full-frame and native-face lanes may overlap on a mode change. */
     static struct ridge_workspace work[2];
@@ -329,9 +338,11 @@ static int ridge_eyes(struct people_result *next,const unsigned char *pixels)
     u32 start=z72_subject_af_tick();
     int accepted;
 #ifdef Z72_PEOPLE_SEARCH
-    if ((next->sample.epoch&PEOPLE_MODE_MASK)==PEOPLE_SEARCH)
-        accepted=search_eyes(pixels,box,&next->sample.roi,ridge_weights,RIDGE_GATE,scratch,pair);
+    if ((next->sample.epoch&PEOPLE_MODE_MASK)>=PEOPLE_SEARCH)
+        accepted=search_eyes(pixels,box,borrowed,&next->sample.roi,ridge_weights,RIDGE_GATE,scratch,pair);
     else
+#else
+    (void)borrowed;
 #endif
         accepted=ridge_pair(pixels,box->x,box->y,box->width,box->height,&next->sample.roi,
                             ridge_weights,scratch,pair)>=RIDGE_GATE ? 3 : 0;
@@ -356,6 +367,22 @@ static int same_roi(const struct z72_subject_af_roi *a,const struct z72_subject_
 #ifdef Z72_PEOPLE_SEARCH
 static struct portrait_duration scan_time;
 static u32 search_tracks,search_verified,search_limits;
+static u32 fallback_runs,fallback_boxes,fallback_tracks;
+
+static int fallback_face(struct people_sample *job,const unsigned char *pixels)
+{
+    unsigned gain=portrait_gain(portrait_scene_mean(pixels));
+    unsigned char curve[256];
+    if (gain!=256u) portrait_curve(curve,gain);
+    const unsigned char *input=portrait_input(pixels,gain==256u ? 0 : curve);
+    if (!peer_current(job->epoch)) return 0;
+    INC(fallback_runs);
+    u32 start=z72_subject_af_tick();
+    int found=find_person(job,input,0,0,0);
+    record_duration(&detection,z72_subject_af_tick()-start);
+    return found && peer_current(job->epoch) && box_valid(&job->box) &&
+           z72_subject_af_contains(&job->roi,job->box.x,job->box.y);
+}
 
 static void search_refresh(struct people_result *next,const unsigned char *pixels)
 {
@@ -380,14 +407,20 @@ static void search_refresh(struct people_result *next,const unsigned char *pixel
         record_duration(&scan_time,z72_subject_af_tick()-start);
         if (state.remaining<SEARCH_TREES) INC(search_limits);
     }
-    if (!found || !box_valid(box) || z72_subject_af_tick()-job->tick>MAX_AGE_MS ||
-        !patch(pixels,box,next->patch)) {
+    if (z72_subject_af_tick()-job->tick>MAX_AGE_MS) {
         state.life=0;
         return;
     }
+    if (!found || !box_valid(box) || !patch(pixels,box,next->patch)) {
+        state.life=0;
+        if ((job->epoch&PEOPLE_MODE_MASK)!=PEOPLE_FACE_FALLBACK ||
+            !fallback_face(job,pixels) || !patch(pixels,box,next->patch)) return;
+        search_seed(&state,pixels,box,1);
+        INC(fallback_boxes);
+    } else if (state.borrowed) INC(fallback_tracks);
     next->valid=1; /* A confident face survives an uncertain or occluded eye pair. */
     seed_head(pixels,next);
-    if (job->want_eyes) ridge_eyes(next,pixels);
+    if (job->want_eyes) ridge_eyes(next,pixels,state.borrowed);
 }
 #endif
 
@@ -399,7 +432,7 @@ static void portrait_refresh(struct people_result *next,const unsigned char *pix
 #ifdef Z72_PEOPLE_RIDGE
     u32 mode=job->epoch&PEOPLE_MODE_MASK;
 #ifdef Z72_PEOPLE_SEARCH
-    if (mode==PEOPLE_SEARCH) {
+    if (mode>=PEOPLE_SEARCH) {
         search_refresh(next,pixels);
         return;
     }
@@ -407,7 +440,7 @@ static void portrait_refresh(struct people_result *next,const unsigned char *pix
     if (mode>=PEOPLE_RIDGE && job->is_face && job->known_x<0 &&
         ridge_in_bounds(box->x,box->y,box->width,box->height) &&
         z72_subject_af_contains(&job->roi,box->x,box->y)) {
-        if (!patch(pixels,box,next->patch) || ridge_eyes(next,pixels)) return;
+        if (!patch(pixels,box,next->patch) || ridge_eyes(next,pixels,0)) return;
         have_patch=1;
     }
     /* Never call either neural stage in the isolation test, even on a miss. */
@@ -450,6 +483,10 @@ static void refresh_stats(struct z72_diagnostic_log *log)
                       mode==PEOPLE_RIDGE ? "people_twostage_ridge" : "people_twostage";
 #ifdef Z72_PEOPLE_SEARCH
     if (mode==PEOPLE_SEARCH) model="cascade_ridge";
+    if (mode==PEOPLE_FACE_FALLBACK) model="cascade_ridge_fallback";
+    z72_diagnostics_u32(log,"fallback_runs",LOAD(fallback_runs));
+    z72_diagnostics_u32(log,"fallback_boxes",LOAD(fallback_boxes));
+    z72_diagnostics_u32(log,"fallback_tracks",LOAD(fallback_tracks));
     z72_diagnostics_u32(log,"scan_runs",LOAD(scan_time.runs));
     z72_diagnostics_u32(log,"scan_total_ms",LOAD(scan_time.total));
     z72_diagnostics_u32(log,"scan_max_ms",LOAD(scan_time.max));
@@ -694,7 +731,7 @@ static void people_supplement(u32 job,u32 focus,u32 area)
 #ifdef Z72_PEOPLE_SEARCH
     /* Ignore every native candidate, including on a miss. Do not mutate
      * the job until the frame owner, format, stage and area are validated. */
-    int independent=(epoch&PEOPLE_MODE_MASK)==PEOPLE_SEARCH;
+    int independent=(epoch&PEOPLE_MODE_MASK)>=PEOPLE_SEARCH;
     if (independent) faces=0;
 #endif
 #ifdef Z72_PEOPLE_RIDGE

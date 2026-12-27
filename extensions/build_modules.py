@@ -312,7 +312,7 @@ def main():
     except (inline_hooks.HookConflict, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:
-        slave, slave_report = build_slave()
+        slave, slave_report = build_slave(people_face_search=args.people_face_cascade is not None)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("xb") as output:
         output.write(image)
@@ -325,7 +325,9 @@ def main():
         print(f"{args.slave_output} ({len(slave)} bytes, BSS {slave_report['bss_bytes']} bytes)")
 
 
-def build_slave(*, defines=("Z72_BIRD_S4",)):
+def build_slave(*, defines=("Z72_BIRD_S4",), people_face_search=False):
+    if people_face_search:
+        defines = (*defines, "Z72_PEOPLE_SEARCH")
     plugins = EXTENSIONS / "plugins"
     with tempfile.TemporaryDirectory(prefix="z72-slave-models-") as temp:
         registry = Path(temp) / "slave_models.c"

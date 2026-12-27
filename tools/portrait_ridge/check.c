@@ -85,6 +85,21 @@ static void check_search(void)
         assert(!search_face(&s, frame, &full, &box) && s.remaining==SEARCH_BUDGET);
         assert(s.phase==(i&3) && !s.life);
     }
+    /* A borrowed box must expire before rechecking any stale cascade peak. */
+    box=(struct face_hit){192,128,48,60,0};
+    search_seed(&s,frame,&box,1);
+    assert(!s.life);
+    for (int y=0;y<256;++y)
+        for (int x=0;x<384;++x) frame[y*384+x]=(uint8_t)(x*17+y*23+x*y);
+    search_seed(&s,frame,&box,1);
+    assert(s.borrowed && s.life==3);
+    for (int i=0;i<3;++i) {
+        assert(search_face(&s,frame,&full,&box)==SEARCH_TRACKED);
+        assert(s.borrowed && s.remaining==SEARCH_BUDGET);
+    }
+    assert(!s.life);
+    memset(frame,0,sizeof(frame));
+    assert(!search_face(&s,frame,&full,&box) && !s.borrowed && s.phase==1);
     /* A shaded, a midtone and a sunlit subject in the same frame. */
     for (int y=0; y<256; ++y)
         for (int x=0; x<384; ++x)
@@ -120,7 +135,7 @@ static void check_search(void)
     s.count=0;
     search_insert(&s,192,128,18,6*SEARCH_Q);
     assert(search_box(&s,&full,&box) && box.width==16);
-    assert(!search_eyes(frame,&box,&full,table,0,&work,pair));
+    assert(!search_eyes(frame,&box,0,&full,table,0,&work,pair));
     s.remaining=SEARCH_TREES-1;
     assert(!search_refine(&s,frame,&full,&box) && s.remaining==SEARCH_TREES-1);
     unsigned state=27;
@@ -152,7 +167,8 @@ static void check_search(void)
         (void)search_shape(frame+y*384+x,side);
         (void)search_verify(&s,frame,box.x,box.y);
         assert(s.remaining<SEARCH_BUDGET);
-        (void)search_eyes(frame,&box,&full,table,3166,&work,pair);
+        for (int borrowed=0;borrowed<=1;++borrowed)
+            (void)search_eyes(frame,&box,borrowed,&full,table,3166,&work,pair);
         s.count=0;
         search_insert(&s,x,y,side,SEARCH_Q);
         unsigned before=s.remaining;

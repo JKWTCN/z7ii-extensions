@@ -2,11 +2,13 @@
 
 **Experimental, for research use.** The [ridge6 independent search](ASYMMETRY.md) retries unevenly lit faces, adjusts the eye crop for an off-centre face and can return a single visible eye. On 3,466 normally lit portraits correct pairs rose from 2,770 to 2,929 and frames with a wrong eye rose from 105 to 128. The **v0.46.0** neural reference produced 2,942 correct pairs and 197 frames with a wrong eye. Use **Enable** for normal operation.
 
-The [original independent tracker](SEARCH.md), [pair verifier](PAIRS.md) and [ridge5 acquisition](ACQUISITION.md) reports use the earlier v0.45.0 reference. The new [screen replay](ASYMMETRY.md#first-minute-replay) still shows a substantial neural advantage in eye proposals, especially under backlighting. A proposal alone cannot establish focus.
+**[Proto + NN face backup](FALLBACK.md)** adds a sixth photo option. It runs the neural face detector only when the independent tracker and search have no usable face. Every eye comes from the prototype. With tracking on the one-minute replay, eye proposals rose from 321 to 419 of 616 frames. The full-frame neural reference returned eyes on 438. On labeled portraits, correct pairs rose from 2,929 to 3,000 and wrong-eye frames rose from 128 to 144.
+
+The [original independent tracker](SEARCH.md), [pair verifier](PAIRS.md) and [ridge5 acquisition](ACQUISITION.md) reports use the earlier v0.45.0 reference. The [ridge6 replay](ASYMMETRY.md#first-minute-replay) shows where the independent detector loses backlit faces. A proposal alone cannot establish focus.
 
 The earlier v0.45.0 **Enable + eye prototype** test covers a single frame in which Nikon has found one face and neither eye. On 3,466 held-out face crops the fraction with two correct eye proposals rose from **68.52% to 82.37%**. The test used face boxes from another detector. There are no camera measurements of focus, tracking, power or battery life for this change.
 
-The prototype is integrated into the [People AF worker](../../extensions/plugins/people_af/people.c) based on [v0.46.0 at 0912623](https://github.com/JKWTCN/z7ii-extensions/tree/0912623e351ef8ea5544fb4469b23a6789803601). A build with `--people-ridge-weights` includes the scorer and two extra choices. Adding `--people-face-cascade` enables the fifth choice. Adding `--people-pair-weights` changes eye selection only in that fifth choice. The ordinary build retains the original two choices. Older branches with `portrait_fpn16_full_dim_refit` have a different eye model and worker.
+The prototype is integrated into the [People AF worker](../../extensions/plugins/people_af/people.c) based on [v0.46.0 at 0912623](https://github.com/JKWTCN/z7ii-extensions/tree/0912623e351ef8ea5544fb4469b23a6789803601). A build with `--people-ridge-weights` includes the scorer and two extra choices. Adding `--people-face-cascade` enables choices five and six. Adding `--people-pair-weights` enables the pair verifier in both. Build and install the matching companion module for the new box-only request. The ordinary build retains the original two choices. Older branches with `portrait_fpn16_full_dim_refit` have a different eye model and worker.
 
 See the original v0.45.0 [replay counts](results/replay.json) and [ARM measurements](results/arm.json). The results contain aggregate numbers only.
 
@@ -21,8 +23,9 @@ In photo AF-S or AF-C, select a [People AF area](../../docs/enhanced-face-detect
 | Enable + eye prototype | 2 | Try ridge on a single face lacking both eyes. Keep Nikon's eyes and use the regular neural path on misses. |
 | Prototype eyes only (Prototype only in the four-choice build) | 3 | Use Nikon's single face box as a moving crop. Clear both native eye slots and skip both neural stages. A rejected pair leaves the face without eye points. With zero or multiple faces, submit no candidates. |
 | Prototype face + eyes | 4 | Ignore native detections on valid jobs. Search the active area for one face. With the verifier, try one or both eyes from 20 pixels wide. Otherwise try a pair from 24 pixels. Keep the face on a miss. Skip both neural stages, including after a face miss. |
+| Proto + NN face backup | 5 | Start with the same independent search. On a face miss, request a verified neural head or face box and try the prototype on the original pixels. Suppress Nikon coordinates and skip neural eye inference. Keep a verified face when no eyes qualify. |
 
-**Prototype eyes only** isolates the eye locator. **Prototype face + eyes** also isolates the face detector. Nikon still runs its face detector and controls tracking and the lens. Both isolation modes suppress native eyes even when they were correct. Select **Enable** after testing. The parent row shows ON for all enabled modes. Reopen it to check the selected mode.
+**Prototype eyes only** isolates the eye locator. **Prototype face + eyes** also isolates the face detector. Nikon still runs its face detector and controls tracking and the lens. The three options that use prototype eyes exclusively suppress native eyes even when they were correct. Select **Enable** after testing. The parent row shows ON for all enabled modes. Reopen it to check the selected mode.
 
 On the LCD or EVF, a short **12 × 4 bar** above the selected eye box marks a prototype eye. Near the top edge the bar moves below the box. It uses the [existing subject-box overlay](../../extensions/plugins/subject_boxes/display.c) and leaves the focus colour and selection arrows unchanged. The worker must have written the eye to the AF job. The selected eye must match within two luma pixels in the same AF area and settings generation, within 180 ms of capture. A new job clears the previous indication. If the match fails, the bar would clip or the rectangle list is full, the overlay omits it. The bar indicates the eye source only. It does not confirm focus.
 
@@ -98,7 +101,7 @@ The ridge2 main feature file grew by 4,196 B, including 4,160 B of image growth.
 
 ## Reproduce from the repository root
 
-For the current five-choice build, follow the [acquisition instructions](ACQUISITION.md#reproduction) after preparing the inputs below.
+For the six-choice build, follow the [face fallback instructions](FALLBACK.md#reproduction) after preparing the inputs below.
 
 The run used Python 3.12, NumPy 2.5.5, Pillow 13.0.0, Unicorn 2.1.4 and pyelftools 0.33. Use LLVM Clang and `ld.lld` on PATH. The upstream contributor used LLVM 20.1.8. The v0.46.0 build used LLVM 20.1.8. The earlier v0.45.0 A/B build used Apple Clang 21 and LLD 22.1.2. Both earlier card builds disabled Clang 21's `-Wunterminated-string-initialization` diagnostic for existing fixed-width menu settings. The main feature link used `--defsym=__aeabi_memclr=__aeabi_memclr4` for a compiler-generated call in the existing Flexible Color menu. The SDK implements that symbol with a byte loop in `extensions/sdk/core/runtime.c`. No SDK implementation changed.
 
@@ -138,7 +141,7 @@ The separate [menu and overlay replay](ui_check.py) reads an original local C 1.
 
 For project data, `fit.py` also accepts a directory of NumPy arrays produced by upstream `tools/people_twostage/prepare.py`. It uses two-visible-eye rows from `train_pos`, reserving every tenth frame for calibration. Replay can use an independent labelled archive or the directory's `val_wf` arrays when eye coordinates are present. Box-only WIDER validation annotations cannot score eye locations. This option was checked on a small fixture. The labelled human-eye metrics above all use CUHK.
 
-The single-flag example below builds the four-choice test. For all five choices use the [three trial flags](PAIRS.md#reproduction) with the same fitted files as [ridge6](ASYMMETRY.md#reproduction). Use a clean copy of this branch for the trial. Give the copy a distinct version so the displayed version and packaged `VERSION` agree. The build flag takes a trusted C header generated by `fit.py` and copies it to a temporary build directory. Omitting the flag compiles out the experiment. The [packager](../../tools/build_ad_card_host.py) produces separate card directories for the control and trial.
+The single-flag example below builds the four-choice test. For all six choices use the [three trial flags](PAIRS.md#reproduction) with the same fitted files as [ridge6](ASYMMETRY.md#reproduction). Use a clean copy of this branch for the trial. Give the copy a distinct version so the displayed version and packaged `VERSION` agree. The build flag takes a trusted C header generated by `fit.py` and copies it to a temporary build directory. Omitting the flag compiles out the experiment. The [packager](../../tools/build_ad_card_host.py) produces separate card directories for the control and trial.
 
 ```sh
 mkdir -p "$r/trial"
@@ -148,7 +151,7 @@ python - "$r/trial/extensions/sdk/core/version.h" <<'PY'
 from pathlib import Path
 import sys
 header = Path(sys.argv[1])
-header.write_text(header.read_text().replace('"v0.46.0"', '"v0.46.0-ridge6"'))
+header.write_text(header.read_text().replace('"v0.46.0"', '"v0.46.0-ridge7"'))
 PY
 build_card() {
   src="$1"
@@ -167,8 +170,9 @@ build_card "$r/trial" --people-ridge-weights "$r/model/ridge_weights.h"
 
 Use a Z 7II already running the [1.70-r5 host](../../docs/card-installation.md). Back up the card files first. Use the four final card BINs together, never the intermediate feature images. Follow the project instructions for shutdown, card changes and restoring the original files. No camera, card or host firmware was modified during this experiment.
 
-1. Confirm the displayed version and loading card. In either trial build, compare **Enable → Enable + eye prototype → Enable + eye prototype → Enable** with the same lens, light, AF settings, display brightness and scene. Use **Prototype eyes only** separately to isolate the eye locator. Compare **Prototype face + eyes** on ridge5 and ridge6 to test acquisition and single-eye recovery. Check the bar and selected eye on both LCD and EVF.
+1. Confirm the displayed version and loading card. In either trial build, compare **Enable → Enable + eye prototype → Enable + eye prototype → Enable** with the same lens, light, AF settings, display brightness and scene. Use **Prototype eyes only** separately to isolate the eye locator. Compare **Prototype face + eyes** and **Proto + NN face backup** on the same six-choice build to isolate the fallback. Check the bar and selected eye on both LCD and EVF.
 2. Include a stationary portrait with no native eye, motion, a single eye behind glasses, a turn away, edge crossings and pets. Also include a no-face interval. Record first correct eye acquisition, wrong-side locks, lost frames and focused-eye sharpness. Avoid relying on displayed boxes alone.
-3. Export the camera log before and after each run. Read deltas under `[people_af]`. The combined mode reports `model=people_twostage_ridge`. Compare `ridge_runs`, `ridge_hits`, `ridge_frames`, `ridge_total_ms` and `ridge_max_ms`. A hit means the scorer accepted a pair. A frame means the extension wrote at least one prototype eye to an AF job. A pair can be reused on several jobs. Neither counter measures lens focus.
+3. Export the camera log before and after each run. Read deltas under `[people_af]`. The combined mode reports `model=people_twostage_ridge`. Compare `ridge_runs`, `ridge_hits`, `ridge_frames`, `ridge_total_ms` and `ridge_max_ms`. A hit means the scorer accepted at least one eye. A frame means the extension wrote at least one prototype eye to an AF job. A pair can be reused on several jobs. Neither counter measures lens focus.
 4. In `model=ridge_only`, `ridge_native_skipped` counts single-face jobs where Nikon eyes were removed. After any previous work drains, `head_runs` and `eye_runs` should stay flat. A rejected crop should have no new eye points. Check transitions back to **Enable** and **Disable**.
-5. Compare energy in Wh during equal-duration repeated runs using a suitable external power meter. Keep the power source, temperature, stabilization, EVF/LCD, recording state and scene schedule fixed. Report variance and the fraction of time the shortcut ran. When Nikon supplies both eyes or no face at all, the combined mode offers no saving from the new scorer.
+5. In **Proto + NN face backup**, look for `model=cascade_ridge_fallback`. Compare changes in `fallback_runs`, `fallback_boxes` and `fallback_tracks`. A verified neural box can contribute up to three successful tracking reuses. After earlier work drains, `eye_runs` should stay flat. Compare the selected eye with the scene.
+6. Compare energy in Wh during equal-duration repeated runs using a suitable external power meter. Keep the power source, temperature, stabilization, EVF/LCD, recording state and scene schedule fixed. Report variance and the fraction of time the shortcut ran. When Nikon supplies both eyes or no face at all, the combined mode offers no saving from the new scorer.

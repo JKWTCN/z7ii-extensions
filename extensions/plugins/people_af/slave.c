@@ -37,10 +37,19 @@ __attribute__((visibility("hidden"))) int z72_people_af_infer(
         return eye_mask != 0;
     }
 #endif
-    if (!people_twostage_detect(pixels, roi, &box, &eyes, &eye_mask)) return 0;
-#ifdef Z72_BIRD_S4
-    report_eyes(&eyes, eye_mask, 0);
+#if defined(Z72_PEOPLE_SEARCH) && defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+    if (request->source_tick == PEOPLE_TS_BOX_TAG) {
+        if (!people_twostage_detect(pixels, roi, &box, 0, 0)) return 0;
+        const struct z72_subject_af_work work = {.tag = PEOPLE_TS_BOX_TAG};
+        z72_subject_af_report_work(&work);
+    } else
 #endif
+    {
+        if (!people_twostage_detect(pixels, roi, &box, &eyes, &eye_mask)) return 0;
+#ifdef Z72_BIRD_S4
+        report_eyes(&eyes, eye_mask, 0);
+#endif
+    }
     *hit = (struct z72_subject_af_hit){
         z72_subject_af_fraction(box.x, 384), z72_subject_af_fraction(box.y, 256),
         z72_subject_af_fraction(box.width, 384), z72_subject_af_fraction(box.height, 256)
