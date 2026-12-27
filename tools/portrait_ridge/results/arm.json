@@ -1,0 +1,48 @@
+{
+  "cortex-a9": {
+    "checked": 85,
+    "a9_fast_checks": 42,
+    "peak_stack_touched": 776,
+    "original": {
+      "n": 40,
+      "skipped": 23,
+      "baseline": 1866334,
+      "hybrid": 980701,
+      "savings_pct": 47.45,
+      "fast_mean": 163904,
+      "max_extra": 192540
+    },
+    "quarter": {
+      "n": 40,
+      "skipped": 19,
+      "baseline": 1961686,
+      "hybrid": 929029,
+      "savings_pct": 52.64,
+      "fast_mean": 163622,
+      "max_extra": 192365
+    }
+  },
+  "cortex-a7": {
+    "checked": 85,
+    "a9_fast_checks": 0,
+    "peak_stack_touched": 772,
+    "original": {
+      "n": 40,
+      "skipped": 23,
+      "baseline": 1862789,
+      "hybrid": 968280,
+      "savings_pct": 48.02,
+      "fast_mean": 163891,
+      "max_extra": 166893
+    },
+    "quarter": {
+      "n": 40,
+      "skipped": 19,
+      "baseline": 1958593,
+      "hybrid": 918750,
+      "savings_pct": 53.09,
+      "fast_mean": 163609,
+      "max_extra": 166722
+    }
+  }
+}
