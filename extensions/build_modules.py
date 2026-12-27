@@ -225,7 +225,7 @@ def build_wireless(directory):
                       for _, _, names in units for name in names)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, people_ridge_weights=None):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
     if "z72_pixel_merge" in FEATURES:
@@ -240,6 +240,10 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
         defines = (*defines, "Z72_SKIN_SOFTENING")
     with tempfile.TemporaryDirectory(prefix="z72-feature-registry-") as temp:
         directory = Path(temp)
+        if people_ridge_weights is not None:
+            # Keep locally trained coefficients out of the source tree and release builds.
+            (directory / "ridge_weights.h").write_bytes(people_ridge_weights.read_bytes())
+            defines = (*defines, "Z72_PEOPLE_RIDGE")
         if "z72_open_gate_playback" in FEATURES:
             preview = (EXTENSIONS / "plugins/movie_open_gate/playback_preview.udta").read_bytes()
             rows = (", ".join(f"0x{value:02x}" for value in preview[i:i + 16])
@@ -277,11 +281,13 @@ def main():
     parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
     parser.add_argument("--menu-scroll-trace", action="store_true",
                         help="Test builds only: log menu scrolling to CSV on the module SD card")
+    parser.add_argument("--people-ridge-weights", type=Path, metavar="HEADER",
+                        help="Add the People AF eye prototype to a test build using fit.py's ridge_weights.h")
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build(menu_scroll_trace=args.menu_scroll_trace)
+        image, report = build(menu_scroll_trace=args.menu_scroll_trace, people_ridge_weights=args.people_ridge_weights)
     except inline_hooks.HookConflict as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:

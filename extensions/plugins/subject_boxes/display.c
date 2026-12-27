@@ -4,6 +4,10 @@
 #include "inline_call.h"
 #include "settings.h"
 #include "subject_af.h"
+#ifdef Z72_PEOPLE_RIDGE
+#include "../people_af/people.h"
+#include "subject_af_face.h"
+#endif
 
 typedef z72_u32 u32;
 typedef unsigned char byte;
@@ -294,6 +298,22 @@ static void add_neighbor(const struct subject *subject,struct region active)
     }
 }
 
+#ifdef Z72_PEOPLE_RIDGE
+static int ridge_bar(struct rectangle *bar,struct rectangle stock,struct region eye,
+                     const struct corners *clip,byte color)
+{
+    if ((display_frame.mode>>3)!=Z72_FACE_PEOPLE ||
+        !people_af_ridge_eye(display_frame.mode&AREA_MASK,LOAD(tick_live),eye.x,eye.y,
+                             display_frame.width,display_frame.height)) return 0;
+    /* Native focus strokes form a small dash. Stay outside the eye box. */
+    int x=stock.x+(stock.w-12)/2,y=stock.y-7;
+    if (y<clip->top) y=stock.y+stock.h+3;
+    if (x<clip->left || x+12>clip->right || y<clip->top || y+4>clip->bottom) return 0;
+    *bar=(struct rectangle){x,y,12,4,color,0,0};
+    return 1;
+}
+#endif
+
 static u32 build_boxes(struct rectangle *rects,struct rectangle stock,const byte *packet,
                        const struct corners *origin,const struct corners *clip,
                        const struct z72_subject_af_roi *roi,u32 *arrows)
@@ -304,6 +324,9 @@ static u32 build_boxes(struct rectangle *rects,struct rectangle stock,const byte
     u32 palette=LOAD(palette_live);
     byte gray=(byte)palette,yellow=(byte)(palette>>8);
     int eye=display_frame.eye>=1u && display_frame.eye<=2u ? (int)display_frame.eye-1 : -1;
+#ifdef Z72_PEOPLE_RIDGE
+    int eye_selected=1;
+#endif
     if (eye<0 || !selected->eye[eye].w) {
         int x=(HALF(packet,0xc0)+HALF(packet,0xc4))/2;
         int y=(HALF(packet,0xc2)+HALF(packet,0xc6))/2;
@@ -315,6 +338,14 @@ static u32 build_boxes(struct rectangle *rects,struct rectangle stock,const byte
             int score=__builtin_abs(e.x-x)+__builtin_abs(e.y-y);
             if (score<distance) { distance=score; eye=i; }
         }
+#ifdef Z72_PEOPLE_RIDGE
+        /* The nearest eye can anchor a secondary box, but the stock target
+         * may still be the head. Only mark an inferred eye under the cursor. */
+        if (eye>=0) {
+            struct region e=selected->eye[eye];
+            eye_selected=2*__builtin_abs(e.x-x)<=e.w && 2*__builtin_abs(e.y-y)<=e.h;
+        }
+#endif
     }
     struct region anchor=eye<0 ? selected->parent : selected->eye[eye];
     struct rectangle other;
@@ -341,6 +372,11 @@ static u32 build_boxes(struct rectangle *rects,struct rectangle stock,const byte
         }
     }
     if (second) rects[total++]=other;
+#ifdef Z72_PEOPLE_RIDGE
+    /* Never displace a candidate or the last (selected) rectangle. */
+    if (eye>=0 && eye_selected && total<DRAW_COUNT-1 &&
+        ridge_bar(&rects[total],stock,anchor,clip,yellow)) ++total;
+#endif
     rects[total++]=stock;
     return total;
 }

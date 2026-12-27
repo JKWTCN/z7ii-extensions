@@ -2,6 +2,8 @@
 
 在照片拍摄菜单底部选择「增强人脸识别」，使用原厂 ON/OFF 子菜单。首次使用时为 ON。保存后的选择随加载卡保留，配置文件名为 `PEOPLEAF.CFG`。FAT32 卡使用 `Z72EXT`，exFAT 卡使用 `EXTENSIONS`。 [配置目录](quick-start.md#配置目录)
 
+仅[人眼原型测试版](../tools/portrait_ridge/README.md)增加两个选项。「启用 + 眼部识别原型」在原厂给出单张脸但未找到眼睛时先试原型，置信度不足时回退到原有网络。「仅使用原型」只借用原厂单人脸框，清除原厂眼点，跳过两个神经网络阶段。原型未通过检查时不补眼，多人脸帧不提交候选。眼框上方或下方的短横线表示该眼点来自原型。选择「启用」恢复常规模式。
+
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
 
 v0.44.0 使用两阶段定点人物模型。原厂没有给出脸框时，第一阶段找人头和人脸，第二阶段在同一帧精修框并定位眼点。原厂已给出单张脸时，可用第二阶段补眼。提交前会核对当前区域、画面位置和结果时效，保留原厂已有的眼点。
@@ -72,6 +74,8 @@ v0.40.0 更新了头脸联合模型的权重，沿用 16 通道 FPN。扩展根�
 ## English
 
 In the Photo Shooting Menu, open **Enhanced face detection** and choose ON or OFF. It starts ON on first use. The selection is saved to `PEOPLEAF.CFG` on the module card in `Z72EXT` for FAT32 or `EXTENSIONS` for exFAT. [Settings folder](quick-start.md#settings-folder)
+
+The [research build](../tools/portrait_ridge/README.md) adds two choices. **Enable + eye prototype** tries the prototype on one Nikon face with no eyes and falls back to the existing network. **Prototype only** uses a single Nikon face box, clears Nikon's eye points and skips both neural stages. A miss leaves the face without eyes. Multiple faces yield no candidates in this test mode. A short bar above or below the selected eye box marks a prototype result. Select **Enable** to return to normal operation.
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
 

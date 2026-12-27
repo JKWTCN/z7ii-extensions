@@ -3,6 +3,13 @@
 #define Z72_PEOPLE_AF_H
 #include "z72.h"
 
+#ifdef Z72_PEOPLE_RIDGE
+/* Low bits of the captured epoch hold the PEOPLEAF.CFG selection. */
+enum { PEOPLE_RIDGE=2u, PEOPLE_RIDGE_ONLY=3u, PEOPLE_MODE_MASK=3u };
+/* Match a displayed eye centre in the AF report's coordinate system. */
+int people_af_ridge_eye(z72_u32 area,z72_u32 now,int x,int y,int width,int height);
+#endif
+
 z72_u32 people_af_enabled_epoch(void);
 int people_af_ready(void);
 void people_af_install(void);

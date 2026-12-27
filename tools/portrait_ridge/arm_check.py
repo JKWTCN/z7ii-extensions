@@ -22,14 +22,15 @@ UNKNOWN = (-1, -1)
 STOP, ARGS, OUT, STACK = 0x100000, 0x101000, 0x101100, 0x10f000
 
 
-def build(tmp, ext, cpu, name):
+def build(tmp, ext, cpu, name, model=None):
     obj = tmp / f'{name}.o'
     target = obj.with_suffix('.elf')
+    extra = ['-DZ72_PEOPLE_RIDGE', '-I', model] if model is not None else []
     subprocess.run(['clang', '--target=arm-none-eabi', '-mcpu=' + cpu, '-mthumb', '-mfloat-abi=soft',
                     '-Os', '-fPIC', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
                     '-ffunction-sections', '-fdata-sections', '-DZ72_BIRD_S4',
                     '-I', ext / 'sdk/core', '-I', ext / 'sdk/abi', '-I', ext / 'plugins/people_af',
-                    '-c', HERE / 'arm_check.c', '-o', obj], check=True)
+                    *extra, '-c', HERE / 'arm_check.c', '-o', obj], check=True)
     subprocess.run(['ld.lld', '--gc-sections', '--no-undefined', '-Ttext=0x10000',
                     '-e', 'probe', obj, '-o', target], check=True)
     return target
@@ -52,12 +53,12 @@ class Worker:
     def count(self, *_):
         self.instructions += 1
 
-    def run(self, frame, box, roi=FULL, known=UNKNOWN):
+    def run(self, frame, box, roi=FULL, known=UNKNOWN, *, mode=1):
         uc = self.uc
         self.instructions = 0
         uc.mem_write(self.symbols['answer'], bytes(self.size))
         uc.mem_write(self.symbols['pixels'], frame.tobytes())
-        uc.mem_write(ARGS, struct.pack('<10i', *box, *roi, *known))
+        uc.mem_write(ARGS, struct.pack('<11i', *box, *roi, *known, 4 | mode))
         uc.mem_write(STACK - 8192, b'\xa5' * 8192)
         for reg, val in [(UC_ARM_REG_R0, ARGS), (UC_ARM_REG_R1, OUT),
                          (UC_ARM_REG_SP, STACK), (UC_ARM_REG_LR, STOP | 1)]:
@@ -71,8 +72,8 @@ class Worker:
 
 
 def verify(args, tmp, lib, table, gate, cpu, cases):
-    old, new = (build(tmp, ext, cpu, name) for ext, name in
-                ((args.upstream, 'original'), (args.trial, 'trial')))
+    old = build(tmp, args.upstream, cpu, 'original')
+    new = build(tmp, args.trial, cpu, 'trial', args.model)
     # The common SDK gain curve uses UDIV even in the A9-targeted build.
     baseline, trial = Worker(old, UC_CPU_ARM_CORTEX_A7), Worker(new, UC_CPU_ARM_CORTEX_A7)
     native_a9 = Worker(new, UC_CPU_ARM_CORTEX_A9) if cpu == 'cortex-a9' else None
@@ -89,16 +90,20 @@ def verify(args, tmp, lib, table, gate, cpu, cases):
             expected = (mask, mask, int(bool(mask)), *eyes[:, :2].ravel())
             alt = (3, 0, 1, *xy.ravel()) if fast else expected
             before, n, _ = baseline.run(image, box)
-            after, m, used = trial.run(image, box)
-            if before != expected or after != alt:
-                raise AssertionError((cpu, light, box, before, expected, after, alt))
-            stack = max(stack, used)
-            totals[light].append((n, m, int(fast)))
+            normal = trial.run(image, box)[0]
+            after, m, used = trial.run(image, box, mode=2)
+            only, k, used_only = (native_a9 or trial).run(image, box, mode=3)
+            if before != expected or normal != before or after != alt:
+                raise AssertionError((cpu, light, box, before, expected, normal, after, alt))
+            if only != (alt if fast else (0,)*7):
+                raise AssertionError(('Prototype only', cpu, light, box, only))
+            stack = max(stack, used, used_only)
+            totals[light].append((n, m, k, int(fast)))
             checks += 1
             if fast:
                 hit = image, box
                 if native_a9:
-                    if native_a9.run(image, box)[0] != alt:
+                    if native_a9.run(image, box, mode=2)[0] != alt:
                         raise AssertionError('A9 fast path mismatch')
                     a9_checks += 1
     if hit is None:
@@ -109,14 +114,15 @@ def verify(args, tmp, lib, table, gate, cpu, cases):
                  (image, box, (box[0], 0, 384, 256)),
                  (image, (2, 128, 64, 64)), (image, (192, 128, 16, 16)),
                  (np.full_like(image, 80), box)]:
-        if baseline.run(*case)[0] != trial.run(*case)[0]:
+        if baseline.run(*case)[0] != trial.run(*case, mode=2)[0]:
             raise AssertionError('Fallback changed the native result')
         checks += 1
-    report = dict(checked=checks, a9_fast_checks=a9_checks, peak_stack_touched=stack)
+    report = dict(checked=checks, regular_on_checks=2*len(cases), prototype_only_checks=2*len(cases),
+                  a9_fast_checks=a9_checks, peak_stack_touched=stack)
     for light, rows in totals.items():
-        before, after, accepted = np.array(rows).T
+        before, after, only, accepted = np.array(rows).T
         report[light] = dict(n=len(rows), skipped=int(accepted.sum()),
-                             baseline=int(before.mean()), hybrid=int(after.mean()),
+                             baseline=int(before.mean()), hybrid=int(after.mean()), prototype_only=int(only.mean()),
                              savings_pct=round(float(100 * (1 - after.sum()/before.sum())), 2),
                              fast_mean=int(after[accepted == 1].mean()) if accepted.any() else None,
                              max_extra=int((after - before).max()))

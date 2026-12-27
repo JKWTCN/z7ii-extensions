@@ -6,6 +6,10 @@
 #include "diagnostics.h"
 #include "subject_af_face.h"
 #include "people_twostage_infer.h"
+#ifdef Z72_PEOPLE_RIDGE
+#include "ridge.h"
+#include <ridge_weights.h>
+#endif
 
 typedef z72_u32 u32;
 typedef uint16_t u16;
@@ -33,6 +37,9 @@ struct people_result {
     struct eye_pair eyes;
     unsigned valid,mask,raw_mask;
     unsigned char patch[PATCH_BYTES];
+#ifdef Z72_PEOPLE_RIDGE
+    unsigned char ridge;
+#endif
 };
 
 /* The recognition task is the sole producer. It never waits for inference. */
@@ -203,9 +210,49 @@ static int find_person(struct people_sample *job,const unsigned char *input,
     return 1;
 }
 
+#ifdef Z72_PEOPLE_RIDGE
+static struct portrait_duration ridge_time;
+static u32 ridge_hits,ridge_frames,ridge_native_skipped;
+
+static int ridge_eyes(struct people_result *next)
+{
+    /* Only the single People AF worker owns this scratch buffer. */
+    static struct ridge_workspace scratch;
+    const struct face_hit *box=&next->sample.box;
+    struct ridge_peak pair[2];
+    u32 start=z72_subject_af_tick();
+    int score=ridge_pair(pixels,box->x,box->y,box->width,box->height,&next->sample.roi,
+                         ridge_weights,&scratch,pair);
+    measure(&ridge_time,start);
+    if (score<RIDGE_GATE) return 0;
+    for (unsigned i=0;i<2;++i)
+        next->eyes.p[i]=(struct eye_point){pair[i].x,pair[i].y,pair[i].score};
+    next->mask=3;
+    /* Suppress the whole pair if a stock eye appears before apply(). */
+    next->raw_mask=0;
+    next->valid=1;
+    next->ridge=1;
+    INC(ridge_hits);
+    return 1;
+}
+#endif
+
 static void portrait_refresh(struct people_result *next)
 {
     struct people_sample *job=&next->sample;
+    struct face_hit *box=&job->box;
+    int have_patch=0;
+#ifdef Z72_PEOPLE_RIDGE
+    u32 mode=job->epoch&PEOPLE_MODE_MASK;
+    if (mode>=PEOPLE_RIDGE && job->is_face && job->known_x<0 &&
+        ridge_in_bounds(box->x,box->y,box->width,box->height) &&
+        z72_subject_af_contains(&job->roi,box->x,box->y)) {
+        if (!patch(pixels,box,next->patch) || ridge_eyes(next)) return;
+        have_patch=1;
+    }
+    /* Never call either neural stage in the isolation test, even on a miss. */
+    if (mode==PEOPLE_RIDGE_ONLY) return;
+#endif
     unsigned mean=portrait_scene_mean(pixels);
     const unsigned char *input=portrait_input(pixels,portrait_gain(mean));
     int have_eyes=0;
@@ -215,9 +262,8 @@ static void portrait_refresh(struct people_result *next)
         measure(&detection,start);
         if (!found || !current(job->epoch) || z72_subject_af_tick()-job->tick>MAX_AGE_MS) return;
     }
-    struct face_hit *box=&job->box;
     if (!box_valid(box) || !z72_subject_af_contains(&job->roi,box->x,box->y) ||
-        !patch(pixels,box,next->patch)) return;
+        (!have_patch && !patch(pixels,box,next->patch))) return;
     if (!have_eyes) {
         u32 start=z72_subject_af_tick();
         next->raw_mask=people_twostage_eyes(input,box,&next->eyes);
@@ -235,7 +281,19 @@ static void portrait_refresh(struct people_result *next)
 
 static void refresh_stats(struct z72_diagnostic_log *log)
 {
+#ifdef Z72_PEOPLE_RIDGE
+    u32 mode=people_af_enabled_epoch()&PEOPLE_MODE_MASK;
+    z72_diagnostics_text(log,"model",mode==PEOPLE_RIDGE_ONLY ? "ridge_only" :
+                         mode==PEOPLE_RIDGE ? "people_twostage_ridge" : "people_twostage");
+    z72_diagnostics_u32(log,"ridge_runs",LOAD(ridge_time.runs));
+    z72_diagnostics_u32(log,"ridge_hits",LOAD(ridge_hits));
+    z72_diagnostics_u32(log,"ridge_frames",LOAD(ridge_frames));
+    z72_diagnostics_u32(log,"ridge_native_skipped",LOAD(ridge_native_skipped));
+    z72_diagnostics_u32(log,"ridge_total_ms",LOAD(ridge_time.total));
+    z72_diagnostics_u32(log,"ridge_max_ms",LOAD(ridge_time.max));
+#else
     z72_diagnostics_text(log,"model","people_twostage");
+#endif
     z72_diagnostics_u32(log,"local_runs",LOAD(local_frames));
     u32 n=LOAD(detection.runs);
     z72_diagnostics_u32(log,"detect_avg_ms",n ? z72_subject_af_div(LOAD(detection.total),n) : 0);
@@ -327,6 +385,39 @@ static int same_roi(const struct z72_subject_af_roi *a,const struct z72_subject_
     return a->left==b->left && a->top==b->top && a->right==b->right && a->bottom==b->bottom;
 }
 
+#ifdef Z72_PEOPLE_RIDGE
+/* The recognition task publishes only points actually written to the job.
+ * The display task never waits for inference or takes the AF result lock. */
+static struct { u32 sequence,epoch,tick,area,xy[2]; } marker;
+
+static void mark_eyes(const struct people_sample *from,const volatile u16 *entry)
+{
+    STORE(marker.epoch,from->epoch);
+    STORE(marker.tick,from->tick);
+    STORE(marker.area,from->area);
+    for (unsigned i=0;i<2;++i) {
+        const volatile u16 *eye=entry+EYE_WORD+i*EYE_STRIDE;
+        STORE(marker.xy[i],has_eye(eye) ? eye[0]|((u32)eye[1]<<16) : 0);
+    }
+    STORE(marker.sequence,INC(ridge_frames));
+}
+
+int people_af_ridge_eye(u32 area,u32 now,int x,int y,int width,int height)
+{
+    u32 seq=LOAD(marker.sequence);
+    if (!seq || LOAD(marker.epoch)!=people_af_enabled_epoch() ||
+        now-LOAD(marker.tick)>MAX_AGE_MS || area!=LOAD(marker.area)) return 0;
+    /* Allow two luma pixels for rounding and AF report scaling. */
+    for (unsigned i=0;i<2;++i) {
+        u32 xy=LOAD(marker.xy[i]);
+        if (xy && abs_int(x*FACE_IMAGE_WIDTH-(int)(xy&0xffffu)*width)<=2*width &&
+            abs_int(y*FACE_IMAGE_HEIGHT-(int)(xy>>16)*height)<=2*height)
+            return LOAD(marker.sequence)==seq;
+    }
+    return 0;
+}
+#endif
+
 static void apply(u32 job,const unsigned char *image,const struct people_sample *sample,int eye_stage)
 {
     if (__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return;
@@ -367,6 +458,9 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
             mask&=~(1u<<i);
     }
     if (write_eyes(entry,&eyes,mask,width,&sample->roi)) {
+#ifdef Z72_PEOPLE_RIDGE
+        if (result->ridge) mark_eyes(from,entry);
+#endif
         INC(eye_boxes);
         if (mask!=3 && sample->known_x<0) INC(single_frames);
     }
@@ -376,11 +470,29 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
 
 static void people_supplement(u32 job,u32 focus,u32 area)
 {
+#ifdef Z72_PEOPLE_RIDGE
+    /* A new job supersedes the old indication, including all early exits. */
+    STORE(marker.sequence,0);
+#endif
     u32 epoch=people_af_enabled_epoch();
     if (!epoch) return;
     u32 kind=WORD(WORD(job+0x0cu)+4u);
     if (kind!=0x200u && kind!=0x203u) return;
     u32 faces=WORD(job+Z72_FACE_COUNT);
+#ifdef Z72_PEOPLE_RIDGE
+    if ((epoch&PEOPLE_MODE_MASK)==PEOPLE_RIDGE_ONLY) {
+        /* Use a single native face as the search window. Withhold unsupported
+         * multi-face jobs rather than passing their native eyes to the test. */
+        if (!faces || WORD(job+4u) || WORD(job+0x80u)) return;
+        if (faces!=1) {
+            WORD(job+Z72_FACE_COUNT)=0;
+            return;
+        }
+        volatile u16 *eyes=(volatile u16 *)(job+Z72_FACE_ENTRIES)+EYE_WORD;
+        if (has_eye(eyes) || has_eye(eyes+EYE_STRIDE)) INC(ridge_native_skipped);
+        for (unsigned i=0;i<2*EYE_STRIDE;++i) eyes[i]=0;
+    }
+#endif
     if (faces>1) return;
     int eye_stage=(BYTE(job+0x1cu)&FLAG_EYES)!=0;
     struct people_sample sample={.epoch=epoch,.focus=focus,.area=area,
@@ -394,6 +506,10 @@ static void people_supplement(u32 job,u32 focus,u32 area)
         if ((entry[4]&255u) || (has_eye(first) && has_eye(second))) return;
         sample.box=(struct face_hit){entry[0],entry[1],entry[2],entry[3],0};
         if (!box_valid(&sample.box) || !z72_subject_af_contains(&sample.roi,sample.box.x,sample.box.y)) return;
+#ifdef Z72_PEOPLE_RIDGE
+        if ((epoch&PEOPLE_MODE_MASK)==PEOPLE_RIDGE_ONLY &&
+            !ridge_in_bounds(sample.box.x,sample.box.y,sample.box.width,sample.box.height)) return;
+#endif
         if (has_eye(first) || has_eye(second)) {
             const volatile u16 *known=has_eye(first) ? first : second;
             sample.known_x=known[0]; sample.known_y=known[1];

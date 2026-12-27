@@ -15,7 +15,11 @@ void probe(const int *args, int *output)
     sample->is_face = 1;
     sample->known_x = args[8];
     sample->known_y = args[9];
+    sample->epoch = args[10];
     portrait_refresh(&answer);
+#ifdef Z72_PEOPLE_RIDGE
+    if (answer.ridge != (answer.mask == 3 && !answer.raw_mask)) __builtin_trap();
+#endif
     output[0] = answer.mask;
     output[1] = answer.raw_mask;
     output[2] = answer.valid;

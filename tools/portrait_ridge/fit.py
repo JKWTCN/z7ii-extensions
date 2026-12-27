@@ -20,7 +20,7 @@ EYES = np.ctypeslib.ndpointer(np.int32, shape=(2, 3), flags='C_CONTIGUOUS, WRITE
 
 def compile_replay(build, sdk=ROOT / 'extensions', reference=False):
     output = Path(build) / 'ridge.so'
-    flags = ['-I', sdk / 'sdk/core']
+    flags = ['-I', sdk / 'sdk/core', '-I', ROOT / 'extensions/plugins/people_af']
     if reference:
         people = sdk / 'plugins/people_af'
         source = (people / 'people.c').read_text()
@@ -28,7 +28,7 @@ def compile_replay(build, sdk=ROOT / 'extensions', reference=False):
         (Path(build) / 'preprocess.h').write_text(
             source[source.index('static int patch('):source.index('static int same_patch(')] +
             source[source.index('static unsigned portrait_scene_mean('):source.index('static int find_person(')])
-        flags += ['-DREFERENCE', '-Wno-unused-function', '-I', people, '-I', build]
+        flags = ['-I', people, *flags, '-DREFERENCE', '-Wno-unused-function', '-I', build]
     subprocess.run(['clang', '-shared', '-fPIC', '-O3', '-Wall', '-Wextra', '-Werror',
                     '-std=c11', *flags, HERE / 'replay.c', '-o', output], check=True)
     lib = ct.CDLL(str(output.resolve()))

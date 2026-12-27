@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef PORTRAIT_RIDGE_H
-#define PORTRAIT_RIDGE_H
+#ifndef Z72_PEOPLE_RIDGE_H
+#define Z72_PEOPLE_RIDGE_H
 
 /* The caller has one native face with no native eyes. All coordinates are
  * pixels in the same raw, 384 x 256 luma frame as that face. */
