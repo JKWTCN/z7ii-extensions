@@ -18,9 +18,15 @@ TABLE = np.ctypeslib.ndpointer(np.int8, shape=(49, 16), flags='C_CONTIGUOUS')
 EYES = np.ctypeslib.ndpointer(np.int32, shape=(2, 3), flags='C_CONTIGUOUS, WRITEABLE')
 
 
-def compile_replay(build, sdk=ROOT / 'extensions', reference=False):
+def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=None):
     output = Path(build) / 'ridge.so'
     flags = ['-I', sdk / 'sdk/core', '-I', ROOT / 'extensions/plugins/people_af']
+    if cascade is not None:
+        import sys
+        sys.path.insert(0, str(ROOT))
+        from extensions.tools.people_cascade import write_header
+        write_header(cascade, Path(build) / 'face_cascade.h')
+        flags.append('-DTEST_SEARCH')
     if reference:
         people = sdk / 'plugins/people_af'
         source = (people / 'people.c').read_text()
@@ -36,6 +42,8 @@ def compile_replay(build, sdk=ROOT / 'extensions', reference=False):
     lib.locate_pair.argtypes = [FRAME, BOX, TABLE, EYES]
     if reference:
         lib.baseline.argtypes = [FRAME, BOX, EYES]
+    if cascade is not None:
+        lib.fullframe.argtypes = [FRAME, BOX, EYES, TABLE, ct.c_int, ct.c_int, BOX, BOX]
     return lib
 
 

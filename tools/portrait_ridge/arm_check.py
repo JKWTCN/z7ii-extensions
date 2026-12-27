@@ -22,10 +22,12 @@ UNKNOWN = (-1, -1)
 STOP, ARGS, OUT, STACK = 0x100000, 0x101000, 0x101100, 0x10f000
 
 
-def build(tmp, ext, cpu, name, model=None):
+def build(tmp, ext, cpu, name, model=None, *, search=False):
     obj = tmp / f'{name}.o'
     target = obj.with_suffix('.elf')
     extra = ['-DZ72_PEOPLE_RIDGE', '-I', model] if model is not None else []
+    if search:
+        extra.extend(['-DZ72_PEOPLE_SEARCH', '-I', tmp])
     subprocess.run(['clang', '--target=arm-none-eabi', '-mcpu=' + cpu, '-mthumb', '-mfloat-abi=soft',
                     '-Os', '-fPIC', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
                     '-ffunction-sections', '-fdata-sections', '-DZ72_BIRD_S4',
@@ -53,21 +55,23 @@ class Worker:
     def count(self, *_):
         self.instructions += 1
 
-    def run(self, frame, box, roi=FULL, known=UNKNOWN, *, mode=1):
+    def run(self, frame, box, roi=FULL, known=UNKNOWN, *, mode=1, search=None):
         uc = self.uc
         self.instructions = 0
         uc.mem_write(self.symbols['answer'], bytes(self.size))
         uc.mem_write(self.symbols['pixels'], frame.tobytes())
-        uc.mem_write(ARGS, struct.pack('<11i', *box, *roi, *known, 4 | mode))
+        extra = search if search is not None else (4 | mode,)
+        uc.mem_write(ARGS, struct.pack('<' + 'i' * (10+len(extra)), *box, *roi, *known, *extra))
         uc.mem_write(STACK - 8192, b'\xa5' * 8192)
         for reg, val in [(UC_ARM_REG_R0, ARGS), (UC_ARM_REG_R1, OUT),
                          (UC_ARM_REG_SP, STACK), (UC_ARM_REG_LR, STOP | 1)]:
             uc.reg_write(reg, val)
-        uc.emu_start(self.symbols['probe'], STOP, count=4000000)
+        uc.emu_start(self.symbols['probe'], STOP, count=20000000 if search else 4000000)
         if uc.reg_read(UC_ARM_REG_PC) != STOP or uc.reg_read(UC_ARM_REG_SP) != STACK:
             raise RuntimeError('Worker failed to return within the instruction budget')
         usage = len(uc.mem_read(STACK - 8192, 8192).lstrip(b'\xa5'))
-        result = struct.unpack('<7i', uc.mem_read(OUT, 28))
+        length = 12 if search else 7
+        result = struct.unpack(f'<{length}i', uc.mem_read(OUT, 4*length))
         return result, self.instructions, usage
 
 

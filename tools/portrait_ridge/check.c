@@ -10,6 +10,64 @@ static struct ridge_workspace work;
 static int8_t table[RIDGE_CELLS][16];
 static const struct z72_subject_af_roi full = {0, 0, 384, 256};
 
+#ifdef TEST_SEARCH
+#include "people_twostage_infer.h"
+#include "face_search.h"
+
+static void check_search(void)
+{
+    static struct search_state s;
+    struct face_hit box;
+    struct ridge_peak pair[2];
+    const struct z72_subject_af_roi bad[] = {
+        {0,0,0,256}, {1,2,384,2}, {0,0,385,256}, {0,0,384,UINT_MAX}
+    };
+    for (unsigned i=0; i<sizeof(bad)/sizeof(bad[0]); ++i)
+        assert(!search_face(&s, frame, bad+i, &box));
+    memset(frame, 0, sizeof(frame));
+    assert(!search_face(&s, frame, &full, &box) && s.remaining==SEARCH_BUDGET);
+    /* A shaded, a midtone and a sunlit subject in the same frame. */
+    for (int y=0; y<256; ++y)
+        for (int x=0; x<384; ++x)
+            frame[y*384+x] = x<128 ? 28 : x<256 ? 55 : 170;
+    frame[128*384+64]=255;
+    frame[128*384+320]=0;
+    assert(search_shift(frame+128*384+64,144)==2);
+    assert(search_shift(frame+128*384+192,144)==1);
+    assert(search_shift(frame+128*384+320,144)==0);
+    unsigned state=27;
+    for (int n=0; n<96; ++n) {
+        for (unsigned i=0; i<sizeof(frame); ++i) {
+            state=state*1664525u+1013904223u;
+            frame[i]=state>>(24+n%3);
+        }
+        int x=n%2 ? 384-18 : 0, y=n%4<2 ? 0 : 256-18;
+        struct z72_subject_af_roi roi={x,y,x+18,y+18};
+        if (n%5==0) roi=full;
+        s.life=0;
+        if (search_face(&s, frame, &roi, &box)) {
+            assert(z72_subject_af_contains(&roi, box.x, box.y));
+            assert(box.width>=24 && box.width<=128);
+        }
+        assert(s.remaining<=SEARCH_BUDGET);
+        /* Exercise the extreme possible windows even on random misses. */
+        int side=28+2*(n%59);
+        x=x ? 384-side/2 : side/2;
+        y=y ? 256-side/2 : side/2;
+        s.count=0;
+        for (int k=0; k<24; ++k) search_insert(&s,x,y,side,(5+k)*SEARCH_Q);
+        assert(s.count==SEARCH_PEAKS && search_box(&s,&full,&box));
+        assert(box.x>=box.width/2 && box.x+box.width/2<384);
+        assert(box.y>=box.height/2 && box.y+box.height/2<256);
+        s.remaining=SEARCH_BUDGET;
+        s.face=box;
+        (void)search_verify(&s,frame,box.x,box.y);
+        (void)search_eyes(frame,&box,&full,table,3166,&work,pair);
+        assert(s.remaining<SEARCH_BUDGET);
+    }
+}
+#endif
+
 int main(void)
 {
     struct ridge_peak pair[2];
@@ -53,5 +111,8 @@ int main(void)
     assert(!ridge_texture(frame, 192, 128, 64));
     frame[128*384 + 192] = 255;
     assert(ridge_texture(frame, 192, 128, 64));
+#ifdef TEST_SEARCH
+    check_search();
+#endif
     return 0;
 }

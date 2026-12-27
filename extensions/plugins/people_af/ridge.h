@@ -2,7 +2,7 @@
 #ifndef Z72_PEOPLE_RIDGE_H
 #define Z72_PEOPLE_RIDGE_H
 
-/* The caller has one native face with no native eyes. All coordinates are
+/* The caller supplies one face without eye points. All coordinates are
  * pixels in the same raw, 384 x 256 luma frame as that face. */
 #include <stdint.h>
 #include "subject_af_types.h"

@@ -2,7 +2,17 @@
 /* Exercise the real worker on one native face. Stub the clock and fail
  * immediately if it tries to run a full-frame detection on the peer. */
 #include "subject_af.h"
+#ifdef Z72_PEOPLE_SEARCH
+static unsigned now;
+#define z72_subject_af_tick() now
+/* The on-camera SDK calls the firmware copy routine. Model that copy locally. */
+void __aeabi_memcpy4(void *dst, const void *src, unsigned n)
+{
+    for (unsigned i=0; i<n; ++i) ((unsigned char *)dst)[i]=((const unsigned char *)src)[i];
+}
+#else
 #define z72_subject_af_tick() 0u
+#endif
 #define z72_subject_af_peer_infer(...) (__builtin_trap(), 0)
 #include "people.c"
 
@@ -16,6 +26,14 @@ void probe(const int *args, int *output)
     sample->known_x = args[8];
     sample->known_y = args[9];
     sample->epoch = args[10];
+#ifdef Z72_PEOPLE_SEARCH
+    sample->tick = now = args[11];
+    sample->focus = args[12];
+    sample->area = args[13];
+    sample->is_face = 0;
+    sample->want_eyes = args[14];
+    unsigned tracks = search_tracks, verified = search_verified;
+#endif
     portrait_refresh(&answer);
 #ifdef Z72_PEOPLE_RIDGE
     if (answer.ridge != (answer.mask == 3 && !answer.raw_mask)) __builtin_trap();
@@ -27,4 +45,10 @@ void probe(const int *args, int *output)
         output[3+2*i] = answer.eyes.p[i].x;
         output[4+2*i] = answer.eyes.p[i].y;
     }
+#ifdef Z72_PEOPLE_SEARCH
+    if (head_runs || localization.runs || answer.raw_mask) __builtin_trap();
+    output[7]=sample->box.x; output[8]=sample->box.y;
+    output[9]=sample->box.width; output[10]=sample->box.height;
+    output[11]=tracks!=search_tracks ? 1 : verified!=search_verified ? 2 : 0;
+#endif
 }

@@ -9,8 +9,8 @@ enum { PEOPLE_ENABLE_ID=0x3650u };
 static u32 people_epoch;
 #ifdef Z72_PEOPLE_RIDGE
 /* 0x3652 and 0x3653 belong to the animal detection page. */
-enum { PEOPLE_RIDGE_ID=0x3655u };
-static int valid(u32 value) { return value<=PEOPLE_RIDGE_ONLY; }
+enum { PEOPLE_RIDGE_ID=0x3655u, EXTRA=PEOPLE_LAST-1u, ROWS=EXTRA+2u };
+static int valid(u32 value) { return value<=PEOPLE_LAST; }
 #else
 static int valid(u32 value) { return value<=1u; }
 #endif
@@ -34,10 +34,10 @@ static void apply(const u32 *words,u32 count)
     (void)count;
 #ifdef Z72_PEOPLE_RIDGE
     /* The settings service serializes writers. Invalidate in-flight results
-     * even when changing between the two enabled modes or back again. */
+     * even when changing between enabled modes or back again. */
     u32 old=__atomic_load_n(&people_epoch,__ATOMIC_ACQUIRE);
     if ((old&PEOPLE_MODE_MASK)!=words[0]) {
-        u32 next=((old&~PEOPLE_MODE_MASK)+4u)|words[0];
+        u32 next=((old&~PEOPLE_MODE_MASK)+PEOPLE_MODE_MASK+1u)|words[0];
         __atomic_store_n(&people_epoch,next,__ATOMIC_RELEASE);
     }
 #else
@@ -106,12 +106,26 @@ static u32 prototype_only(u32 a,u32 b,u32 c,u32 d)
     return save(PEOPLE_RIDGE_ONLY);
 }
 
+#ifdef Z72_PEOPLE_SEARCH
+static u32 search(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    return save(PEOPLE_SEARCH);
+}
+#endif
+
 static const unsigned short *label(u32 language,u32 offset)
 {
-    static const unsigned short *const names[][2]={
+    static const unsigned short *const names[][EXTRA]={
+#ifdef Z72_PEOPLE_SEARCH
+        {u"Enable + eye prototype",u"Prototype eyes only",u"Prototype face + eyes"},
+        {u"启用 + 眼部识别原型",u"仅眼部使用原型",u"人脸和眼部使用原型"},
+        {u"啟動 + 眼部辨識原型",u"僅眼部使用原型",u"人臉和眼部使用原型"}
+#else
         {u"Enable + eye prototype",u"Prototype only"},
         {u"启用 + 眼部识别原型",u"仅使用原型"},
         {u"啟動 + 眼部辨識原型",u"僅使用原型"}
+#endif
     };
     return offset ? names[language][offset-1] : people_menu.labels[language];
 }
@@ -120,12 +134,16 @@ static void add_prototype_choices(u32 text)
 {
     /* Keep the native Enable/Disable rows and navigation. Clone the prepared
      * Enable map for each trial row, changing only its selection action. */
-    static u32 rows[4][7],maps[4],events[2][ROTATION_EVENTS][4];
-    const z72_menu_callback actions[]={prototype,prototype_only};
+    static u32 rows[ROWS][7],maps[ROWS],events[EXTRA][ROTATION_EVENTS][4];
+    const z72_menu_callback actions[]={prototype,prototype_only,
+#ifdef Z72_PEOPLE_SEARCH
+        search,
+#endif
+    };
     void (*copy)(void *,const void *,u32)=Z72_SWITCH_CALL(0x10360facu,void,void *,const void *,u32);
     copy(rows,choice.rows,sizeof(choice.rows));
     copy(maps,choice.maps,sizeof(choice.maps));
-    for (unsigned n=0;n<2;++n) {
+    for (unsigned n=0;n<EXTRA;++n) {
         copy(rows[2+n],choice.rows[0],sizeof(rows[0]));
         copy(events[n],choice.events[0],sizeof(events[n]));
         rows[2+n][0]=text+n;
@@ -134,10 +152,10 @@ static void add_prototype_choices(u32 text)
             if (events[n][i][1]==(u32)on) events[n][i][1]=(u32)actions[n];
         maps[2+n]=(u32)events[n];
     }
-    choice.header[1]=0x1187c530u; /* Native four-row layout. */
+    choice.header[1]=ROWS==5 ? 0x1187c540u : 0x1187c530u;
     choice.header[3]=(u32)rows;
     choice.header[4]=(u32)maps;
-    choice.header[5]=0x40004u;
+    choice.header[5]=(ROWS<<16)|ROWS;
 }
 #endif
 
@@ -159,7 +177,7 @@ static const struct z72_feature_setup people_menu={
     .group=Z72_PHOTO_GROUP,
     .labels={u"Enhanced face detection",u"增强人脸识别",u"增強人臉辨識"},
 #ifdef Z72_PEOPLE_RIDGE
-    .label_count=3,.label=label,
+    .label_count=1+EXTRA,.label=label,
 #endif
     .open=open,.value=status,.prepare=prepare
 };

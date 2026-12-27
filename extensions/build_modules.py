@@ -7,9 +7,9 @@ import tempfile
 import zlib
 
 if __package__:
-    from .tools import inline_hooks, module, wifi_aux
+    from .tools import inline_hooks, module, people_cascade, wifi_aux
 else:
-    from tools import inline_hooks, module, wifi_aux
+    from tools import inline_hooks, module, people_cascade, wifi_aux
 
 EXTENSIONS = Path(__file__).resolve().parent
 SDK = EXTENSIONS / "sdk"
@@ -225,7 +225,8 @@ def build_wireless(directory):
                       for _, _, names in units for name in names)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, people_ridge_weights=None):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, people_ridge_weights=None,
+          people_face_cascade=None):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
     if "z72_pixel_merge" in FEATURES:
@@ -244,6 +245,11 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, people_ridge_wei
             # Keep locally trained coefficients out of the source tree and release builds.
             (directory / "ridge_weights.h").write_bytes(people_ridge_weights.read_bytes())
             defines = (*defines, "Z72_PEOPLE_RIDGE")
+        if people_face_cascade is not None:
+            if people_ridge_weights is None:
+                raise ValueError("--people-face-cascade requires --people-ridge-weights")
+            people_cascade.write_header(people_face_cascade, directory / "face_cascade.h")
+            defines = (*defines, "Z72_PEOPLE_SEARCH")
         if "z72_open_gate_playback" in FEATURES:
             preview = (EXTENSIONS / "plugins/movie_open_gate/playback_preview.udta").read_bytes()
             rows = (", ".join(f"0x{value:02x}" for value in preview[i:i + 16])
@@ -283,12 +289,15 @@ def main():
                         help="Test builds only: log menu scrolling to CSV on the module SD card")
     parser.add_argument("--people-ridge-weights", type=Path, metavar="HEADER",
                         help="Add the People AF eye prototype to a test build using fit.py's ridge_weights.h")
+    parser.add_argument("--people-face-cascade", type=Path, metavar="FACEFINDER",
+                        help="Add independent face search to an eye prototype build using Pico v6")
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build(menu_scroll_trace=args.menu_scroll_trace, people_ridge_weights=args.people_ridge_weights)
-    except inline_hooks.HookConflict as error:
+        image, report = build(menu_scroll_trace=args.menu_scroll_trace, people_ridge_weights=args.people_ridge_weights,
+                              people_face_cascade=args.people_face_cascade)
+    except (inline_hooks.HookConflict, ValueError) as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:
         slave, slave_report = build_slave()

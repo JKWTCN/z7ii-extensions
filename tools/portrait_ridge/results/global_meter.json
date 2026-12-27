@@ -1,0 +1,103 @@
+{
+  "wider": {
+    "sample": {
+      "images": 3226,
+      "images_with_8px_face": 3000,
+      "valid_boxes": 39112,
+      "images_with_24_to_128_px_face": 1561,
+      "images_with_shaded_face": 144,
+      "mean_trees": 51499,
+      "max_trees": 65462
+    },
+    "neural": {
+      "boxes": 1876,
+      "single_eye": 242,
+      "iou50": 1242,
+      "iou50_8px": 1242,
+      "unmatched_8px": 617,
+      "iou50_with_24_to_128_px_face": 860,
+      "iou50_shaded_face": 21,
+      "pair": 1338,
+      "face_only": 296
+    },
+    "independent": {
+      "budget_stops": 1025,
+      "boxes": 985,
+      "pair": 687,
+      "iou50": 954,
+      "iou50_8px": 954,
+      "unmatched_8px": 30,
+      "iou50_with_24_to_128_px_face": 737,
+      "iou50_shaded_face": 11,
+      "face_only": 298
+    }
+  },
+  "shadow": {
+    "sample": {
+      "images": 3466,
+      "images_with_8px_face": 3466,
+      "valid_boxes": 3466,
+      "images_with_24_to_128_px_face": 3466,
+      "mean_trees": 37355,
+      "max_trees": 65070
+    },
+    "neural": {
+      "boxes": 1252,
+      "pair": 947,
+      "iou50": 500,
+      "iou50_8px": 500,
+      "unmatched_8px": 752,
+      "iou50_with_24_to_128_px_face": 500,
+      "correct_pairs": 876,
+      "wrong_eye_frames": 87,
+      "single_eye": 185,
+      "face_only": 120
+    },
+    "independent": {
+      "budget_stops": 1,
+      "boxes": 293,
+      "pair": 267,
+      "iou50": 292,
+      "iou50_8px": 292,
+      "unmatched_8px": 1,
+      "iou50_with_24_to_128_px_face": 292,
+      "correct_pairs": 262,
+      "wrong_eye_frames": 5,
+      "face_only": 26
+    }
+  },
+  "dark_background": {
+    "sample": {
+      "images": 3466,
+      "images_with_8px_face": 3466,
+      "valid_boxes": 3466,
+      "images_with_24_to_128_px_face": 3466,
+      "mean_trees": 26190,
+      "max_trees": 65370
+    },
+    "neural": {
+      "boxes": 1646,
+      "pair": 1289,
+      "iou50": 707,
+      "iou50_8px": 707,
+      "unmatched_8px": 939,
+      "iou50_with_24_to_128_px_face": 707,
+      "correct_pairs": 1134,
+      "wrong_eye_frames": 223,
+      "single_eye": 197,
+      "face_only": 160
+    },
+    "independent": {
+      "budget_stops": 489,
+      "boxes": 3046,
+      "face_only": 829,
+      "iou50": 2434,
+      "iou50_8px": 2434,
+      "unmatched_8px": 612,
+      "iou50_with_24_to_128_px_face": 2434,
+      "pair": 2217,
+      "correct_pairs": 2170,
+      "wrong_eye_frames": 47
+    }
+  }
+}

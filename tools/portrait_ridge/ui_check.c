@@ -26,6 +26,7 @@ static u32 pick(u32 row,u32 event)
 
 int test_eyes(void);
 int test_only(void);
+int test_search(void);
 int probe(void)
 {
     profiles[0].apply(profiles[0].defaults,1);
@@ -36,8 +37,8 @@ int probe(void)
     CHECK(!pick(1,0x257) && !saved && !people_af_enabled_epoch() && status()==0xd1 && selected_id()==rows[1][6]);
     CHECK(!pick(0,0x25c) && saved==1 && refreshed==2);
 #ifdef Z72_PEOPLE_RIDGE
-    CHECK(people_menu.label_count==3 && rows[2][0]==3001 && rows[3][0]==3002 && !valid(4));
-    CHECK(choice.header[5]==0x40004 && Z72_SWITCH_WORD(choice.header[1])==4);
+    CHECK(people_menu.label_count==1+EXTRA && rows[2][0]==3001 && rows[3][0]==3002 && !valid(ROWS));
+    CHECK(choice.header[5]==ROWS*0x10001 && Z72_SWITCH_WORD(choice.header[1])==ROWS);
     for (unsigned l=0;l<3;++l) CHECK(people_menu.label(l,1)[0] && people_menu.label(l,2)[0]);
     u32 normal=people_af_enabled_epoch();
     fail=1;
@@ -57,6 +58,15 @@ int probe(void)
     CHECK(!pick(3,0x257) && saved==3 && status()==0xd2 && selected_id()==rows[3][6]);
     error=test_only();
     if (error) return error;
+#ifdef Z72_PEOPLE_SEARCH
+    CHECK(rows[4][0]==3003 && rows[4][6]==0x3657);
+    for (unsigned l=0;l<3;++l) CHECK(people_menu.label(l,3)[0]);
+    CHECK(!pick(4,0x257) && saved==4 && selected_id()==rows[4][6]);
+    u32 standalone=people_af_enabled_epoch();
+    error=test_search();
+    if (error) return error;
+    CHECK(!pick(0,0x257) && !pick(4,0x25c) && people_af_enabled_epoch()!=standalone);
+#endif
     CHECK(!pick(1,0x27d) && !people_af_enabled_epoch());
 #else
     CHECK(!valid(2) && choice.header[5]==0x20002);
@@ -70,17 +80,24 @@ int probe(void)
 #define z72_subject_af_peer_infer(...) (__builtin_trap(), 0)
 #include "people_af/people.c"
 
-static u32 job[160],kind[]={0,0x200};
+static u32 job[160],kind[]={0,0x200},bad_frame;
 static const struct z72_subject_af_roi full={0,0,384,256};
 const unsigned char *z72_face_input(u32 job,u32 area,struct z72_subject_af_roi *roi)
 {
     (void)job; (void)area;
     *roi=full;
-    return pixels;
+    return bad_frame ? 0 : pixels;
 }
 void z72_face_write(u32 job,unsigned x,unsigned y,unsigned w,unsigned h)
 {
-    (void)job; (void)x; (void)y; (void)w; (void)h;
+#ifdef Z72_PEOPLE_SEARCH
+    if ((people_af_enabled_epoch()&PEOPLE_MODE_MASK)==PEOPLE_SEARCH) {
+        volatile u16 *entry=(volatile u16 *)(job+Z72_FACE_ENTRIES);
+        for (unsigned i=0;i<28;++i) entry[i]=0;
+        entry[0]=x; entry[1]=y; entry[2]=w; entry[3]=h;
+        return;
+    }
+#endif
     __builtin_trap();
 }
 
@@ -163,6 +180,49 @@ int test_only(void)
     CHECK(snapshot_state==SNAPSHOT_IDLE);
     return 0;
 }
+
+#ifdef Z72_PEOPLE_SEARCH
+int test_search(void)
+{
+    volatile u16 *entry=(volatile u16 *)((u32)job+Z72_FACE_ENTRIES);
+    snapshot_state=SNAPSHOT_BUSY;
+    job[Z72_FACE_COUNT/4]=2;
+    bad_frame=1;
+    people_supplement((u32)job,1,6);
+    CHECK(job[Z72_FACE_COUNT/4]==2);
+    bad_frame=0;
+    recent.valid=1; /* Stale result from the previous mode. */
+    people_supplement((u32)job,1,6);
+    CHECK(!job[Z72_FACE_COUNT/4]);
+    recent.sample.epoch=people_af_enabled_epoch();
+    recent.sample.area=6;
+    recent.sample.is_face=0;
+    recent.mask=0;
+    entry[EYE_WORD+2]=entry[EYE_WORD+3]=10;
+    people_supplement((u32)job,1,6); /* No native face. Eye miss keeps the face. */
+    CHECK(job[Z72_FACE_COUNT/4]==1 && entry[0]==192 && !has_eye(entry+EYE_WORD));
+    CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
+    recent.mask=3;
+    job[Z72_FACE_COUNT/4]=2;
+    entry[0]=88;
+    people_supplement((u32)job,1,6);
+    CHECK(job[Z72_FACE_COUNT/4]==1 && entry[0]==192 && entry[EYE_WORD]==180);
+    CHECK(people_af_ridge_eye(6,120,180,118,384,256));
+    job[7]=0;
+    people_supplement((u32)job,1,6);
+    CHECK(job[Z72_FACE_COUNT/4]==1 && !has_eye(entry+EYE_WORD));
+    CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
+    recent.sample.tick=120u-MAX_AGE_MS-1u;
+    people_supplement((u32)job,1,6);
+    CHECK(!job[Z72_FACE_COUNT/4]);
+    for (unsigned i=0;i<sizeof(pixels);++i) pixels[i]=0;
+    struct people_result blank={.sample=recent.sample};
+    blank.sample.tick=120;
+    portrait_refresh(&blank);
+    CHECK(!blank.valid && !head_runs && !localization.runs && scan_time.runs==1);
+    return 0;
+}
+#endif
 
 #elif defined(TEST_BOXES)
 #include "subject_boxes/display.c"

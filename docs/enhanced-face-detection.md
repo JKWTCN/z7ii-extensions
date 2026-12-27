@@ -2,7 +2,11 @@
 
 在照片拍摄菜单底部选择「增强人脸识别」，使用原厂 ON/OFF 子菜单。首次使用时为 ON。保存后的选择随加载卡保留，配置文件名为 `PEOPLEAF.CFG`。FAT32 卡使用 `Z72EXT`，exFAT 卡使用 `EXTENSIONS`。 [配置目录](quick-start.md#配置目录)
 
-仅[人眼原型测试版](../tools/portrait_ridge/README.md)增加两个选项。「启用 + 眼部识别原型」在原厂给出单张脸但未找到眼睛时先试原型，置信度不足时回退到原有网络。「仅使用原型」只借用原厂单人脸框，清除原厂眼点，跳过两个神经网络阶段。原型未通过检查时不补眼，多人脸帧不提交候选。眼框上方或下方的短横线表示该眼点来自原型。选择「启用」恢复常规模式。
+仅[原型测试版](../tools/portrait_ridge/README.md)提供以下附加选项。眼框上方或下方的短横线表示该眼点来自原型。选择「启用」恢复常规模式。
+
+- 「启用 + 眼部识别原型」在原厂给出单张脸但未找到眼睛时先试原型，置信度不足时回退到原有网络。
+- 「仅眼部使用原型」（四项版为「仅使用原型」）借用原厂单人脸框，清除原厂眼点，跳过两个神经网络阶段。未找到单张脸时不提交候选。
+- 「人脸和眼部使用原型」需要同时编入人脸检测器。它在有效灰度帧的对焦区域内自行查找并跟踪一张脸，按候选窗口判断亮度，不使用原厂人脸框、原厂眼点或神经网络。未确认双眼时保留可信的人脸框，未找到人脸时不提交候选。机身仍会运行原厂检测并控制镜头。
 
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
 
@@ -75,7 +79,11 @@ v0.40.0 更新了头脸联合模型的权重，沿用 16 通道 FPN。扩展根�
 
 In the Photo Shooting Menu, open **Enhanced face detection** and choose ON or OFF. It starts ON on first use. The selection is saved to `PEOPLEAF.CFG` on the module card in `Z72EXT` for FAT32 or `EXTENSIONS` for exFAT. [Settings folder](quick-start.md#settings-folder)
 
-The [research build](../tools/portrait_ridge/README.md) adds two choices. **Enable + eye prototype** tries the prototype on one Nikon face with no eyes and falls back to the existing network. **Prototype only** uses a single Nikon face box, clears Nikon's eye points and skips both neural stages. A miss leaves the face without eyes. Multiple faces yield no candidates in this test mode. A short bar above or below the selected eye box marks a prototype result. Select **Enable** to return to normal operation.
+The [research build](../tools/portrait_ridge/README.md) offers additional choices. A short bar above or below the selected eye box marks a prototype eye. Select **Enable** to return to normal operation.
+
+- **Enable + eye prototype** tries the prototype on one Nikon face with no eyes and falls back to the existing network.
+- **Prototype eyes only** (**Prototype only** on the four-choice build) keeps one Nikon face box, clears its eye points and skips both neural stages. Zero or multiple faces yield no candidates.
+- **Prototype face + eyes** requires the optional face detector. It finds and follows one face in the active area using local brightness estimates. On valid frames it ignores Nikon face and eye detections and skips both neural stages. A reliable face stays available when the eye pair fails. A failed search supplies no target. Nikon still runs its own detection and drives the lens.
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
 

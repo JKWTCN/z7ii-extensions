@@ -1,4 +1,4 @@
-"""Replay both photo menus and the prototype AF marker with C 1.70's stock menu tables."""
+"""Replay all photo menu variants and the prototype AF marker with C 1.70's stock menu tables."""
 from pathlib import Path
 import struct
 import subprocess
@@ -26,6 +26,9 @@ def check(directory, firmware, trial):
             '-I', directory, '-I', EXTENSIONS / 'plugins', *[f'-I{p}' for p in SDK_INCLUDE_DIRS]]
     if trial:
         args.append('-DZ72_PEOPLE_RIDGE')
+    if trial == 2:
+        args.append('-DZ72_PEOPLE_SEARCH')
+        (directory / 'face_cascade.h').write_text('static const struct search_tree search_trees[SEARCH_TREES];\n')
     objects = []
     for unit in (['MENU', 'EYES', 'BOXES'] if trial else ['MENU']):
         objects.append(directory / f'{unit}.o')
@@ -50,16 +53,16 @@ def check(directory, firmware, trial):
                 cpu.mem_write(seg['p_vaddr'], seg.data())
         cpu.reg_write(UC_ARM_REG_SP, 0x10f000)
         cpu.reg_write(UC_ARM_REG_LR, 0x100001)
-        cpu.emu_start(elf['e_entry'], 0x100000, count=2000000)
+        cpu.emu_start(elf['e_entry'], 0x100000, count=4000000)
     if cpu.reg_read(UC_ARM_REG_PC) != 0x100000:
         raise RuntimeError('Menu replay failed to return')
     if line := cpu.reg_read(UC_ARM_REG_R0):
         raise AssertionError(f'ui_check.c line {line}')
-    print('PASS', 'experimental menu, eye submission and marker' if trial else 'standard On/Off menu')
+    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent mode and marker'][trial])
 
 
 if __name__ == '__main__':
     firmware = extract_master(Path(sys.argv[1]).read_bytes())
     with tempfile.TemporaryDirectory() as tmp:
-        for experimental in (False, True):
+        for experimental in range(3):
             check(Path(tmp), firmware, experimental)
