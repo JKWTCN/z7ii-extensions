@@ -1,4 +1,4 @@
-"""Compare one AF target across the neural, ridge4 and ridge5 searches."""
+"""Compare one AF target across the neural, previous and current searches."""
 import argparse
 from collections import Counter, defaultdict
 import json
@@ -67,7 +67,7 @@ def move_small(replay, frame, labels, counts):
         counts[['scan', 'track', 'verify'][stats[0]]] += 1
         if mask >= 0:
             counts['original_iou50'] += int(overlaps(box, labels+offset).any())
-            if box[2] < 24 and mask:
+            if box[2] < 20 and mask:
                 raise AssertionError('Small face emitted eyes')
 
 
@@ -78,7 +78,7 @@ def compare(old, new, rows):
         subsets = dict(groups(frame, rects, i))
         if not subsets:
             continue
-        results = {'neural': new.predict(frame, 0), 'ridge4': old.predict(frame), 'ridge5': new.predict(frame)}
+        results = {'neural': new.predict(frame, 0), 'previous': old.predict(frame), 'current': new.predict(frame)}
         matches = {}
         for source, (mask, box, _, _) in results.items():
             matches[source] = overlaps(box, rects) & subsets['all'] & (mask >= 0)
@@ -92,16 +92,16 @@ def compare(old, new, rows):
                 if key.startswith('shaded_') and not hits[name]:
                     kind = 'other_face' if matched.any() else 'no_box' if results[name][0] < 0 else 'unmatched'
                     row[name + '_' + kind] += 1
-            row['gained'] += int(hits['ridge5'] and not hits['ridge4'])
-            row['lost'] += int(hits['ridge4'] and not hits['ridge5'])
-            row['neural_only_vs_ridge5'] += int(hits['neural'] and not hits['ridge5'])
-            row['ridge5_only_vs_neural'] += int(hits['ridge5'] and not hits['neural'])
-        mask, box, _, _ = results['ridge5']
-        if mask >= 0 and box[2] < 24:
+            row['gained'] += int(hits['current'] and not hits['previous'])
+            row['lost'] += int(hits['previous'] and not hits['current'])
+            row['neural_only_vs_current'] += int(hits['neural'] and not hits['current'])
+            row['current_only_vs_neural'] += int(hits['current'] and not hits['neural'])
+        mask, box, _, _ = results['current']
+        if mask >= 0 and box[2] < 20:
             if mask:
                 raise AssertionError('Small face emitted eyes')
-            if matches['ridge5'].any():
-                move_small(new, frame, rects[matches['ridge5']], motion)
+            if matches['current'].any():
+                move_small(new, frame, rects[matches['current']], motion)
     return dict(groups=report, small_motion=motion)
 
 

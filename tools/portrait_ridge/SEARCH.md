@@ -1,6 +1,6 @@
 # Independent People AF on the Z 7II
 
-This page describes the [original ridge3 search and measurements](https://github.com/jackControls/z7ii-extensions/tree/45759779120e72bda708546c448f9f9bd83baeb8). The [ridge4 comparison](PAIRS.md) uses the same face search and evaluates a new eye selection rule. For the current search and measurements see [ridge5 acquisition](ACQUISITION.md).
+This page describes the [original ridge3 search and measurements](https://github.com/jackControls/z7ii-extensions/tree/45759779120e72bda708546c448f9f9bd83baeb8). The [ridge4 comparison](PAIRS.md) uses the same face search and evaluates a new eye selection rule. For the current search and measurements see [ridge6 acquisition and eye selection](ASYMMETRY.md).
 
 **Photo Shooting Menu → Enhanced face detection → Prototype face + eyes** selects one subject from the active area. The optional ridge3 build adds this fifth choice. The [other four choices](README.md#choose-the-face-and-eye-sources) are still available. No physical camera tests have been performed.
 

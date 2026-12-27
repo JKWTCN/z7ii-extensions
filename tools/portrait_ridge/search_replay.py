@@ -80,8 +80,9 @@ def overlaps(box, rects):
 class Replay:
     def __init__(self, tmp, upstream, cascade, model, *, verify_pairs=True, trial=ROOT / 'extensions'):
         pairs = model / 'pair_weights.h'
+        self.verify_pairs = verify_pairs and pairs.is_file()
         self.lib = compile_replay(tmp, upstream, True, cascade=cascade, trial=trial,
-                                  pairs=pairs if verify_pairs and pairs.is_file() else None)
+                                  pairs=pairs if self.verify_pairs else None)
         with np.load(model / 'weights.npz') as weights:
             self.table, self.gate = weights['table'], int(weights['gate'])
 
@@ -135,6 +136,7 @@ def evaluate(replay, rows, *, motion=False, lighting=False):
                     counts['iou50_shaded_face'] += int((matches & shaded).any())
             if truth and mask:
                 good = accurate(eyes, truth[0])
+                counts['correct_eye_frames'] += int(any(mask & (1 << i) and good[i] for i in range(2)))
                 counts['correct_pairs'] += int(mask == 3 and good.all())
                 counts['wrong_eye_frames'] += int(any(mask & (1 << i) and not good[i] for i in range(2)))
             if motion and mode and matches.any():

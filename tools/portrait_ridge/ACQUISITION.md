@@ -1,5 +1,7 @@
 # Independent acquisition of small and shaded faces
 
+This page describes [the ridge5 revision](https://github.com/jackControls/z7ii-extensions/tree/4914ba217ac930f9d7524ac14d09b8d57225770c). For the current detector and the v0.46.0 reference see [ridge6](ASYMMETRY.md).
+
 In **Photo Shooting Menu → Enhanced face detection → Prototype face + eyes**, ridge5 searches for one face from the 384 × 256 luma image. It takes no Nikon coordinates and uses neither neural stage. Nikon still runs recognition and controls the lens. This is an experimental build. Use **Enable** for ordinary shooting.
 
 The search matched **1,224 of 3,000** eligible WIDER scenes, up from 954 with ridge4. The project's neural path matched 1,242. Small faces account for most of the gain. The new search still misses many shaded faces, and its unmatched proposals rose from 27 to 39. No camera timing, focus or power measurements are available.

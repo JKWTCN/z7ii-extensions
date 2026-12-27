@@ -33,10 +33,14 @@ def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=N
     if reference:
         people = sdk / 'plugins/people_af'
         source = (people / 'people.c').read_text()
+        end = 'static int find_person('
+        if 'static void portrait_curve(' in source:
+            flags.append('-DREFERENCE_CROP')
+            end = 'static int claim_local('
         # Keep the exact raw patch and low-light logic, without linking the RTOS worker.
         (Path(build) / 'preprocess.h').write_text(
             source[source.index('static int patch('):source.index('static int same_patch(')] +
-            source[source.index('static unsigned portrait_scene_mean('):source.index('static int find_person(')])
+            source[source.index('static unsigned portrait_scene_mean('):source.index(end)])
         flags = ['-I', people, *flags, '-DREFERENCE', '-Wno-unused-function', '-I', build]
     subprocess.run(['clang', '-shared', '-fPIC', '-O3', '-Wall', '-Wextra', '-Werror',
                     '-std=c11', *flags, HERE / 'replay.c', '-o', output], check=True)

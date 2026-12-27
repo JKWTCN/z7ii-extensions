@@ -16,7 +16,8 @@ def outcome(mask, eyes, truth):
         return 'miss'
     if mask == 0:
         return 'face'
-    assert mask == 3
+    if mask in (1, 2):
+        return 'correct_single' if accurate(eyes, truth)[mask - 1] else 'wrong_single'
     return 'correct' if accurate(eyes, truth).all() else 'wrong'
 
 
@@ -42,9 +43,12 @@ def compare(old, new, rows, *, cover=False):
             covered = frame.copy()
             covered[max(0, y-r):y+r+1, max(0, x-r):x+r+1] = int(frame.mean())
             for label, replay in [('old', old), ('new', new)]:
-                mask = replay.predict(covered)[0]
+                mask, _, eyes, _ = replay.predict(covered)
                 occlusion[label + '_boxes'] += int(mask >= 0)
-                occlusion[label + '_pairs'] += int(mask > 0)
+                occlusion[label + '_pairs'] += int(mask == 3)
+                occlusion[label + '_singles'] += int(mask in (1, 2))
+                occlusion[label + '_covered_slot'] += int(mask > 0 and bool(mask & 1))
+                occlusion[label + '_visible_hit'] += int(mask > 0 and mask & 2 and accurate(eyes, truth)[1])
     return dict(changes=changes, widths=dict(sorted(widths.items())), covered_left_eye=occlusion)
 
 

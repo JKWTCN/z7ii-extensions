@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 
-def cuhk(archive: Path, split: str):
+def cuhk(archive: Path, split: str, *, widths=(32, 48, 64, 96, 112), include_nose=False):
     """Preserve the CUHK validation list for the final replay. Split by JPEG CRC."""
     with ZipFile(archive) as data:
         def records(name):
@@ -25,7 +25,7 @@ def cuhk(archive: Path, split: str):
                 continue
             x0, x1, y0, y1, *points = fields
             # Scale by box size, never by the ground-truth eye positions.
-            width = (32, 48, 64, 96, 112)[(info.CRC // 10) % 5]
+            width = widths[(info.CRC // 10) % len(widths)]
             scale = width / (x1 - x0)
             image = Image.open(BytesIO(data.read(info))).convert('L')
             nw, nh = round(image.width * scale), round(image.height * scale)
@@ -35,7 +35,8 @@ def cuhk(archive: Path, split: str):
             xs = (np.arange(384) - ox).clip(0, nw - 1)
             ys = (np.arange(256) - oy).clip(0, nh - 1)
             frame = image[ys[:, None], xs]
-            truth = (np.array(points[:4]).reshape(2, 2) + .5) * [sx, sy] - .5 + [ox, oy]
+            landmarks = points[:6] if include_nose else points[:4]
+            truth = (np.array(landmarks).reshape(-1, 2) + .5) * [sx, sy] - .5 + [ox, oy]
             yield frame, np.array([192, 128, width, round((y1 - y0) * sy)], np.int32), truth
 
 

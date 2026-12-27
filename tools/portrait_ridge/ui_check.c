@@ -208,10 +208,16 @@ int test_search(void)
     people_supplement((u32)job,1,6);
     CHECK(job[Z72_FACE_COUNT/4]==1 && entry[0]==192 && entry[EYE_WORD]==180);
     CHECK(people_af_ridge_eye(6,120,180,118,384,256));
+    recent.mask=2;
+    people_supplement((u32)job,1,6);
+    CHECK(!has_eye(entry+EYE_WORD) && has_eye(entry+EYE_WORD+EYE_STRIDE));
+    CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
+    CHECK(people_af_ridge_eye(6,120,204,118,384,256));
     job[7]=0;
     people_supplement((u32)job,1,6);
     CHECK(job[Z72_FACE_COUNT/4]==1 && !has_eye(entry+EYE_WORD));
     CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
+    CHECK(!people_af_ridge_eye(6,120,204,118,384,256));
     recent.sample.tick=120u-MAX_AGE_MS-1u;
     people_supplement((u32)job,1,6);
     CHECK(!job[Z72_FACE_COUNT/4]);

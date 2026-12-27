@@ -1,0 +1,843 @@
+{
+  "cuhk": {
+    "regular": {
+      "neural": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 3161,
+        "eye_frames": 3160,
+        "pairs": 3132,
+        "correct_eye_frames": 3113,
+        "correct_pairs": 2942,
+        "wrong_eye_frames": 197,
+        "wrong_singles": 7
+      },
+      "ridge5": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 3202,
+        "eye_frames": 2875,
+        "pairs": 2875,
+        "correct_eye_frames": 2843,
+        "correct_pairs": 2770,
+        "wrong_eye_frames": 105,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 3291,
+        "eye_frames": 3085,
+        "pairs": 3053,
+        "correct_eye_frames": 3036,
+        "correct_pairs": 2929,
+        "wrong_eye_frames": 128,
+        "wrong_singles": 4
+      }
+    },
+    "regular_shadow": {
+      "neural": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 2875,
+        "eye_frames": 2811,
+        "pairs": 2550,
+        "correct_eye_frames": 2638,
+        "correct_pairs": 2140,
+        "wrong_eye_frames": 480,
+        "wrong_singles": 70
+      },
+      "ridge5": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 1752,
+        "eye_frames": 1334,
+        "pairs": 1334,
+        "correct_eye_frames": 1277,
+        "correct_pairs": 1217,
+        "wrong_eye_frames": 117,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 2262,
+        "eye_frames": 2002,
+        "pairs": 1914,
+        "correct_eye_frames": 1930,
+        "correct_pairs": 1799,
+        "wrong_eye_frames": 127,
+        "wrong_singles": 12
+      }
+    },
+    "regular_asymmetric": {
+      "neural": {
+        "frames": 1033,
+        "tracked": 0,
+        "faces": 909,
+        "eye_frames": 908,
+        "pairs": 891,
+        "correct_eye_frames": 882,
+        "correct_pairs": 786,
+        "wrong_eye_frames": 110,
+        "wrong_singles": 5
+      },
+      "ridge5": {
+        "frames": 1033,
+        "tracked": 0,
+        "faces": 900,
+        "eye_frames": 700,
+        "pairs": 700,
+        "correct_eye_frames": 677,
+        "correct_pairs": 638,
+        "wrong_eye_frames": 62,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 1033,
+        "tracked": 0,
+        "faces": 942,
+        "eye_frames": 805,
+        "pairs": 795,
+        "correct_eye_frames": 767,
+        "correct_pairs": 712,
+        "wrong_eye_frames": 85,
+        "wrong_singles": 2
+      }
+    },
+    "regular_shadow_asymmetric": {
+      "neural": {
+        "frames": 1033,
+        "tracked": 0,
+        "faces": 824,
+        "eye_frames": 803,
+        "pairs": 691,
+        "correct_eye_frames": 715,
+        "correct_pairs": 524,
+        "wrong_eye_frames": 203,
+        "wrong_singles": 36
+      },
+      "ridge5": {
+        "frames": 1033,
+        "tracked": 0,
+        "faces": 389,
+        "eye_frames": 247,
+        "pairs": 247,
+        "correct_eye_frames": 214,
+        "correct_pairs": 201,
+        "wrong_eye_frames": 46,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 1033,
+        "tracked": 0,
+        "faces": 535,
+        "eye_frames": 421,
+        "pairs": 395,
+        "correct_eye_frames": 378,
+        "correct_pairs": 344,
+        "wrong_eye_frames": 59,
+        "wrong_singles": 8
+      }
+    },
+    "small": {
+      "neural": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 2231,
+        "eye_frames": 2223,
+        "pairs": 2205,
+        "correct_eye_frames": 2180,
+        "correct_pairs": 2010,
+        "wrong_eye_frames": 204,
+        "wrong_singles": 9
+      },
+      "ridge5": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 2922,
+        "eye_frames": 2658,
+        "pairs": 2658,
+        "correct_eye_frames": 2625,
+        "correct_pairs": 2549,
+        "wrong_eye_frames": 109,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 3147,
+        "eye_frames": 2990,
+        "pairs": 2931,
+        "correct_eye_frames": 2933,
+        "correct_pairs": 2782,
+        "wrong_eye_frames": 154,
+        "wrong_singles": 5
+      }
+    },
+    "small_shadow": {
+      "neural": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 1472,
+        "eye_frames": 1437,
+        "pairs": 1279,
+        "correct_eye_frames": 1334,
+        "correct_pairs": 1068,
+        "wrong_eye_frames": 259,
+        "wrong_singles": 48
+      },
+      "ridge5": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 824,
+        "eye_frames": 696,
+        "pairs": 696,
+        "correct_eye_frames": 665,
+        "correct_pairs": 644,
+        "wrong_eye_frames": 52,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 3466,
+        "tracked": 0,
+        "faces": 1458,
+        "eye_frames": 1342,
+        "pairs": 1269,
+        "correct_eye_frames": 1295,
+        "correct_pairs": 1186,
+        "wrong_eye_frames": 90,
+        "wrong_singles": 7
+      }
+    },
+    "small_asymmetric": {
+      "neural": {
+        "frames": 1034,
+        "tracked": 0,
+        "faces": 610,
+        "eye_frames": 609,
+        "pairs": 596,
+        "correct_eye_frames": 587,
+        "correct_pairs": 507,
+        "wrong_eye_frames": 96,
+        "wrong_singles": 7
+      },
+      "ridge5": {
+        "frames": 1034,
+        "tracked": 0,
+        "faces": 771,
+        "eye_frames": 615,
+        "pairs": 615,
+        "correct_eye_frames": 589,
+        "correct_pairs": 544,
+        "wrong_eye_frames": 71,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 1034,
+        "tracked": 0,
+        "faces": 875,
+        "eye_frames": 762,
+        "pairs": 749,
+        "correct_eye_frames": 718,
+        "correct_pairs": 649,
+        "wrong_eye_frames": 103,
+        "wrong_singles": 3
+      }
+    },
+    "small_shadow_asymmetric": {
+      "neural": {
+        "frames": 1034,
+        "tracked": 0,
+        "faces": 392,
+        "eye_frames": 380,
+        "pairs": 315,
+        "correct_eye_frames": 338,
+        "correct_pairs": 236,
+        "wrong_eye_frames": 98,
+        "wrong_singles": 19
+      },
+      "ridge5": {
+        "frames": 1034,
+        "tracked": 0,
+        "faces": 136,
+        "eye_frames": 105,
+        "pairs": 105,
+        "correct_eye_frames": 86,
+        "correct_pairs": 83,
+        "wrong_eye_frames": 22,
+        "wrong_singles": 0
+      },
+      "ridge6": {
+        "frames": 1034,
+        "tracked": 0,
+        "faces": 279,
+        "eye_frames": 231,
+        "pairs": 218,
+        "correct_eye_frames": 204,
+        "correct_pairs": 177,
+        "wrong_eye_frames": 43,
+        "wrong_singles": 2
+      }
+    }
+  },
+  "wider": {
+    "all": {
+      "neural": {
+        "frames": 652,
+        "with_eyes": 256,
+        "with_pair": 240,
+        "matched": 260,
+        "unmatched": 123,
+        "other_face": 123,
+        "no_box_at_budget": 0,
+        "no_box": 146
+      },
+      "ridge5": {
+        "frames": 652,
+        "with_eyes": 161,
+        "with_pair": 161,
+        "matched": 190,
+        "no_box_at_budget": 65,
+        "no_box": 317,
+        "other_face": 136,
+        "neural_hit_no_box": 90,
+        "neural_hit_other_face": 34,
+        "unmatched": 9,
+        "neural_hit_unmatched": 3
+      },
+      "ridge6": {
+        "frames": 652,
+        "with_eyes": 191,
+        "with_pair": 185,
+        "matched": 204,
+        "no_box_at_budget": 96,
+        "no_box": 296,
+        "other_face": 142,
+        "neural_hit_no_box": 78,
+        "neural_hit_other_face": 34,
+        "unmatched": 10,
+        "neural_hit_unmatched": 4
+      }
+    },
+    "shaded": {
+      "neural": {
+        "frames": 86,
+        "other_face": 31,
+        "with_eyes": 16,
+        "with_pair": 14,
+        "matched": 17,
+        "unmatched": 13,
+        "no_box_at_budget": 0,
+        "no_box": 25
+      },
+      "ridge5": {
+        "frames": 86,
+        "other_face": 23,
+        "no_box_at_budget": 17,
+        "no_box": 57,
+        "neural_hit_no_box": 11,
+        "with_eyes": 4,
+        "with_pair": 4,
+        "matched": 5,
+        "neural_hit_other_face": 4,
+        "unmatched": 1
+      },
+      "ridge6": {
+        "frames": 86,
+        "other_face": 25,
+        "no_box_at_budget": 25,
+        "no_box": 55,
+        "neural_hit_no_box": 9,
+        "with_eyes": 5,
+        "with_pair": 4,
+        "matched": 5,
+        "neural_hit_other_face": 6,
+        "unmatched": 1
+      }
+    }
+  },
+  "screen": {
+    "neural": {
+      "total": {
+        "frames": 616,
+        "tracked": 0,
+        "faces": 440,
+        "eye_frames": 438,
+        "pairs": 426
+      },
+      "five_second_bins": {
+        "0": {
+          "frames": 50,
+          "tracked": 0,
+          "faces": 45,
+          "eye_frames": 45,
+          "pairs": 40
+        },
+        "5": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 53,
+          "eye_frames": 53,
+          "pairs": 53
+        },
+        "10": {
+          "frames": 52,
+          "tracked": 0,
+          "faces": 33,
+          "eye_frames": 33,
+          "pairs": 33
+        },
+        "15": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 20,
+          "eye_frames": 20,
+          "pairs": 20
+        },
+        "20": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 43,
+          "eye_frames": 43,
+          "pairs": 37
+        },
+        "25": {
+          "frames": 50,
+          "tracked": 0,
+          "faces": 31,
+          "eye_frames": 31,
+          "pairs": 30
+        },
+        "30": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 29,
+          "eye_frames": 29,
+          "pairs": 29
+        },
+        "35": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 51,
+          "eye_frames": 50,
+          "pairs": 50
+        },
+        "40": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 46,
+          "eye_frames": 46,
+          "pairs": 46
+        },
+        "45": {
+          "frames": 52,
+          "tracked": 0,
+          "faces": 47,
+          "eye_frames": 47,
+          "pairs": 47
+        },
+        "50": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 37,
+          "eye_frames": 36,
+          "pairs": 36
+        },
+        "55": {
+          "frames": 49,
+          "tracked": 0,
+          "faces": 5,
+          "eye_frames": 5,
+          "pairs": 5
+        }
+      }
+    },
+    "ridge5": {
+      "total": {
+        "frames": 616,
+        "tracked": 0,
+        "faces": 239,
+        "eye_frames": 195,
+        "pairs": 195
+      },
+      "five_second_bins": {
+        "0": {
+          "frames": 50,
+          "tracked": 0,
+          "faces": 11,
+          "eye_frames": 3,
+          "pairs": 3
+        },
+        "5": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 51,
+          "eye_frames": 40,
+          "pairs": 40
+        },
+        "10": {
+          "frames": 52,
+          "tracked": 0,
+          "faces": 33,
+          "eye_frames": 31,
+          "pairs": 31
+        },
+        "15": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 20,
+          "eye_frames": 19,
+          "pairs": 19
+        },
+        "20": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 27,
+          "eye_frames": 15,
+          "pairs": 15
+        },
+        "25": {
+          "frames": 50,
+          "tracked": 0,
+          "faces": 27,
+          "eye_frames": 25,
+          "pairs": 25
+        },
+        "30": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 19,
+          "eye_frames": 11,
+          "pairs": 11
+        },
+        "35": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 18,
+          "eye_frames": 18,
+          "pairs": 18
+        },
+        "40": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 1,
+          "eye_frames": 1,
+          "pairs": 1
+        },
+        "45": {
+          "frames": 52,
+          "tracked": 0,
+          "faces": 8,
+          "eye_frames": 8,
+          "pairs": 8
+        },
+        "50": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 19,
+          "eye_frames": 19,
+          "pairs": 19
+        },
+        "55": {
+          "frames": 49,
+          "tracked": 0,
+          "faces": 5,
+          "eye_frames": 5,
+          "pairs": 5
+        }
+      }
+    },
+    "ridge5_tracked": {
+      "total": {
+        "frames": 616,
+        "tracked": 185,
+        "faces": 271,
+        "eye_frames": 218,
+        "pairs": 218
+      },
+      "five_second_bins": {
+        "0": {
+          "frames": 50,
+          "tracked": 14,
+          "faces": 18,
+          "eye_frames": 2,
+          "pairs": 2
+        },
+        "5": {
+          "frames": 53,
+          "tracked": 44,
+          "faces": 52,
+          "eye_frames": 43,
+          "pairs": 43
+        },
+        "10": {
+          "frames": 52,
+          "tracked": 30,
+          "faces": 33,
+          "eye_frames": 30,
+          "pairs": 30
+        },
+        "15": {
+          "frames": 51,
+          "tracked": 13,
+          "faces": 20,
+          "eye_frames": 20,
+          "pairs": 20
+        },
+        "20": {
+          "frames": 51,
+          "tracked": 13,
+          "faces": 29,
+          "eye_frames": 16,
+          "pairs": 16
+        },
+        "25": {
+          "frames": 50,
+          "tracked": 17,
+          "faces": 28,
+          "eye_frames": 28,
+          "pairs": 28
+        },
+        "30": {
+          "frames": 53,
+          "tracked": 15,
+          "faces": 23,
+          "eye_frames": 11,
+          "pairs": 11
+        },
+        "35": {
+          "frames": 53,
+          "tracked": 11,
+          "faces": 21,
+          "eye_frames": 21,
+          "pairs": 21
+        },
+        "40": {
+          "frames": 51,
+          "tracked": 2,
+          "faces": 3,
+          "eye_frames": 3,
+          "pairs": 3
+        },
+        "45": {
+          "frames": 52,
+          "tracked": 10,
+          "faces": 16,
+          "eye_frames": 16,
+          "pairs": 16
+        },
+        "50": {
+          "frames": 51,
+          "tracked": 13,
+          "faces": 23,
+          "eye_frames": 23,
+          "pairs": 23
+        },
+        "55": {
+          "frames": 49,
+          "tracked": 3,
+          "faces": 5,
+          "eye_frames": 5,
+          "pairs": 5
+        }
+      }
+    },
+    "ridge6": {
+      "total": {
+        "frames": 616,
+        "tracked": 0,
+        "faces": 287,
+        "eye_frames": 265,
+        "pairs": 265
+      },
+      "five_second_bins": {
+        "0": {
+          "frames": 50,
+          "tracked": 0,
+          "faces": 21,
+          "eye_frames": 16,
+          "pairs": 16
+        },
+        "5": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 52,
+          "eye_frames": 50,
+          "pairs": 50
+        },
+        "10": {
+          "frames": 52,
+          "tracked": 0,
+          "faces": 33,
+          "eye_frames": 32,
+          "pairs": 32
+        },
+        "15": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 20,
+          "eye_frames": 19,
+          "pairs": 19
+        },
+        "20": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 29,
+          "eye_frames": 23,
+          "pairs": 23
+        },
+        "25": {
+          "frames": 50,
+          "tracked": 0,
+          "faces": 28,
+          "eye_frames": 28,
+          "pairs": 28
+        },
+        "30": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 30,
+          "eye_frames": 23,
+          "pairs": 23
+        },
+        "35": {
+          "frames": 53,
+          "tracked": 0,
+          "faces": 25,
+          "eye_frames": 25,
+          "pairs": 25
+        },
+        "40": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 7,
+          "eye_frames": 7,
+          "pairs": 7
+        },
+        "45": {
+          "frames": 52,
+          "tracked": 0,
+          "faces": 17,
+          "eye_frames": 17,
+          "pairs": 17
+        },
+        "50": {
+          "frames": 51,
+          "tracked": 0,
+          "faces": 20,
+          "eye_frames": 20,
+          "pairs": 20
+        },
+        "55": {
+          "frames": 49,
+          "tracked": 0,
+          "faces": 5,
+          "eye_frames": 5,
+          "pairs": 5
+        }
+      }
+    },
+    "ridge6_tracked": {
+      "total": {
+        "frames": 616,
+        "tracked": 223,
+        "faces": 341,
+        "eye_frames": 321,
+        "pairs": 320
+      },
+      "five_second_bins": {
+        "0": {
+          "frames": 50,
+          "tracked": 26,
+          "faces": 34,
+          "eye_frames": 29,
+          "pairs": 29
+        },
+        "5": {
+          "frames": 53,
+          "tracked": 45,
+          "faces": 53,
+          "eye_frames": 52,
+          "pairs": 51
+        },
+        "10": {
+          "frames": 52,
+          "tracked": 29,
+          "faces": 33,
+          "eye_frames": 33,
+          "pairs": 33
+        },
+        "15": {
+          "frames": 51,
+          "tracked": 13,
+          "faces": 20,
+          "eye_frames": 20,
+          "pairs": 20
+        },
+        "20": {
+          "frames": 51,
+          "tracked": 14,
+          "faces": 31,
+          "eye_frames": 27,
+          "pairs": 27
+        },
+        "25": {
+          "frames": 50,
+          "tracked": 17,
+          "faces": 28,
+          "eye_frames": 28,
+          "pairs": 28
+        },
+        "30": {
+          "frames": 53,
+          "tracked": 22,
+          "faces": 36,
+          "eye_frames": 27,
+          "pairs": 27
+        },
+        "35": {
+          "frames": 53,
+          "tracked": 14,
+          "faces": 31,
+          "eye_frames": 30,
+          "pairs": 30
+        },
+        "40": {
+          "frames": 51,
+          "tracked": 12,
+          "faces": 18,
+          "eye_frames": 18,
+          "pairs": 18
+        },
+        "45": {
+          "frames": 52,
+          "tracked": 15,
+          "faces": 27,
+          "eye_frames": 27,
+          "pairs": 27
+        },
+        "50": {
+          "frames": 51,
+          "tracked": 13,
+          "faces": 25,
+          "eye_frames": 25,
+          "pairs": 25
+        },
+        "55": {
+          "frames": 49,
+          "tracked": 3,
+          "faces": 5,
+          "eye_frames": 5,
+          "pairs": 5
+        }
+      }
+    },
+    "changes": {
+      "gained": 109,
+      "lost": 6,
+      "neural_eye_vs_no_box": 107,
+      "neural_eye_vs_face_only": 16
+    }
+  }
+}

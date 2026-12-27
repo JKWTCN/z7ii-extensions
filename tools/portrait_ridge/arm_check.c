@@ -42,7 +42,7 @@ void probe(const int *args, int *output)
     portrait_refresh(&answer);
 #endif
 #ifdef Z72_PEOPLE_RIDGE
-    if (answer.ridge != (answer.mask == 3 && !answer.raw_mask)) __builtin_trap();
+    if (answer.ridge != (answer.mask != 0 && !answer.raw_mask)) __builtin_trap();
 #endif
     output[0] = answer.mask;
     output[1] = answer.raw_mask;

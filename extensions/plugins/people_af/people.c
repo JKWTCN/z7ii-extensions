@@ -242,13 +242,13 @@ static int ridge_eyes(struct people_result *next)
     else
 #endif
         accepted=ridge_pair(pixels,box->x,box->y,box->width,box->height,&next->sample.roi,
-                            ridge_weights,&scratch,pair)>=RIDGE_GATE;
+                            ridge_weights,&scratch,pair)>=RIDGE_GATE ? 3 : 0;
     measure(&ridge_time,start);
     if (!accepted) return 0;
     for (unsigned i=0;i<2;++i)
-        next->eyes.p[i]=(struct eye_point){pair[i].x,pair[i].y,pair[i].score};
-    next->mask=3;
-    /* Suppress the whole pair if a stock eye appears before apply(). */
+        if (accepted&(1<<i)) next->eyes.p[i]=(struct eye_point){pair[i].x,pair[i].y,pair[i].score};
+    next->mask=accepted;
+    /* Suppress the result if a stock eye appears before apply(). */
     next->raw_mask=0;
     next->valid=1;
     next->ridge=1;
@@ -275,7 +275,7 @@ static void search_refresh(struct people_result *next)
     struct face_hit *box=&job->box;
     if (previous.epoch!=job->epoch || previous.focus!=job->focus ||
         previous.area!=job->area || !same_roi(&previous.roi,&job->roi) ||
-        job->tick-previous.tick>MAX_AGE_MS) state.life=0;
+        job->tick-previous.tick>MAX_AGE_MS) state.life=state.phase=0;
     previous.epoch=job->epoch;
     previous.tick=job->tick;
     previous.focus=job->focus;

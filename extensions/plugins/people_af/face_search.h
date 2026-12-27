@@ -30,14 +30,14 @@ struct search_state {
     /* The first trees see the most windows. Scale their offsets once per level. */
     int16_t offsets[SEARCH_CACHE][64][2];
     struct search_peak peaks[SEARCH_PEAKS];
-    unsigned count,remaining,life;
+    unsigned count,remaining,life,phase;
     struct subject_patch seed;
     struct face_hit face;
 };
 
 static inline int search_offset(const int8_t *p,int size)
 {
-    /* Even sides <=144. Offset components are in [-size/2, size/2). */
+    /* Even sides <=160. Offset components are in [-size/2, size/2). */
     return ((p[0]*size)>>8)*SEARCH_W+((p[1]*size)>>8);
 }
 
@@ -96,6 +96,51 @@ static int search_score(struct search_state *s,const uint8_t *center,int size)
                 int a=center[search_offset(p,size)],b=center[search_offset(p+2,size)];
                 i=2*i+(a-b<=(tree->tau[i]>>shift));
             }
+        }
+        sum+=tree->leaf[i-64];
+        if (sum<=tree->threshold) {
+            s->remaining-=t+1;
+            return 0;
+        }
+    }
+    s->remaining-=SEARCH_TREES;
+    return sum-search_trees[SEARCH_TREES-1].threshold;
+}
+
+/* Retry a rejected window only when the two sides have very different
+ * illumination. Each column gain is the inverse of a linear transition
+ * across the central third. Sample that ramp at 16 bin centres in Q5.
+ * The rows model 2:1, 3:1 and 4:1 lighting, mirrored for the other side.
+ * Never modify the raw frame used for motion matching or eye location. */
+static int search_side_score(struct search_state *s,const uint8_t *center,int size)
+{
+    if (size<28 || s->remaining<SEARCH_TREES) return 0;
+    int d=(size+3)/6;
+    const uint8_t *left=center-d,*right=center+d;
+    int a=left[-d*SEARCH_W]+left[0]+left[d*SEARCH_W];
+    int b=right[-d*SEARCH_W]+right[0]+right[d*SEARCH_W];
+    int bright=a>b ? a : b,dim=a>b ? b : a;
+    if (dim<=36 || bright<=2*dim+48) return 0;
+    static const uint8_t curve[6][16]={
+        {64,64,64,64,64,62,53,46,40,36,33,32,32,32,32,32},
+        {32,32,32,32,32,33,36,40,46,53,62,64,64,64,64,64},
+        {96,96,96,96,96,90,67,53,44,37,33,32,32,32,32,32},
+        {32,32,32,32,32,33,37,44,53,67,90,96,96,96,96,96},
+        {128,128,128,128,128,117,77,58,46,38,33,32,32,32,32,32},
+        {32,32,32,32,32,33,38,46,58,77,117,128,128,128,128,128}
+    };
+    int index=(a>b)+(2*bright>7*dim ? 4 : 2*bright>5*dim ? 2 : 0);
+    const uint8_t *gain=curve[index];
+    int scale=bright<3*48 ? 8 : bright<3*96 ? 16 : 32;
+    int sum=0;
+    for (unsigned t=0;t<SEARCH_TREES;++t) {
+        const struct search_tree *tree=search_trees+t;
+        unsigned i=1;
+        for (int k=0;k<6;++k) {
+            const int8_t *p=tree->code[i-1];
+            int x=center[search_offset(p,size)]*gain[(128+p[1])>>4];
+            int y=center[search_offset(p+2,size)]*gain[(128+p[3])>>4];
+            i=2*i+(x-y<=tree->tau[i]*scale);
         }
         sum+=tree->leaf[i-64];
         if (sum<=tree->threshold) {
@@ -167,11 +212,15 @@ static inline int search_shape(const uint8_t *center,int size)
     int dark=eyes+temple[-outer]+temple[outer];
     /* The densest scales need more separation. Scale the required
      * difference with local brightness, with a floor for flat areas. */
-    return light>2*eyes && light-dark>4+(dark>>(size<=28 ? 2 : 3));
+    if (light>2*eyes && light-dark>4+(dark>>(size<=28 ? 2 : 3))) return 1;
+    /* For the 24–31 px target band a dark temple or hair crossing the
+     * forehead can veto both eyes. Check cheek contrast on each side. */
+    return size>=34 && size<=40 && cheek[-d]>eye[-d] && cheek[d]>eye[d] &&
+           cheek[-d]+cheek[d]-eyes>10+eyes/6;
 }
 
 /* A grid can straddle a face. Retry the best rejected window once, at
- * three scales. Require two fresh, strong votes and a high peak. The
+ * three scales. Require fresh votes from distinct neighbours. The
  * original grid point cannot vote again, even at a scale boundary. */
 static int search_refine(struct search_state *s,const uint8_t *frame,
                          const struct z72_subject_af_roi *roi,struct face_hit *box)
@@ -182,7 +231,7 @@ static int search_refine(struct search_state *s,const uint8_t *frame,
     int votes=0;
     for (int level=0;level<3;++level) {
         int size=p.size+(level==1 ? -delta : level==2 ? delta : 0);
-        if (size<18 || size>144) continue;
+        if (size<18 || size>160) continue;
         int r=size/2;
         search_prepare(s,size);
         for (int dy=-1;dy<=1;++dy)
@@ -193,12 +242,13 @@ static int search_refine(struct search_state *s,const uint8_t *frame,
                     !z72_subject_af_contains(roi,x,y+size/16)) continue;
                 if (s->remaining<SEARCH_TREES) goto done;
                 int score=search_score(s,frame+y*SEARCH_W+x,size);
-                if (score>=3*SEARCH_Q) ++votes;
+                if (score>=2*SEARCH_Q) ++votes;
                 if (score>0) search_insert(s,x,y,size,score);
             }
     }
 done:
-    return votes>=2 && s->peaks[0].score>=5*SEARCH_Q && search_box(s,roi,box);
+    /* Larger windows need more support to avoid spurious detail locks. */
+    return votes>=(p.size<=58 || s->peaks[0].score>=5*SEARCH_Q ? 2 : 5) && search_box(s,roi,box);
 }
 
 static int search_scan(struct search_state *s,const uint8_t *frame,
@@ -207,7 +257,7 @@ static int search_scan(struct search_state *s,const uint8_t *frame,
     /* Match the stride to each level. The 22 and 18 px windows dominate
      * the scan area, so keep at least three pixels between tests. */
     static const struct { uint8_t side,step; } levels[]={
-        {144,23},{120,19},{100,16},{84,13},{70,11},{58,9},
+        {160,26},{144,23},{120,19},{100,16},{84,13},{70,11},{58,9},
         {48,7},{40,6},{34,5},{28,4},{22,4},{18,3}
     };
     s->count=0;
@@ -228,6 +278,12 @@ static int search_scan(struct search_state *s,const uint8_t *frame,
         int x1=subject_patch_limit((int)roi->right-1,0,SEARCH_W-r);
         int y1=subject_patch_limit((int)roi->bottom-1-size/16,0,SEARCH_H-r);
         if (x1<x0 || y1<y0) continue;
+        /* After a miss, test the gaps between grid points on the next
+         * frame. Keep narrow ROIs and the densest scales covered. */
+        if (size>=28) {
+            if ((s->phase&1) && x1-x0>=step) x0+=step/2;
+            if ((s->phase&2) && y1-y0>=step) y0+=step/2;
+        }
         search_prepare(s,size);
         for (int y=y0;y<=y1;y+=step)
             for (int x=x0;x<=x1;x+=step) {
@@ -236,6 +292,7 @@ static int search_scan(struct search_state *s,const uint8_t *frame,
                 const uint8_t *center=frame+y*SEARCH_W+x;
                 if (size<=48 && !search_shape(center,size)) continue;
                 int score=search_score(s,center,size);
+                if (!score) score=search_side_score(s,center,size);
                 if (score>0) search_insert(s,x,y,size,score);
             }
         if (s->count && s->peaks[0].score>=7*SEARCH_Q) break;
@@ -253,7 +310,9 @@ static int search_verify(struct search_state *s,const uint8_t *frame,int x,int y
     int cx=p->x+x-(int)s->face.x,cy=p->y+y-(int)s->face.y,r=p->size/2;
     if (cx<r || cx>SEARCH_W-r || cy<r || cy>SEARCH_H-r) return 0;
     search_prepare(s,p->size);
-    return search_score(s,frame+cy*SEARCH_W+cx,p->size)>=3*SEARCH_Q;
+    const uint8_t *center=frame+cy*SEARCH_W+cx;
+    return search_score(s,center,p->size)>=3*SEARCH_Q ||
+           search_side_score(s,center,p->size)>=3*SEARCH_Q;
 }
 
 /* Caller invalidates life on mode, focus, area, ROI or timing discontinuity.
@@ -281,7 +340,11 @@ static int search_face(struct search_state *s,const uint8_t *frame,
         }
         s->life=0;
     }
-    if (!search_scan(s,frame,roi,box)) return SEARCH_MISS;
+    if (!search_scan(s,frame,roi,box)) {
+        s->phase=(s->phase+1)&3;
+        return SEARCH_MISS;
+    }
+    s->phase=0;
     s->face=*box;
     s->seed.x=box->x;
     s->seed.y=box->y;
@@ -291,13 +354,78 @@ static int search_face(struct search_state *s,const uint8_t *frame,
     return SEARCH_FOUND;
 }
 
-/* Keep small detections face-only. A 24 px minimum eye crop would include
- * extra background. Try three nearby widths on larger faces. */
+#ifdef Z72_PEOPLE_PAIR
+/* When the eyes are offset by a turn, anchor one narrower crop on the
+ * strongest peak. Use 36% of face width as the expected eye separation.
+ * The inferred centre is only a sampling hint. Verify both measured eyes. */
+static int search_recenter(const uint8_t *frame,const struct face_hit *box,
+                           const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
+                           int gate,struct ridge_workspace *work,const struct ridge_peak peaks[3][2],
+                           struct ridge_peak pair[2])
+{
+    int width=(int)box->width;
+    if (width<28) return 0;
+    int x=(int)box->x,best=0;
+    for (int i=0;i<3;++i)
+        for (int k=0;k<2;++k) {
+            const struct ridge_peak *p=&peaks[i][k];
+            if (p->score<=best) continue;
+            best=p->score;
+            x=p->x+(k ? -1 : 1)*((18*width+50)/100);
+        }
+    int offset=100*subject_patch_abs(x-(int)box->x);
+    if (best<500 || offset<5*width || offset>18*width) return 0;
+    int w=subject_patch_limit((80*width+50)/100,24,128);
+    struct ridge_peak pts[1][2];
+    int score=ridge_pair(frame,x,box->y,w,box->height,roi,table,work,pts[0]);
+    if (score<gate*2/3) return 0;
+    for (int k=0;k<2;++k)
+        if (2*subject_patch_abs(pts[0][k].x-(int)box->x)>=width ||
+            2*subject_patch_abs(pts[0][k].y-(int)box->y)>=(int)box->height) return 0;
+    return pair_select(frame,work,gate,&score,pts,1,pair);
+}
+
+/* Only report a visible eye if two distinct crops agree on its position
+ * within 5% of face width. Never mirror a point onto the occluded side. */
+static int search_single(const struct face_hit *box,const struct ridge_peak peaks[3][2],
+                         struct ridge_peak pair[2])
+{
+    int width=(int)box->width,top=0,mask=0;
+    for (int k=0;k<2;++k)
+        for (int i=0;i<3;++i) {
+            const struct ridge_peak *p=&peaks[i][k];
+            if (p->score<800) continue;
+            int x=100*subject_patch_abs(p->x-(int)box->x);
+            int y=100*((int)box->y-p->y);
+            if (x<14*width || x>32*width || y<10*width || y>30*width) continue;
+            for (int j=0;j<3;++j) {
+                const struct ridge_peak *q=&peaks[j][k];
+                if (i==j || q->score<650) continue;
+                /* The first and last widths can both clamp to 24. */
+                if (width<=23 && i!=1 && j!=1) continue;
+                int dx=p->x-q->x,dy=p->y-q->y;
+                if (400*(dx*dx+dy*dy)>width*width || p->score+q->score<=top) continue;
+                top=p->score+q->score;
+                mask=1<<k;
+                pair[k]=*p;
+            }
+        }
+    return mask;
+}
+#endif
+
+/* Return an eye mask. Only the indicated slots have valid coordinates.
+ * Keep 16–19 px faces for tracking. A 20–23 px face needs the verifier. */
+#define SEARCH_EYE_MASK 1
 static int search_eyes(const uint8_t *frame,const struct face_hit *box,
                        const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
                        int gate,struct ridge_workspace *work,struct ridge_peak pair[2])
 {
+#ifdef Z72_PEOPLE_PAIR
+    if (box->width<20) return 0;
+#else
     if (box->width<24) return 0;
+#endif
     static const int percent[]={90,80,105};
     struct ridge_peak candidates[3][2];
     int score[3],width=(int)box->width;
@@ -308,20 +436,24 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,
         int w=subject_patch_limit((width*percent[i]+50)/100,24,128);
         int h=subject_patch_limit((int)box->height,1,(w*14+5)/10);
         int y=(int)box->y+(i==1 ? (width+12)/25 : 0);
-        score[i]=ridge_pair(frame,box->x,y,w,h,roi,table,work,candidates[i]);
 #ifdef Z72_PEOPLE_PAIR
+        score[i]=ridge_candidates(frame,box->x,y,w,h,roi,table,work,candidates[i],1);
         /* Strong peaks already passed geometry, texture and ROI checks. */
-        if (score[i]>=gate*114/100) {
-            for (int k=0;k<2;++k) pair[k]=candidates[i][k];
-            return pair_sample(frame,pair[0].x,pair[0].y,pair[1].x,pair[1].y,work->aligned)
-                && pair_visible(work->aligned);
+        const struct ridge_peak *p=candidates[i];
+        if (score[i]>=gate*114/100 && pair_sample(frame,p[0].x,p[0].y,p[1].x,p[1].y,work->aligned)
+            && pair_visible(work->aligned)) {
+            for (int k=0;k<2;++k) pair[k]=p[k];
+            return 3;
         }
 #else
+        score[i]=ridge_pair(frame,box->x,y,w,h,roi,table,work,candidates[i]);
         if (score[i]>score[best]) best=i;
 #endif
     }
 #ifdef Z72_PEOPLE_PAIR
-    return pair_select(frame,work,gate,score,candidates,pair);
+    if (pair_select(frame,work,gate,score,candidates,3,pair) ||
+        search_recenter(frame,box,roi,table,gate,work,candidates,pair)) return 3;
+    return search_single(box,candidates,pair);
 #else
     if (score[best]<gate) {
         int floor=(gate*82+99)/100;
@@ -340,7 +472,7 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,
         if (!agree) return 0;
     }
     for (int k=0;k<2;++k) pair[k]=candidates[best][k];
-    return 1;
+    return 3;
 #endif
 }
 #endif

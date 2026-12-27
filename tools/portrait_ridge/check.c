@@ -34,18 +34,37 @@ static void check_pair(void)
     assert(pair_visible(work.aligned));
     for (int y=6; y<10; ++y) memset(&work.aligned[y][4], 80, 4);
     assert(!pair_visible(work.aligned));
+    for (int y=0;y<PAIR_HEIGHT;++y)
+        for (int x=0;x<PAIR_WIDTH;++x)
+            work.aligned[y][x]=(uint8_t)((x+y)*(x<12 ? 1 : 5));
+    assert(pair_visible(work.aligned));
+    for (int y=0;y<PAIR_HEIGHT;++y) memset(work.aligned[y],7,12);
+    assert(!pair_visible(work.aligned));
     assert(pair_sample(frame,360,246,376,246,work.aligned));
     assert(!pair_sample(frame,361,246,377,246,work.aligned));
     assert(!pair_sample(frame,360,247,376,247,work.aligned));
     memset(frame,0,sizeof(frame));
     struct ridge_peak candidates[3][2]={{{90,100,0},{122,100,0}}},out[2];
     int scores[3]={3100,-32768,-32768};
-    assert(!pair_select(frame,&work,3166,scores,candidates,out));
+    assert(!pair_select(frame,&work,3166,scores,candidates,1,out));
+    struct face_hit box={106,116,80,100,0};
+    candidates[0][0].score=800;
+    assert(!search_single(&box,candidates,out));
+    candidates[1][0]=(struct ridge_peak){94,100,650};
+    assert(search_single(&box,candidates,out)==1 && out[0].x==90);
+    candidates[1][0].x++;
+    assert(!search_single(&box,candidates,out));
+    candidates[0][1].score=900;
+    candidates[1][1]=(struct ridge_peak){123,100,680};
+    assert(search_single(&box,candidates,out)==2 && out[1].x==122);
+    box.width=22;
+    candidates[0][1]=candidates[2][1]=(struct ridge_peak){110,112,900};
+    assert(!search_single(&box,candidates,out));
     for (unsigned i=0;i<sizeof(frame);++i) frame[i]=(i&1) ? 255 : 0;
     for (int dx=5;dx<=96;++dx) {
         candidates[0][1].x=90+dx;
         candidates[0][1].y=100+dx/2;
-        (void)pair_select(frame,&work,3166,scores,candidates,out);
+        (void)pair_select(frame,&work,3166,scores,candidates,3,out);
     }
 }
 #endif
@@ -61,7 +80,11 @@ static void check_search(void)
     for (unsigned i=0; i<sizeof(bad)/sizeof(bad[0]); ++i)
         assert(!search_face(&s, frame, bad+i, &box));
     memset(frame, 0, sizeof(frame));
-    assert(!search_face(&s, frame, &full, &box) && s.remaining==SEARCH_BUDGET);
+    s.phase=0;
+    for (unsigned i=1;i<=4;++i) {
+        assert(!search_face(&s, frame, &full, &box) && s.remaining==SEARCH_BUDGET);
+        assert(s.phase==(i&3) && !s.life);
+    }
     /* A shaded, a midtone and a sunlit subject in the same frame. */
     for (int y=0; y<256; ++y)
         for (int x=0; x<384; ++x)
@@ -72,6 +95,14 @@ static void check_search(void)
     assert(search_shift(frame+128*384+192,144)==1);
     assert(search_shift(frame+128*384+320,144)==0);
     uint8_t *center=frame+128*384+192;
+    s.remaining=SEARCH_TREES-1;
+    assert(!search_side_score(&s,center,32) && s.remaining==SEARCH_TREES-1);
+    s.remaining=SEARCH_TREES;
+    memset(frame,48,sizeof(frame));
+    assert(!search_side_score(&s,center,32) && s.remaining==SEARCH_TREES);
+    for (int j=-5;j<=5;j+=5) center[j*384+5]=192;
+    (void)search_side_score(&s,center,32);
+    assert(s.remaining<SEARCH_TREES);
     for (int i=0;i<2;++i) {
         int light=i ? 40 : 160;
         memset(frame,light,sizeof(frame));
@@ -108,7 +139,7 @@ static void check_search(void)
         }
         assert(s.remaining<=SEARCH_BUDGET);
         /* Exercise the extreme possible windows even on random misses. */
-        int side=18+2*(n%64);
+        int side=18+2*(n%72);
         x=x ? 384-side/2 : side/2;
         y=y ? 256-side/2 : side/2;
         s.count=0;

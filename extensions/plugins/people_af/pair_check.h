@@ -41,16 +41,10 @@ _Static_assert(PAIR_GAIN>0 && PAIR_GAIN<=1024, "Invalid pair score scaling");
  * Use relative contrast so the same test works on shaded faces. */
 static int pair_visible(const uint8_t image[PAIR_HEIGHT][PAIR_WIDTH])
 {
-    int low=255,high=0;
-    for (int y=0;y<PAIR_HEIGHT;++y)
-        for (int x=0;x<PAIR_WIDTH;++x) {
-            int p=image[y][x];
-            if (p<low) low=p;
-            if (p>high) high=p;
-        }
-    if (low==high) return 0;
-    /* Mirror the two 12x12 regions about the bridge of the nose. */
-    for (int left=0;left<=17;left+=17)
+    /* Judge each side against its own range. A bright cheek on the
+     * opposite side must not set the threshold for an eye in shade. */
+    for (int left=0;left<=17;left+=17) {
+        int low=255,high=0,minimum=255;
         for (int y=2;y<14;y+=4)
             for (int x=left;x<left+12;x+=4) {
                 int lo=255,hi=0;
@@ -60,19 +54,23 @@ static int pair_visible(const uint8_t image[PAIR_HEIGHT][PAIR_WIDTH])
                         if (v<lo) lo=v;
                         if (v>hi) hi=v;
                     }
-                if (40*(hi-lo)<high-low) return 0;
+                if (lo<low) low=lo;
+                if (hi>high) high=hi;
+                if (hi-lo<minimum) minimum=hi-lo;
             }
+        if (high-low<10 || 40*minimum<high-low) return 0;
+    }
     return 1;
 }
 
 /* Compare normalized scores as fractions. Avoid division by a variable on
  * the worker. Reuse the score map storage after extracting the peaks. */
 static inline int pair_select(const uint8_t *frame,struct ridge_workspace *work,int gate,
-                              const int scores[3],const struct ridge_peak candidates[3][2],
-                              struct ridge_peak pair[2])
+                              const int *scores,const struct ridge_peak candidates[][2],
+                              int count,struct ridge_peak pair[2])
 {
     int best=-1,best_num=0,best_den=1,visible=0;
-    for (int k=0;k<3;++k) {
+    for (int k=0;k<count;++k) {
         if (scores[k]<gate/2) continue;
         const struct ridge_peak *p=candidates[k];
         uint8_t (*image)[PAIR_WIDTH]=work->aligned;

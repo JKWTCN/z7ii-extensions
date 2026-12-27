@@ -34,6 +34,20 @@ int locate_pair(const uint8_t *frame, const int *box, const int8_t table[RIDGE_C
 enum { PATCH_SIDE=5, PATCH_BYTES=PATCH_SIDE*PATCH_SIDE };
 #include "preprocess.h"
 
+/* v0.46.0 moved curve construction out of the full-frame correction
+ * loop and lets the eye worker apply the same LUT during sampling. */
+static const uint8_t *reference_input(const uint8_t *frame)
+{
+    unsigned gain = portrait_gain(portrait_scene_mean(frame));
+#ifdef REFERENCE_CROP
+    uint8_t curve[256];
+    if (gain != 256) portrait_curve(curve, gain);
+    return portrait_input(frame, gain == 256 ? 0 : curve);
+#else
+    return portrait_input(frame, gain);
+#endif
+}
+
 /* Single native face and no eyes. A negative result means the raw patch
  * guard would have stopped both runs before either eye estimator. */
 int baseline(const uint8_t *frame, const int *b, struct eye_pair *out)
@@ -41,8 +55,14 @@ int baseline(const uint8_t *frame, const int *b, struct eye_pair *out)
     struct face_hit box = {b[0], b[1], b[2], b[3], 0};
     uint8_t probe[PATCH_BYTES];
     if (!patch(frame, &box, probe)) return -1;
-    unsigned gain = portrait_gain(portrait_scene_mean(frame));
-    return people_twostage_eyes(portrait_input(frame, gain), &box, out);
+#ifdef REFERENCE_CROP
+    uint8_t crop[48*48];
+    people_ts_crop_roi_48(reference_input(frame), b[0], b[1],
+                          people_ts_box_to_side(b[2], b[3], 0), crop, 0);
+    return people_ts_crop_eyes(crop, &box, out);
+#else
+    return people_twostage_eyes(reference_input(frame), &box, out);
+#endif
 }
 
 #ifdef TEST_SEARCH
@@ -58,7 +78,12 @@ int fullframe(const uint8_t *frame, int *b, struct eye_pair *eyes, const int8_t 
     uint8_t probe[PATCH_BYTES];
     unsigned mask = 0;
     if (mode) {
-        if (mode == 1) state.life = 0;
+        if (mode == 1) {
+            state.life = 0;
+#ifdef SEARCH_EYE_MASK
+            state.phase = 0;
+#endif
+        }
         int found = search_face(&state, frame, roi, &box);
         stats[0] = found == SEARCH_TRACKED ? 1 : found == SEARCH_VERIFIED ? 2 : 0;
         stats[1] = SEARCH_BUDGET - state.remaining;
@@ -70,14 +95,16 @@ int fullframe(const uint8_t *frame, int *b, struct eye_pair *eyes, const int8_t 
         }
         static struct ridge_workspace work;
         struct ridge_peak pair[2];
-        if (search_eyes(frame, &box, roi, table, gate, &work, pair)) {
-            mask = 3;
-            for (int i = 0; i < 2; ++i)
+        mask = search_eyes(frame, &box, roi, table, gate, &work, pair);
+#ifndef SEARCH_EYE_MASK
+        /* Older search headers returned a boolean for a complete pair. */
+        if (mask) mask = 3;
+#endif
+        for (int i = 0; i < 2; ++i)
+            if (mask & (1u << i))
                 eyes->p[i] = (struct eye_point){pair[i].x, pair[i].y, pair[i].score};
-        }
     } else {
-        unsigned gain = portrait_gain(portrait_scene_mean(frame));
-        if (!people_twostage_detect(portrait_input(frame, gain), roi, &box, eyes, &mask) ||
+        if (!people_twostage_detect(reference_input(frame), roi, &box, eyes, &mask) ||
             !patch(frame, &box, probe)) return -1;
     }
     b[0] = box.x; b[1] = box.y; b[2] = box.width; b[3] = box.height;

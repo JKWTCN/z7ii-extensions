@@ -1,0 +1,248 @@
+{
+  "geometry": {
+    "absolute_slope": [
+      0.0,
+      0.08235,
+      0.27631
+    ],
+    "faces": 9010,
+    "offset_x": [
+      -0.11145,
+      0.00475,
+      0.09881
+    ],
+    "offset_y": [
+      -0.30035,
+      -0.24783,
+      -0.19806
+    ],
+    "percentiles": [
+      5,
+      50,
+      95
+    ],
+    "spacing": [
+      0.375,
+      0.47227,
+      0.55625
+    ]
+  },
+  "groups": {
+    "all": {
+      "current": 1285,
+      "current_only_vs_neural": 341,
+      "frames": 3000,
+      "gained": 80,
+      "lost": 19,
+      "neural": 1322,
+      "neural_only_vs_current": 378,
+      "previous": 1224
+    },
+    "development": {
+      "current": 439,
+      "current_only_vs_neural": 128,
+      "frames": 1007,
+      "gained": 27,
+      "lost": 10,
+      "neural": 425,
+      "neural_only_vs_current": 114,
+      "previous": 422
+    },
+    "largest_129_plus": {
+      "current": 13,
+      "current_only_vs_neural": 1,
+      "frames": 41,
+      "gained": 4,
+      "lost": 0,
+      "neural": 25,
+      "neural_only_vs_current": 13,
+      "previous": 9
+    },
+    "largest_16_24": {
+      "current": 294,
+      "current_only_vs_neural": 122,
+      "frames": 733,
+      "gained": 21,
+      "lost": 6,
+      "neural": 277,
+      "neural_only_vs_current": 105,
+      "previous": 279
+    },
+    "largest_24_32": {
+      "current": 228,
+      "current_only_vs_neural": 48,
+      "frames": 460,
+      "gained": 14,
+      "lost": 1,
+      "neural": 258,
+      "neural_only_vs_current": 78,
+      "previous": 215
+    },
+    "largest_32_48": {
+      "current": 308,
+      "current_only_vs_neural": 59,
+      "frames": 548,
+      "gained": 21,
+      "lost": 0,
+      "neural": 309,
+      "neural_only_vs_current": 60,
+      "previous": 287
+    },
+    "largest_48_96": {
+      "current": 305,
+      "current_only_vs_neural": 51,
+      "frames": 476,
+      "gained": 4,
+      "lost": 2,
+      "neural": 320,
+      "neural_only_vs_current": 66,
+      "previous": 303
+    },
+    "largest_8_16": {
+      "current": 91,
+      "current_only_vs_neural": 58,
+      "frames": 663,
+      "gained": 13,
+      "lost": 10,
+      "neural": 76,
+      "neural_only_vs_current": 43,
+      "previous": 88
+    },
+    "largest_96_129": {
+      "current": 46,
+      "current_only_vs_neural": 2,
+      "frames": 79,
+      "gained": 3,
+      "lost": 0,
+      "neural": 57,
+      "neural_only_vs_current": 13,
+      "previous": 43
+    },
+    "remaining": {
+      "current": 846,
+      "current_only_vs_neural": 213,
+      "frames": 1993,
+      "gained": 53,
+      "lost": 9,
+      "neural": 897,
+      "neural_only_vs_current": 264,
+      "previous": 802
+    },
+    "shaded_24_to_128": {
+      "current": 14,
+      "current_no_box": 88,
+      "current_only_vs_neural": 5,
+      "current_other_face": 40,
+      "current_unmatched": 2,
+      "frames": 144,
+      "gained": 1,
+      "lost": 0,
+      "neural": 30,
+      "neural_no_box": 49,
+      "neural_only_vs_current": 21,
+      "neural_other_face": 39,
+      "neural_unmatched": 26,
+      "previous": 13,
+      "previous_no_box": 92,
+      "previous_other_face": 37,
+      "previous_unmatched": 2
+    },
+    "shaded_8_24": {
+      "current": 8,
+      "current_no_box": 380,
+      "current_only_vs_neural": 7,
+      "current_other_face": 147,
+      "current_unmatched": 10,
+      "frames": 545,
+      "gained": 2,
+      "lost": 1,
+      "neural": 18,
+      "neural_no_box": 205,
+      "neural_only_vs_current": 17,
+      "neural_other_face": 132,
+      "neural_unmatched": 190,
+      "previous": 7,
+      "previous_no_box": 387,
+      "previous_other_face": 143,
+      "previous_unmatched": 8
+    },
+    "target_129_plus": {
+      "current": 13,
+      "current_only_vs_neural": 1,
+      "frames": 41,
+      "gained": 4,
+      "lost": 0,
+      "neural": 24,
+      "neural_only_vs_current": 12,
+      "previous": 9
+    },
+    "target_16_24": {
+      "current": 305,
+      "current_only_vs_neural": 129,
+      "frames": 1126,
+      "gained": 23,
+      "lost": 6,
+      "neural": 312,
+      "neural_only_vs_current": 136,
+      "previous": 288
+    },
+    "target_24_32": {
+      "current": 204,
+      "current_only_vs_neural": 60,
+      "frames": 652,
+      "gained": 14,
+      "lost": 0,
+      "neural": 260,
+      "neural_only_vs_current": 116,
+      "previous": 190
+    },
+    "target_32_48": {
+      "current": 269,
+      "current_only_vs_neural": 70,
+      "frames": 627,
+      "gained": 22,
+      "lost": 0,
+      "neural": 264,
+      "neural_only_vs_current": 65,
+      "previous": 247
+    },
+    "target_48_96": {
+      "current": 277,
+      "current_only_vs_neural": 50,
+      "frames": 485,
+      "gained": 1,
+      "lost": 2,
+      "neural": 294,
+      "neural_only_vs_current": 67,
+      "previous": 278
+    },
+    "target_8_16": {
+      "current": 176,
+      "current_only_vs_neural": 130,
+      "frames": 1344,
+      "gained": 19,
+      "lost": 16,
+      "neural": 113,
+      "neural_only_vs_current": 67,
+      "previous": 173
+    },
+    "target_96_129": {
+      "current": 41,
+      "current_only_vs_neural": 2,
+      "frames": 80,
+      "gained": 2,
+      "lost": 0,
+      "neural": 55,
+      "neural_only_vs_current": 16,
+      "previous": 39
+    }
+  },
+  "small_motion": {
+    "original_iou50": 3929,
+    "scan": 352,
+    "starts": 258,
+    "steps": 4128,
+    "track": 3017,
+    "verify": 759
+  }
+}

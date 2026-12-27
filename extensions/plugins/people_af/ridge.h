@@ -125,11 +125,13 @@ static inline int ridge_texture(const uint8_t *frame, int x, int y, int w)
     return high[1] - low[1] >= 6 && 8*(high[2] - low[2]) >= span && 8*(high[3] - low[3]) >= span;
 }
 
-static inline int ridge_pair(const uint8_t *pixels, unsigned cx, unsigned cy, unsigned w, unsigned h,
+static inline int ridge_candidates(const uint8_t *pixels, unsigned cx, unsigned cy, unsigned w, unsigned h,
                              const struct z72_subject_af_roi *roi, const int8_t table[RIDGE_CELLS][16],
-                             struct ridge_workspace *work, struct ridge_peak eyes[2])
+                             struct ridge_workspace *work, struct ridge_peak eyes[2], int keep_single)
 {
+    if (keep_single) eyes[0].score = eyes[1].score = -32768;
     if (!ridge_in_bounds(cx, cy, w, h) || !z72_subject_af_contains(roi, cx, cy)) return -32768;
+    int both = 1;
     for (int i = 0; i < 2; ++i) {
         int direction = i ? -1 : 1;
         ridge_encode(pixels, cx, cy, w, direction, &work->grid, work->luma);
@@ -137,12 +139,24 @@ static inline int ridge_pair(const uint8_t *pixels, unsigned cx, unsigned cy, un
         int x = ((int)cx * 32 + direction * peak.x * (int)w + 16) >> 5;
         int y = ((int)cy * 32 + peak.y * (int)w + 16) >> 5;
         if (2 * ((int)cy - y) >= (int)h || !z72_subject_af_contains(roi, x, y) ||
-            !ridge_texture(pixels, x, y, w)) return -32768;
+            !ridge_texture(pixels, x, y, w)) {
+            if (!keep_single) return -32768;
+            both = 0;
+            continue;
+        }
         eyes[i] = (struct ridge_peak){x, y, peak.score};
     }
+    if (!both) return -32768;
     int dx = eyes[1].x - eyes[0].x, dy = eyes[1].y - eyes[0].y;
     if (dx * 4 < (int)w || dx * 5 > 3 * (int)w || 4 * dy * dy > dx * dx) return -32768;
     int a = eyes[0].score, b = eyes[1].score;
     return a + b + 2 * (a < b ? a : b);
+}
+
+static inline int ridge_pair(const uint8_t *pixels, unsigned cx, unsigned cy, unsigned w, unsigned h,
+                             const struct z72_subject_af_roi *roi, const int8_t table[RIDGE_CELLS][16],
+                             struct ridge_workspace *work, struct ridge_peak eyes[2])
+{
+    return ridge_candidates(pixels, cx, cy, w, h, roi, table, work, eyes, 0);
 }
 #endif

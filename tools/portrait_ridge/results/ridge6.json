@@ -1,0 +1,257 @@
+{
+  "wider": {
+    "sample": {
+      "images": 3226,
+      "images_with_8px_face": 3000,
+      "valid_boxes": 39112,
+      "images_with_24_to_128_px_face": 1561,
+      "images_with_shaded_face": 144,
+      "mean_trees": 42650,
+      "max_trees": 65535
+    },
+    "neural": {
+      "boxes": 2064,
+      "pair": 1612,
+      "iou50": 1322,
+      "iou50_8px": 1322,
+      "unmatched_8px": 710,
+      "iou50_with_24_to_128_px_face": 871,
+      "iou50_shaded_face": 30,
+      "face_only": 256,
+      "single_eye": 196
+    },
+    "independent": {
+      "budget_stops": 592,
+      "boxes": 1331,
+      "pair": 912,
+      "iou50": 1285,
+      "iou50_8px": 1285,
+      "unmatched_8px": 46,
+      "iou50_with_24_to_128_px_face": 789,
+      "iou50_shaded_face": 14,
+      "face_only": 386,
+      "single_eye": 33
+    }
+  },
+  "wider_quarter": {
+    "sample": {
+      "images": 3226,
+      "images_with_8px_face": 3000,
+      "valid_boxes": 39112,
+      "images_with_24_to_128_px_face": 1561,
+      "mean_trees": 35271,
+      "max_trees": 65525
+    },
+    "neural": {
+      "boxes": 2069,
+      "face_only": 298,
+      "iou50": 1274,
+      "iou50_8px": 1274,
+      "unmatched_8px": 760,
+      "iou50_with_24_to_128_px_face": 829,
+      "single_eye": 213,
+      "pair": 1558
+    },
+    "independent": {
+      "budget_stops": 146,
+      "boxes": 1277,
+      "pair": 845,
+      "iou50": 1239,
+      "iou50_8px": 1239,
+      "unmatched_8px": 37,
+      "iou50_with_24_to_128_px_face": 730,
+      "face_only": 403,
+      "single_eye": 29
+    }
+  },
+  "cuhk": {
+    "sample": {
+      "images": 3466,
+      "images_with_8px_face": 3466,
+      "valid_boxes": 3466,
+      "images_with_24_to_128_px_face": 3466,
+      "motion_starts": 2231,
+      "motion_steps": 35696,
+      "track_reuses": 26768,
+      "local_verifications": 6668,
+      "rescans": 2260,
+      "motion_iou50": 35673,
+      "tracked_within_2px": 32643,
+      "motion_correct_pairs": 31249,
+      "mean_trees": 14088,
+      "max_trees": 65297
+    },
+    "neural": {
+      "boxes": 3161,
+      "pair": 3132,
+      "iou50": 814,
+      "iou50_8px": 814,
+      "unmatched_8px": 2347,
+      "iou50_with_24_to_128_px_face": 814,
+      "correct_eye_frames": 3113,
+      "correct_pairs": 2942,
+      "wrong_eye_frames": 197,
+      "single_eye": 28,
+      "face_only": 1
+    },
+    "independent": {
+      "budget_stops": 12,
+      "boxes": 3291,
+      "face_only": 206,
+      "iou50": 2231,
+      "iou50_8px": 2231,
+      "unmatched_8px": 1060,
+      "iou50_with_24_to_128_px_face": 2231,
+      "pair": 3053,
+      "correct_eye_frames": 3036,
+      "correct_pairs": 2929,
+      "wrong_eye_frames": 128,
+      "single_eye": 32
+    }
+  },
+  "cuhk_quarter": {
+    "sample": {
+      "images": 3466,
+      "images_with_8px_face": 3466,
+      "valid_boxes": 3466,
+      "images_with_24_to_128_px_face": 3466,
+      "mean_trees": 12522,
+      "max_trees": 60607
+    },
+    "neural": {
+      "boxes": 2794,
+      "pair": 2768,
+      "iou50": 675,
+      "iou50_8px": 675,
+      "unmatched_8px": 2119,
+      "iou50_with_24_to_128_px_face": 675,
+      "correct_eye_frames": 2745,
+      "correct_pairs": 2589,
+      "wrong_eye_frames": 186,
+      "face_only": 4,
+      "single_eye": 22
+    },
+    "independent": {
+      "budget_stops": 0,
+      "boxes": 2650,
+      "pair": 2410,
+      "iou50": 1788,
+      "iou50_8px": 1788,
+      "unmatched_8px": 862,
+      "iou50_with_24_to_128_px_face": 1788,
+      "correct_eye_frames": 2433,
+      "correct_pairs": 2343,
+      "wrong_eye_frames": 72,
+      "face_only": 195,
+      "single_eye": 45
+    }
+  },
+  "shadow_face": {
+    "sample": {
+      "images": 3466,
+      "images_with_8px_face": 3466,
+      "valid_boxes": 3466,
+      "images_with_24_to_128_px_face": 3466,
+      "mean_trees": 11542,
+      "max_trees": 34492
+    },
+    "neural": {
+      "boxes": 1985,
+      "pair": 1887,
+      "iou50": 347,
+      "iou50_8px": 347,
+      "unmatched_8px": 1638,
+      "iou50_with_24_to_128_px_face": 347,
+      "correct_eye_frames": 1936,
+      "correct_pairs": 1733,
+      "wrong_eye_frames": 158,
+      "single_eye": 70,
+      "face_only": 28
+    },
+    "independent": {
+      "budget_stops": 0,
+      "boxes": 2403,
+      "face_only": 163,
+      "iou50": 2350,
+      "iou50_8px": 2350,
+      "unmatched_8px": 53,
+      "iou50_with_24_to_128_px_face": 2350,
+      "pair": 2197,
+      "correct_eye_frames": 2234,
+      "correct_pairs": 2145,
+      "wrong_eye_frames": 54,
+      "single_eye": 43
+    }
+  },
+  "dark_background": {
+    "sample": {
+      "images": 3466,
+      "images_with_8px_face": 3466,
+      "valid_boxes": 3466,
+      "images_with_24_to_128_px_face": 3466,
+      "mean_trees": 14217,
+      "max_trees": 65079
+    },
+    "neural": {
+      "boxes": 1898,
+      "pair": 1786,
+      "iou50": 352,
+      "iou50_8px": 352,
+      "unmatched_8px": 1546,
+      "iou50_with_24_to_128_px_face": 352,
+      "correct_eye_frames": 1824,
+      "correct_pairs": 1616,
+      "wrong_eye_frames": 193,
+      "single_eye": 80,
+      "face_only": 32
+    },
+    "independent": {
+      "budget_stops": 3,
+      "boxes": 3312,
+      "face_only": 194,
+      "iou50": 2470,
+      "iou50_8px": 2470,
+      "unmatched_8px": 842,
+      "iou50_with_24_to_128_px_face": 2470,
+      "pair": 3074,
+      "correct_eye_frames": 3099,
+      "correct_pairs": 2968,
+      "wrong_eye_frames": 109,
+      "single_eye": 44
+    }
+  },
+  "coco128": {
+    "sample": {
+      "images": 65,
+      "mean_trees": 42254,
+      "max_trees": 65230
+    },
+    "neural": {
+      "boxes": 1,
+      "pair": 1
+    },
+    "independent": {
+      "budget_stops": 6
+    }
+  },
+  "pets": {
+    "sample": {
+      "images": 3000,
+      "mean_trees": 39286,
+      "max_trees": 65484
+    },
+    "neural": {
+      "boxes": 142,
+      "pair": 78,
+      "face_only": 37,
+      "single_eye": 27
+    },
+    "independent": {
+      "budget_stops": 180,
+      "boxes": 49,
+      "pair": 32,
+      "face_only": 15,
+      "single_eye": 2
+    }
+  }
+}

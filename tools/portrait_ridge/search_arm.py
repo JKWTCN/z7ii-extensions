@@ -35,7 +35,7 @@ def probes(replay, data, coco, images=None, labels=None):
     yield 'expired', pair, (1, 0, 384, 256), 20, 2, 4, 181
     yield 'no_eye_stage', pair, FULL, 20, 2, 4, 65
     yield 'lost', np.full_like(pair, 60), FULL, 20, 2, 4, 65
-    yield 'face_only', face, FULL, 20, 2, 4, 65
+    yield 'after_miss', face, FULL, 20, 2, 4, 65
     yield 'outside_roi', pair, (0, 0, 40, 40), 20, 2, 4, 65
     yield 'background', next(backgrounds(coco))[0], FULL, 20, 2, 4, 65
     yield 'quarter', pair//4, FULL, 20, 2, 4, 65
@@ -48,21 +48,28 @@ def probes(replay, data, coco, images=None, labels=None):
         else:
             raise AssertionError('No correct mixed-light pair found')
     if images:
-        small = busy = None
+        small = busy = single = None
+        paired = replay.verify_pairs
         for frame, rects in wider(images, labels):
             mask, box, _, stats = replay.predict(frame)
-            if (small is None and mask == 0 and 16 <= box[2] < 24 and overlaps(box, rects).any() and
+            if paired and single is None and mask in (1, 2) and overlaps(box, rects).any():
+                single = frame
+            if (small is None and mask == 0 and 16 <= box[2] < 20 and overlaps(box, rects).any() and
                     replay.predict(translate(frame, 3, 2), 2)[3][0] == 1):
                 small = frame
             if busy is None and stats[2] and mask == 3:
                 busy = frame
-            if small is not None and busy is not None:
+            if small is not None and busy is not None and (not paired or single is not None):
                 break
         else:
-            raise AssertionError('Missing small-face or tree-limit probe')
+            raise AssertionError('Missing small-face, single-eye or tree-limit probe')
         yield 'small_face', small, FULL, 44, 2, 4, 65
         yield 'track_small', translate(small, 3, 2), FULL, 44, 2, 4, 65
         yield 'budget_with_eyes', busy, FULL, 52, 2, 4, 65
+        if paired:
+            yield 'single_eye', single, FULL, 60, 2, 4, 65
+    # A new epoch must restart the original grid even after several misses.
+    yield 'face_only', face, FULL, 68, 2, 4, 65
 
 
 def verify(args, tmp):
@@ -75,7 +82,7 @@ def verify(args, tmp):
             replay, args.data, args.coco, args.wider, args.labels):
         now = (now + delta) & 0xffffffff
         signed = now if now < 2**31 else now - 2**32
-        warm = label.startswith('track_') or label in ('refresh', 'lost', 'face_only')
+        warm = label.startswith('track_') or label in ('refresh', 'lost', 'after_miss', 'quarter')
         mask, box, eyes, stats = replay.predict(frame, 2 if warm else 1, roi)
         want_eyes = label != 'no_eye_stage'
         if not want_eyes:
@@ -88,7 +95,11 @@ def verify(args, tmp):
             raise AssertionError((label, result, expected))
         if label in ('lost', 'outside_roi') and mask >= 0:
             raise AssertionError('Reused a face on a miss')
-        if label in ('small_face', 'track_small') and (mask or not 16 <= box[2] < 24):
+        if label == 'single_eye' and mask not in (1, 2):
+            raise AssertionError('Expected exactly one eye')
+        if label == 'face_only' and mask != 0:
+            raise AssertionError('Expected a confirmed face without eyes')
+        if label in ('small_face', 'track_small') and (mask or not 16 <= box[2] < 20):
             raise AssertionError('Expected a face without eyes')
         if stats[1] > 65536 or (label == 'budget_with_eyes' and not stats[2]):
             raise AssertionError('Unexpected tree budget')
