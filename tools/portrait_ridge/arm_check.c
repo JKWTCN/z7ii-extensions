@@ -34,7 +34,13 @@ void probe(const int *args, int *output)
     sample->want_eyes = args[14];
     unsigned tracks = search_tracks, verified = search_verified;
 #endif
+#ifdef TEST_PAIR_COST
+    /* Isolate the independent mode's eye stage on a previously found face. */
+    answer.valid=1;
+    ridge_eyes(&answer);
+#else
     portrait_refresh(&answer);
+#endif
 #ifdef Z72_PEOPLE_RIDGE
     if (answer.ridge != (answer.mask == 3 && !answer.raw_mask)) __builtin_trap();
 #endif

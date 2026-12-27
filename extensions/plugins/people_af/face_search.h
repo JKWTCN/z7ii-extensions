@@ -8,6 +8,9 @@
 #include "subject_af_types.h"
 #include "subject_af_match.h"
 #include "ridge.h"
+#ifdef Z72_PEOPLE_PAIR
+#include "pair_check.h"
+#endif
 
 enum {
     SEARCH_TREES=468, SEARCH_CACHE=8, SEARCH_PEAKS=12, SEARCH_Q=4096,
@@ -233,22 +236,36 @@ static int search_face(struct search_state *s,const uint8_t *frame,
 }
 
 /* The cascade covers more of the head than a native face crop. Try three
- * nearby widths with one shared ridge table. Below the normal gate require
- * both eye centres to agree with a second crop within 4.5% of face width. */
+ * nearby widths with one shared ridge table. */
 static int search_eyes(const uint8_t *frame,const struct face_hit *box,
                        const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
                        int gate,struct ridge_workspace *work,struct ridge_peak pair[2])
 {
     static const int percent[]={90,80,105};
     struct ridge_peak candidates[3][2];
-    int score[3],best=0,width=(int)box->width;
+    int score[3],width=(int)box->width;
+#ifndef Z72_PEOPLE_PAIR
+    int best=0;
+#endif
     for (int i=0;i<3;++i) {
         int w=subject_patch_limit((width*percent[i]+50)/100,24,128);
         int h=subject_patch_limit((int)box->height,1,(w*14+5)/10);
         int y=(int)box->y+(i==1 ? (width+12)/25 : 0);
         score[i]=ridge_pair(frame,box->x,y,w,h,roi,table,work,candidates[i]);
+#ifdef Z72_PEOPLE_PAIR
+        /* Strong peaks already passed geometry, texture and ROI checks. */
+        if (score[i]>=gate*114/100) {
+            for (int k=0;k<2;++k) pair[k]=candidates[i][k];
+            return pair_sample(frame,pair[0].x,pair[0].y,pair[1].x,pair[1].y,work->aligned)
+                && pair_visible(work->aligned);
+        }
+#else
         if (score[i]>score[best]) best=i;
+#endif
     }
+#ifdef Z72_PEOPLE_PAIR
+    return pair_select(frame,work,gate,score,candidates,pair);
+#else
     if (score[best]<gate) {
         int floor=(gate*82+99)/100;
         if (score[best]<floor) return 0;
@@ -267,5 +284,6 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,
     }
     for (int k=0;k<2;++k) pair[k]=candidates[best][k];
     return 1;
+#endif
 }
 #endif

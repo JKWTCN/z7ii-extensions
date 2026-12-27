@@ -1,0 +1,110 @@
+{
+  "calibration": {
+    "changes": {
+      "correct_to_correct": 629,
+      "face_to_correct": 127,
+      "face_to_face": 74,
+      "miss_to_miss": 126,
+      "wrong_to_correct": 6,
+      "face_to_wrong": 9,
+      "correct_to_face": 4,
+      "wrong_to_wrong": 4,
+      "wrong_to_face": 1,
+      "correct_to_wrong": 1
+    },
+    "widths": {
+      "32": {
+        "frames": 192,
+        "old_correct": 130,
+        "new_correct": 144,
+        "old_wrong": 4,
+        "new_wrong": 1
+      },
+      "48": {
+        "frames": 224,
+        "old_correct": 150,
+        "new_correct": 183,
+        "old_wrong": 4,
+        "new_wrong": 4
+      },
+      "64": {
+        "frames": 196,
+        "old_correct": 116,
+        "new_correct": 148,
+        "old_wrong": 1,
+        "new_wrong": 4
+      },
+      "96": {
+        "frames": 192,
+        "old_correct": 128,
+        "new_correct": 150,
+        "old_wrong": 0,
+        "new_wrong": 4
+      },
+      "112": {
+        "frames": 177,
+        "old_correct": 110,
+        "new_correct": 137,
+        "old_wrong": 2,
+        "new_wrong": 1
+      }
+    },
+    "covered_left_eye": {}
+  },
+  "original": {
+    "changes": {
+      "face_to_face": 289,
+      "correct_to_correct": 2194,
+      "face_to_correct": 474,
+      "miss_to_miss": 381,
+      "wrong_to_wrong": 34,
+      "correct_to_face": 18,
+      "wrong_to_face": 6,
+      "face_to_wrong": 60,
+      "wrong_to_correct": 10
+    },
+    "widths": {
+      "32": {
+        "frames": 673,
+        "old_correct": 432,
+        "new_correct": 503,
+        "old_wrong": 14,
+        "new_wrong": 15
+      },
+      "48": {
+        "frames": 691,
+        "old_correct": 462,
+        "new_correct": 552,
+        "old_wrong": 7,
+        "new_wrong": 11
+      },
+      "64": {
+        "frames": 717,
+        "old_correct": 458,
+        "new_correct": 567,
+        "old_wrong": 11,
+        "new_wrong": 29
+      },
+      "96": {
+        "frames": 704,
+        "old_correct": 450,
+        "new_correct": 547,
+        "old_wrong": 5,
+        "new_wrong": 21
+      },
+      "112": {
+        "frames": 681,
+        "old_correct": 410,
+        "new_correct": 509,
+        "old_wrong": 13,
+        "new_wrong": 18
+      }
+    },
+    "covered_left_eye": {
+      "old_boxes": 2673,
+      "old_pairs": 39,
+      "new_boxes": 2673,
+      "new_pairs": 45
+    }
+  }
+}

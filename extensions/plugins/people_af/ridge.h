@@ -11,7 +11,8 @@ enum {
     RIDGE_COLS = 11, RIDGE_ROWS = 13, RIDGE_TAPS = 7,
     RIDGE_GRID_W = RIDGE_COLS + 2 * RIDGE_TAPS,
     RIDGE_GRID_H = RIDGE_ROWS + 2 * RIDGE_TAPS,
-    RIDGE_CELLS = RIDGE_TAPS * RIDGE_TAPS
+    RIDGE_CELLS = RIDGE_TAPS * RIDGE_TAPS,
+    PAIR_WIDTH = 29, PAIR_HEIGHT = 17
 };
 struct ridge_grid {
     uint8_t code[RIDGE_GRID_H - 2][RIDGE_GRID_W - 2];
@@ -21,6 +22,7 @@ struct ridge_workspace {
     union {
         uint8_t luma[RIDGE_GRID_H][RIDGE_GRID_W];
         int16_t map[RIDGE_ROWS + 2][RIDGE_COLS + 2];
+        uint8_t aligned[PAIR_HEIGHT][PAIR_WIDTH];
     };
 };
 

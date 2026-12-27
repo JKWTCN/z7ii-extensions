@@ -75,9 +75,54 @@ def verify(args, tmp):
     return rows
 
 
+def compare_cost(args, tmp):
+    """Run the two eye stages on a shared sample, including rejections."""
+    rng = np.random.default_rng(402)
+    cases = []
+    report = {}
+    for label, enabled in [('ridge3', False), ('ridge4', True)]:
+        folder = tmp / label
+        folder.mkdir()
+        replay = Replay(folder, args.upstream, args.cascade, args.model, verify_pairs=enabled)
+        target = build(folder, ROOT / 'extensions', 'cortex-a9', label, args.model,
+                       search=True, pair_cost=True, verify_pairs=enabled)
+        worker = Worker(target, UC_CPU_ARM_CORTEX_A9)
+        if not enabled:
+            seen = 0
+            for image, _, _ in portraits(args.data):
+                if replay.predict(image)[0] < 0:
+                    continue
+                seen += 1
+                if seen <= args.pair_cost:
+                    cases.append(image)
+                elif (index := rng.integers(seen)) < args.pair_cost:
+                    cases[index] = image
+        costs = []
+        pairs = peak = 0
+        for frame in cases:
+            mask, box, eyes, _ = replay.predict(frame)
+            result, count, stack = worker.run(frame, box, search=(12, 0, 1, 6, 1))
+            if result != (mask, 0, 1, *eyes.ravel(), *box, 0):
+                raise AssertionError((label, result, mask, box, eyes))
+            pairs += int(mask == 3)
+            costs.append(count)
+            peak = max(peak, stack)
+        report[label] = dict(faces=len(cases), pairs=pairs, mean=round(float(np.mean(costs))),
+                             minimum=min(costs), maximum=max(costs), peak_stack=peak)
+    return report
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for param in ('upstream', 'model', 'cascade', 'data', 'coco'):
         parser.add_argument(param, type=Path)
+    parser.add_argument('--pair-cost', type=int, default=0, metavar='N',
+                        help='Also compare eye stage instruction counts on N detected faces')
+    args = parser.parse_args()
+    if args.pair_cost < 0 or (args.pair_cost and not (args.model / 'pair_weights.h').is_file()):
+        parser.error('--pair-cost requires a positive count and pair_weights.h')
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(verify(parser.parse_args(), Path(folder)), indent=2))
+        result = verify(args, Path(folder))
+        if args.pair_cost:
+            result['eye_stage'] = compare_cost(args, Path(folder))
+        print(json.dumps(result, indent=2))

@@ -26,9 +26,13 @@ def check(directory, firmware, trial):
             '-I', directory, '-I', EXTENSIONS / 'plugins', *[f'-I{p}' for p in SDK_INCLUDE_DIRS]]
     if trial:
         args.append('-DZ72_PEOPLE_RIDGE')
-    if trial == 2:
+    if trial >= 2:
         args.append('-DZ72_PEOPLE_SEARCH')
         (directory / 'face_cascade.h').write_text('static const struct search_tree search_trees[SEARCH_TREES];\n')
+    if trial == 3:
+        args.append('-DZ72_PEOPLE_PAIR')
+        (directory / 'pair_weights.h').write_text(
+            'enum { PAIR_GAIN=1 }; static const int8_t pair_weights[405][3]={{0}};\n')
     objects = []
     for unit in (['MENU', 'EYES', 'BOXES'] if trial else ['MENU']):
         objects.append(directory / f'{unit}.o')
@@ -58,11 +62,12 @@ def check(directory, firmware, trial):
         raise RuntimeError('Menu replay failed to return')
     if line := cpu.reg_read(UC_ARM_REG_R0):
         raise AssertionError(f'ui_check.c line {line}')
-    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent mode and marker'][trial])
+    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent mode and marker',
+                   'pair verifier, independent mode and marker'][trial])
 
 
 if __name__ == '__main__':
     firmware = extract_master(Path(sys.argv[1]).read_bytes())
     with tempfile.TemporaryDirectory() as tmp:
-        for experimental in range(3):
+        for experimental in range(4):
             check(Path(tmp), firmware, experimental)

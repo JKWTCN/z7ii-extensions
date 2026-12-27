@@ -18,7 +18,7 @@ TABLE = np.ctypeslib.ndpointer(np.int8, shape=(49, 16), flags='C_CONTIGUOUS')
 EYES = np.ctypeslib.ndpointer(np.int32, shape=(2, 3), flags='C_CONTIGUOUS, WRITEABLE')
 
 
-def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=None):
+def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=None, pairs=None):
     output = Path(build) / 'ridge.so'
     flags = ['-I', sdk / 'sdk/core', '-I', ROOT / 'extensions/plugins/people_af']
     if cascade is not None:
@@ -27,6 +27,8 @@ def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=N
         from extensions.tools.people_cascade import write_header
         write_header(cascade, Path(build) / 'face_cascade.h')
         flags.append('-DTEST_SEARCH')
+        if pairs is not None:
+            flags.extend(['-DZ72_PEOPLE_PAIR', '-I', pairs.parent])
     if reference:
         people = sdk / 'plugins/people_af'
         source = (people / 'people.c').read_text()
@@ -39,6 +41,8 @@ def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=N
                     '-std=c11', *flags, HERE / 'replay.c', '-o', output], check=True)
     lib = ct.CDLL(str(output.resolve()))
     lib.encode.argtypes = [FRAME, BOX, GRIDS]
+    lib.encode_pair.argtypes = [FRAME, BOX, np.ctypeslib.ndpointer(
+        np.uint8, shape=(17, 29), flags='C_CONTIGUOUS, WRITEABLE')]
     lib.locate_pair.argtypes = [FRAME, BOX, TABLE, EYES]
     if reference:
         lib.baseline.argtypes = [FRAME, BOX, EYES]

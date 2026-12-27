@@ -1,8 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 #include "ridge.h"
+#include "pair_check.h"
 
 _Static_assert(sizeof(struct ridge_grid) == 25 * 23 && RIDGE_CELLS == 49, "fit.py feature layout");
 _Static_assert(sizeof(struct ridge_peak) == 3 * sizeof(int32_t), "replay.py eye layout");
+_Static_assert(PAIR_WIDTH==29 && PAIR_HEIGHT==17, "fit_pairs.py grid layout");
+
+int encode_pair(const uint8_t *frame, const int *xy, uint8_t out[PAIR_HEIGHT][PAIR_WIDTH])
+{
+    return pair_sample(frame, xy[0], xy[1], xy[2], xy[3], out);
+}
 
 /* Same feature extraction for the host fit and the two ARM builds. */
 int encode(const uint8_t *frame, const int *box, struct ridge_grid *grids)

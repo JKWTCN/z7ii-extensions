@@ -22,12 +22,16 @@ UNKNOWN = (-1, -1)
 STOP, ARGS, OUT, STACK = 0x100000, 0x101000, 0x101100, 0x10f000
 
 
-def build(tmp, ext, cpu, name, model=None, *, search=False):
+def build(tmp, ext, cpu, name, model=None, *, search=False, pair_cost=False, verify_pairs=True):
     obj = tmp / f'{name}.o'
     target = obj.with_suffix('.elf')
     extra = ['-DZ72_PEOPLE_RIDGE', '-I', model] if model is not None else []
     if search:
         extra.extend(['-DZ72_PEOPLE_SEARCH', '-I', tmp])
+        if verify_pairs and (model / 'pair_weights.h').is_file():
+            extra.append('-DZ72_PEOPLE_PAIR')
+        if pair_cost:
+            extra.append('-DTEST_PAIR_COST')
     subprocess.run(['clang', '--target=arm-none-eabi', '-mcpu=' + cpu, '-mthumb', '-mfloat-abi=soft',
                     '-Os', '-fPIC', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
                     '-ffunction-sections', '-fdata-sections', '-DZ72_BIRD_S4',

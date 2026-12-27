@@ -1,0 +1,128 @@
+{
+  "acquire": {
+    "instructions": 1602331,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 5801
+  },
+  "track_1": {
+    "instructions": 776318,
+    "stack_bytes": 652,
+    "mask": 3,
+    "trees": 0
+  },
+  "track_2": {
+    "instructions": 776318,
+    "stack_bytes": 652,
+    "mask": 3,
+    "trees": 0
+  },
+  "track_3": {
+    "instructions": 776318,
+    "stack_bytes": 652,
+    "mask": 3,
+    "trees": 0
+  },
+  "refresh": {
+    "instructions": 874558,
+    "stack_bytes": 652,
+    "mask": 3,
+    "trees": 468
+  },
+  "new_epoch": {
+    "instructions": 1602329,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 5801
+  },
+  "new_focus": {
+    "instructions": 1602332,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 5801
+  },
+  "new_area": {
+    "instructions": 1602338,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 5801
+  },
+  "new_roi": {
+    "instructions": 1602342,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 5801
+  },
+  "expired": {
+    "instructions": 1602359,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 5801
+  },
+  "no_eye_stage": {
+    "instructions": 1020090,
+    "stack_bytes": 460,
+    "mask": 0,
+    "trees": 5801
+  },
+  "lost": {
+    "instructions": 164723,
+    "stack_bytes": 652,
+    "mask": -1,
+    "trees": 0
+  },
+  "face_only": {
+    "instructions": 690456,
+    "stack_bytes": 460,
+    "mask": 0,
+    "trees": 1502
+  },
+  "outside_roi": {
+    "instructions": 112938,
+    "stack_bytes": 444,
+    "mask": -1,
+    "trees": 297
+  },
+  "background": {
+    "instructions": 10053545,
+    "stack_bytes": 444,
+    "mask": -1,
+    "trees": 65093
+  },
+  "quarter": {
+    "instructions": 2007730,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 8514
+  },
+  "shadow_face": {
+    "instructions": 1797814,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 7323
+  },
+  "dark_background": {
+    "instructions": 10287919,
+    "stack_bytes": 460,
+    "mask": 3,
+    "trees": 62813
+  },
+  "eye_stage": {
+    "ridge3": {
+      "faces": 48,
+      "pairs": 36,
+      "mean": 481825,
+      "minimum": 405487,
+      "maximum": 487212,
+      "peak_stack": 376
+    },
+    "ridge4": {
+      "faces": 48,
+      "pairs": 41,
+      "mean": 470152,
+      "minimum": 183329,
+      "maximum": 589422,
+      "peak_stack": 424
+    }
+  }
+}

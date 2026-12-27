@@ -1,10 +1,10 @@
 # Face tracking and eye location for Z 7II People AF
 
-**Experimental, for research use.** The optional [independent detector](SEARCH.md) finds one face from the 384 × 256 image, meters each candidate separately and tracks the face between searches. It accepts a face without eyes. It provides fewer correct eye pairs than the neural model on ordinary portraits and more on the synthetic mixed-light tests. Use **Enable** for normal operation.
+**Experimental, for research use.** The optional [independent detector](SEARCH.md) finds one face from the 384 × 256 image, meters each candidate separately and tracks the face between searches. It accepts a face without eyes. The [ridge4 eye-pair verifier](PAIRS.md) improved ordinary portrait results from 2,212 to 2,678 correct pairs out of 3,466. Wrong-eye frames rose from 50 to 94. The neural model returned 2,681 correct pairs and 323 frames with a wrong eye. Use **Enable** for normal operation.
 
 The separate **Enable + eye prototype** test covers a single frame in which Nikon has found one face and neither eye. On 3,466 held-out face crops the fraction with two correct eye proposals rose from **68.52% to 82.37%**. The test used face boxes from another detector. There are no camera measurements of focus, tracking, power or battery life for this change.
 
-The prototype is integrated into the [People AF worker](../../extensions/plugins/people_af/people.c) based on [v0.45.0 at 9aaa0af](https://github.com/JKWTCN/z7ii-extensions/tree/9aaa0af20945df3386811500343e7251e611c2ee). A build with `--people-ridge-weights` includes the scorer and two extra choices. Adding `--people-face-cascade` enables the fifth choice. The ordinary build retains the original two choices. Older branches with `portrait_fpn16_full_dim_refit` have a different eye model and worker.
+The prototype is integrated into the [People AF worker](../../extensions/plugins/people_af/people.c) based on [v0.45.0 at 9aaa0af](https://github.com/JKWTCN/z7ii-extensions/tree/9aaa0af20945df3386811500343e7251e611c2ee). A build with `--people-ridge-weights` includes the scorer and two extra choices. Adding `--people-face-cascade` enables the fifth choice. Adding `--people-pair-weights` changes eye selection only in that fifth choice. The ordinary build retains the original two choices. Older branches with `portrait_fpn16_full_dim_refit` have a different eye model and worker.
 
 See the raw [replay counts](results/replay.json) and [ARM measurements](results/arm.json). The results contain aggregate numbers only.
 
@@ -85,6 +85,7 @@ Each target passed 80 comparisons in each of the three enabled modes of the four
 | v0.45.0 main | 1,520,516 B | 9,744,560 B | 2,838,352 B |
 | v0.45.0-ridge2 main | 1,524,712 B | 9,750,704 B | 2,832,208 B |
 | v0.45.0-ridge3 main | 1,737,528 B | 9,966,128 B | 2,616,784 B |
+| v0.45.0-ridge4 main | 1,739,768 B | 9,968,368 B | 2,614,544 B |
 | Companion, all builds | 603,440 B | 7,754,760 B | 4,828,152 B |
 
 The ridge2 main feature file grew by 4,196 B, including 4,160 B of image growth. BSS grew by 1,984 B. With independent search enabled, ridge3 adds 217,012 B of file size and 4,608 B of BSS over the control. Both loaders and the companion feature file matched byte for byte. Building this branch without the trial flag reproduced all four local v0.45.0 binaries byte for byte. A standalone Thumb compile of the scorer had no unresolved runtime helpers or floating-point instructions. All instruction counts are emulator results. Energy per shot and body temperature cannot be derived from them.

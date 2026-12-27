@@ -78,8 +78,10 @@ def overlaps(box, rects):
 
 
 class Replay:
-    def __init__(self, tmp, upstream, cascade, model):
-        self.lib = compile_replay(tmp, upstream, True, cascade=cascade)
+    def __init__(self, tmp, upstream, cascade, model, *, verify_pairs=True):
+        pairs = model / 'pair_weights.h'
+        self.lib = compile_replay(tmp, upstream, True, cascade=cascade,
+                                  pairs=pairs if verify_pairs and pairs.is_file() else None)
         with np.load(model / 'weights.npz') as weights:
             self.table, self.gate = weights['table'], int(weights['gate'])
 

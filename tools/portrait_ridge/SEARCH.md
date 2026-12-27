@@ -1,5 +1,7 @@
 # Independent People AF on the Z 7II
 
+This page describes the original ridge3 search and measurements. The [ridge4 comparison](PAIRS.md) uses the same face search and evaluates a new eye selection rule.
+
 **Photo Shooting Menu → Enhanced face detection → Prototype face + eyes** selects one subject from the active area. The optional ridge3 build adds this fifth choice. The [other four choices](README.md#choose-the-face-and-eye-sources) are still available. No physical camera tests have been performed.
 
 **Use Enable for everyday shooting.** The independent path missed more faces and emitted fewer correct pairs than the project's neural detector in normal light. It made fewer wrong-eye proposals and worked better on the simulated mixed-light portraits below. This experiment cannot establish focus accuracy, latency or battery life on a body.

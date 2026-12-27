@@ -14,6 +14,42 @@ static const struct z72_subject_af_roi full = {0, 0, 384, 256};
 #include "people_twostage_infer.h"
 #include "face_search.h"
 
+#ifdef Z72_PEOPLE_PAIR
+static void check_pair(void)
+{
+    assert(sizeof(work)==1252);
+    assert(!pair_sample(frame,INT_MIN,0,INT_MAX,0,work.aligned));
+    assert(!pair_sample(frame,20,20,20,20,work.aligned));
+    assert(!pair_sample(frame,80,100,88,110,work.aligned));
+    assert(!pair_sample(frame,8,8,40,8,work.aligned));
+    assert(!pair_sample(frame,350,240,382,240,work.aligned));
+    for (int y=0; y<256; ++y)
+        for (int x=0; x<384; ++x) frame[y*384+x]=(uint8_t)((x+y)&255);
+    for (int dy=-8; dy<=8; ++dy) {
+        assert(pair_sample(frame,124,100,140,100+dy,work.aligned));
+        assert(work.aligned[8][6]==frame[100*384+124]);
+        assert(work.aligned[8][22]==frame[(100+dy)*384+140]);
+    }
+    assert(pair_sample(frame,6,8,22,8,work.aligned));
+    assert(pair_visible(work.aligned));
+    for (int y=6; y<10; ++y) memset(&work.aligned[y][4], 80, 4);
+    assert(!pair_visible(work.aligned));
+    assert(pair_sample(frame,360,246,376,246,work.aligned));
+    assert(!pair_sample(frame,361,246,377,246,work.aligned));
+    assert(!pair_sample(frame,360,247,376,247,work.aligned));
+    memset(frame,0,sizeof(frame));
+    struct ridge_peak candidates[3][2]={{{90,100,0},{122,100,0}}},out[2];
+    int scores[3]={3100,-32768,-32768};
+    assert(!pair_select(frame,&work,3166,scores,candidates,out));
+    for (unsigned i=0;i<sizeof(frame);++i) frame[i]=(i&1) ? 255 : 0;
+    for (int dx=5;dx<=96;++dx) {
+        candidates[0][1].x=90+dx;
+        candidates[0][1].y=100+dx/2;
+        (void)pair_select(frame,&work,3166,scores,candidates,out);
+    }
+}
+#endif
+
 static void check_search(void)
 {
     static struct search_state s;
@@ -113,6 +149,9 @@ int main(void)
     assert(ridge_texture(frame, 192, 128, 64));
 #ifdef TEST_SEARCH
     check_search();
+#ifdef Z72_PEOPLE_PAIR
+    check_pair();
+#endif
 #endif
     return 0;
 }
