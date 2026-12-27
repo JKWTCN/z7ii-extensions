@@ -2,7 +2,7 @@
 
 **Photo Shooting Menu → Enhanced face detection → Prototype face + eyes** searches the active 384 × 256 image without Nikon proposals or either neural stage. The bar above or below a selected eye indicates its source. Nikon still runs its own recognition and controls the lens. This experiment has no on-body focus, timing or power measurements.
 
-This branch builds against v0.45.0. The comparisons below run the [v0.46.0 full-frame neural detector](https://github.com/JKWTCN/z7ii-extensions/tree/0912623e351ef8ea5544fb4469b23a6789803601/extensions/plugins/people_af) on the same luma images. Earlier [ridge5 results](ACQUISITION.md) used the older neural model. Both independent builds use the same fitted coefficients and Pico trees.
+This branch builds against v0.46.0 and keeps its separate search and detail workers. The independent option stays on the search worker. A distinct scratch buffer for each job type protects overlapping work during mode changes. The comparisons below run the [v0.46.0 full-frame neural detector](https://github.com/JKWTCN/z7ii-extensions/tree/0912623e351ef8ea5544fb4469b23a6789803601/extensions/plugins/people_af) on the same luma images. Earlier [ridge5 results](ACQUISITION.md) used the older neural model. Both independent builds use the same fitted coefficients and Pico trees.
 
 ## First minute replay
 
@@ -66,7 +66,11 @@ The smaller portraits come from the same images rescaled to five widths. Unlike 
 
 [Full replay](results/ridge6.json) on 3,226 WIDER images averaged 42,650 trees versus 39,469 for ridge5. Budget stops rose from 365 to 592. A complete scan still has a 65,536-tree limit. The additional metering, retries and eye work cost CPU time. On 3,000 pet images the search returned 49 boxes versus 42 before. It returned zero on the 65 COCO128 backgrounds. Some animal images may include people.
 
-[23 strict Thumb A9 probes](results/ridge6_arm.json) cover loss, reacquisition, expiry, ROI and mode changes, individual eyes, pairs, face-only responses and tracking. The small face took 10.21 million instructions to find and 195,095 to track. One budget-limited scan including eyes took 11.60 million. Peak observed stack use was 652 bytes. These are sampled instruction counts. The v0.45.0 main file grows by 1,600 bytes over ridge5 with unchanged reported BSS. All four ordinary build files matched the local v0.45.0 control.
+[23 strict Thumb A9 probes](results/ridge6_arm.json) cover loss, reacquisition, expiry, ROI and mode changes, individual eyes, pairs, face-only responses and tracking. The small face took 10.21 million instructions to find and 196,728 to track. One budget-limited scan including eyes took 11.60 million. Peak observed stack use for this probe was 3,188 bytes. The [AF task](../../extensions/sdk/core/subject_af.c) receives 8,192 bytes. These samples exclude the complete task and interrupt context and cannot bound latency or stack use.
+
+[Separate native-face checks](results/ridge6_native.json) compared 24 portraits and their quarter-luma counterparts on A9 and A7 builds. Regular Enable matched the unmodified worker. The harness forces the local eye route. On the A9 build, the hybrid option skipped the network on 14 original portraits and reduced mean instructions by 50.25%. This result applies only to supplied faces. It excludes peer dispatch and gives no estimate of battery savings.
+
+LLVM 20.1.8 built the optional v0.46.0 main module at 1,802,832 bytes, up 221,492 bytes from the standard build. Image plus BSS totals 10,993,200 bytes versus 10,765,680. The [47 MiB area](../../docs/card-installation.md) also holds SDK work buffers. With no prototype flags all four files matched the published v0.46.0 release byte for byte. With all three flags only the main feature file changed.
 
 ## Reproduction
 
@@ -76,7 +80,7 @@ Prepare the [original inputs](README.md#reproduce-from-the-repository-root), [Pi
 t=tools/portrait_ridge
 mkdir -p "$r/ridge5"
 git archive 4914ba217ac930f9d7524ac14d09b8d57225770c extensions/plugins/people_af | tar -xf - -C "$r/ridge5"
-u="$r/v0.46.0/extensions"
+u="$r/upstream/extensions"
 python -B "$t/side_replay.py" "$u" "$r/ridge5/extensions" "$r/model4" "$d/facefinder" \
   "$d/train.zip" "$d/WIDER_val.zip" "$d/wider_face_split.zip"
 python -B "$t/acquisition_replay.py" "$u" "$r/ridge5/extensions" "$r/model4" "$d/facefinder" \
@@ -84,8 +88,9 @@ python -B "$t/acquisition_replay.py" "$u" "$r/ridge5/extensions" "$r/model4" "$d
 python -B "$t/search_replay.py" "$u" "$r/model4" "$d/facefinder" "$d/train.zip" \
   "$d/WIDER_val.zip" "$d/wider_face_split.zip" --coco "$d/coco128.zip" --animals "$d/animals.zip"
 python -B "$t/pair_replay.py" "$u" "$r/model4" "$d/facefinder" "$d/train.zip"
-python -B "$t/search_arm.py" "$r/upstream/extensions" "$r/model4" "$d/facefinder" \
+python -B "$t/arm_check.py" "$d/train.zip" "$r/model4" "$u" "$PWD/extensions" --count 24 > "$r/ridge6_native.json"
+python -B "$t/search_arm.py" "$u" "$r/model4" "$d/facefinder" \
   "$d/train.zip" "$d/coco128.zip" --wider "$d/WIDER_val.zip" --labels "$d/wider_face_split.zip"
 ```
 
-For the ARM probes use the branch's v0.45.0 SDK reference in `$r/upstream`. To include your own screen sequence, append `--screen /path/to/frames` to the first Python command. Supply a minute of 16:9 player images named by elapsed milliseconds, such as `00000.jpg` and `00098.jpg`. Only aggregate results are included here. For on-body work use the [camera comparison plan](README.md#camera-ab-plan) and record the viewfinder separately from the source.
+To include your own screen sequence, append `--screen /path/to/frames` to the first Python command. Supply a minute of 16:9 player images named by elapsed milliseconds, such as `00000.jpg` and `00098.jpg`. Only aggregate results are included here. For on-body work use the [camera comparison plan](README.md#camera-ab-plan) and record the viewfinder separately from the source.

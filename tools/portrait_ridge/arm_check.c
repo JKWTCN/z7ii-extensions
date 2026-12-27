@@ -2,6 +2,7 @@
 /* Exercise the real worker on one native face. Stub the clock and fail
  * immediately if it tries to run a full-frame detection on the peer. */
 #include "subject_af.h"
+#include "subject_af_peer.h"
 #ifdef Z72_PEOPLE_SEARCH
 static unsigned now;
 #define z72_subject_af_tick() now
@@ -14,7 +15,16 @@ void __aeabi_memcpy4(void *dst, const void *src, unsigned n)
 #define z72_subject_af_tick() 0u
 #endif
 #define z72_subject_af_peer_infer(...) (__builtin_trap(), 0)
+/* Force the local route. The isolated modes must skip this call. */
+#ifdef Z72_PEOPLE_SEARCH
+#define z72_people_eye_try(...) (__builtin_trap(), Z72_EYE_CANCELLED)
+#else
+#define z72_people_eye_try(...) Z72_EYE_LOCAL
+#endif
 #include "people.c"
+
+u32 people_af_enabled_epoch(void) { return search.snapshot.epoch; }
+unsigned char pixels[FACE_IMAGE_WIDTH*FACE_IMAGE_HEIGHT];
 
 struct people_result answer;
 void probe(const int *args, int *output)
@@ -34,17 +44,21 @@ void probe(const int *args, int *output)
     sample->want_eyes = args[14];
     unsigned tracks = search_tracks, verified = search_verified;
 #endif
+    search.snapshot.epoch=sample->epoch;
+    search.snapshot.tick=sample->tick;
 #ifdef TEST_PAIR_COST
     /* Isolate the independent mode's eye stage on a previously found face. */
     answer.valid=1;
-    ridge_eyes(&answer);
+    ridge_eyes(&answer,pixels);
 #else
-    portrait_refresh(&answer);
+    portrait_refresh(&answer,pixels);
 #endif
 #ifdef Z72_PEOPLE_RIDGE
-    if (answer.ridge != (answer.mask != 0 && !answer.raw_mask)) __builtin_trap();
+    if (answer.ridge_mask && (answer.raw_mask || !answer.valid)) __builtin_trap();
+    output[0] = answer.ridge_mask ? answer.ridge_mask : answer.raw_mask;
+#else
+    output[0] = answer.raw_mask;
 #endif
-    output[0] = answer.mask;
     output[1] = answer.raw_mask;
     output[2] = answer.valid;
     for (unsigned i = 0; i < 2; ++i) {

@@ -1,139 +1,139 @@
 {
   "acquire": {
-    "instructions": 1506051,
-    "stack_bytes": 460,
+    "instructions": 1512402,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 5150
   },
   "track_1": {
-    "instructions": 762346,
-    "stack_bytes": 652,
+    "instructions": 769442,
+    "stack_bytes": 3188,
     "mask": 3,
     "trees": 0
   },
   "track_2": {
-    "instructions": 762346,
-    "stack_bytes": 652,
+    "instructions": 769442,
+    "stack_bytes": 3188,
     "mask": 3,
     "trees": 0
   },
   "track_3": {
-    "instructions": 762346,
-    "stack_bytes": 652,
+    "instructions": 769442,
+    "stack_bytes": 3188,
     "mask": 3,
     "trees": 0
   },
   "refresh": {
-    "instructions": 860554,
-    "stack_bytes": 652,
+    "instructions": 867649,
+    "stack_bytes": 3188,
     "mask": 3,
     "trees": 468
   },
   "new_epoch": {
-    "instructions": 1506047,
-    "stack_bytes": 460,
+    "instructions": 1512398,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 5150
   },
   "new_focus": {
-    "instructions": 1506050,
-    "stack_bytes": 460,
+    "instructions": 1512401,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 5150
   },
   "new_area": {
-    "instructions": 1506056,
-    "stack_bytes": 460,
+    "instructions": 1512407,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 5150
   },
   "new_roi": {
-    "instructions": 1506061,
-    "stack_bytes": 460,
+    "instructions": 1512412,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 5150
   },
   "expired": {
-    "instructions": 1506078,
-    "stack_bytes": 460,
+    "instructions": 1512429,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 5150
   },
   "no_eye_stage": {
-    "instructions": 938006,
-    "stack_bytes": 460,
+    "instructions": 938899,
+    "stack_bytes": 3028,
     "mask": 0,
     "trees": 5150
   },
   "lost": {
-    "instructions": 164729,
-    "stack_bytes": 652,
+    "instructions": 158952,
+    "stack_bytes": 3188,
     "mask": -1,
     "trees": 0
   },
   "after_miss": {
-    "instructions": 692177,
-    "stack_bytes": 460,
+    "instructions": 700760,
+    "stack_bytes": 3028,
     "mask": 2,
     "trees": 1115
   },
   "outside_roi": {
-    "instructions": 143823,
-    "stack_bytes": 452,
+    "instructions": 143079,
+    "stack_bytes": 2988,
     "mask": -1,
     "trees": 203
   },
   "background": {
     "instructions": 9801343,
-    "stack_bytes": 456,
+    "stack_bytes": 2992,
     "mask": -1,
     "trees": 52687
   },
   "quarter": {
-    "instructions": 1869805,
-    "stack_bytes": 460,
+    "instructions": 1876140,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 7188
   },
   "shadow_face": {
-    "instructions": 4197298,
-    "stack_bytes": 460,
+    "instructions": 4201266,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 16882
   },
   "dark_background": {
-    "instructions": 6794274,
-    "stack_bytes": 460,
+    "instructions": 6796714,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 31926
   },
   "small_face": {
-    "instructions": 10210941,
-    "stack_bytes": 460,
+    "instructions": 10212573,
+    "stack_bytes": 3028,
     "mask": 0,
     "trees": 55434
   },
   "track_small": {
-    "instructions": 195095,
-    "stack_bytes": 652,
+    "instructions": 196728,
+    "stack_bytes": 3188,
     "mask": 0,
     "trees": 0
   },
   "budget_with_eyes": {
-    "instructions": 11596230,
-    "stack_bytes": 460,
+    "instructions": 11600176,
+    "stack_bytes": 3028,
     "mask": 3,
     "trees": 65071
   },
   "single_eye": {
-    "instructions": 10660109,
-    "stack_bytes": 460,
+    "instructions": 10670521,
+    "stack_bytes": 3028,
     "mask": 1,
     "trees": 52787
   },
   "face_only": {
-    "instructions": 849531,
-    "stack_bytes": 460,
+    "instructions": 859274,
+    "stack_bytes": 3028,
     "mask": 0,
     "trees": 1535
   }

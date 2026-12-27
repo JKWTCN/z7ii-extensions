@@ -80,6 +80,11 @@ int probe(void)
 #define z72_subject_af_peer_infer(...) (__builtin_trap(), 0)
 #include "people_af/people.c"
 
+/* No detail task in this fixture. Both job types use the search lane. */
+#define recent search.results[0].value
+#define snapshot_state search.state
+static unsigned char pixels[FACE_IMAGE_WIDTH*FACE_IMAGE_HEIGHT];
+
 static u32 job[160],kind[]={0,0x200},bad_frame;
 static const struct z72_subject_af_roi full={0,0,384,256};
 const unsigned char *z72_face_input(u32 job,u32 area,struct z72_subject_af_roi *roi)
@@ -115,8 +120,9 @@ int test_eyes(void)
         .epoch=people_af_enabled_epoch(),.focus=1,.area=6,.tick=100,.is_face=1};
     CHECK(patch(pixels,&recent.sample.box,recent.patch));
     recent.eyes=(struct eye_pair){{{180,118,800},{204,118,800}}};
-    recent.valid=recent.ridge=1;
-    recent.mask=3;
+    recent.sample.generation=1;
+    recent.valid=1;
+    recent.ridge_mask=3;
     CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
     people_supplement((u32)job,1,6);
     CHECK(ridge_frames==1 && entry[EYE_WORD]==180 && entry[EYE_WORD+EYE_STRIDE]==204);
@@ -131,11 +137,11 @@ int test_eyes(void)
     people_supplement((u32)job,1,6); /* One native eye arrived before apply. */
     CHECK(!has_eye(entry+EYE_WORD+EYE_STRIDE) && ridge_frames==1);
     entry[EYE_WORD+2]=0;
-    recent.ridge=0; recent.raw_mask=3;
+    recent.ridge_mask=0; recent.raw_mask=3;
     people_supplement((u32)job,1,6);
     CHECK(eye_boxes==2 && !people_af_ridge_eye(6,120,180,118,384,256));
     entry[EYE_WORD+2]=entry[EYE_WORD+EYE_STRIDE+2]=0;
-    recent.ridge=1; recent.raw_mask=0;
+    recent.ridge_mask=3; recent.raw_mask=0;
     people_supplement((u32)job,1,6);
     CHECK(people_af_ridge_eye(6,120,180,118,384,256));
     return 0;
@@ -153,20 +159,20 @@ int test_only(void)
     recent.sample.area=4;
     entry[EYE_WORD]=60; entry[EYE_WORD+2]=entry[EYE_WORD+3]=10;
     people_supplement((u32)job,1,4);
-    CHECK(ridge_native_skipped==2 && entry[EYE_WORD]==180 && entry[EYE_WORD+EYE_STRIDE]==204);
+    CHECK(ridge_native_skipped==2 && entry[EYE_WORD]==182 && entry[EYE_WORD+EYE_STRIDE]==206);
     int error=test_boxes(4);
     if (error) return error;
 
     /* A zero table rejects this textured crop. Also test no face and tiny
      * input. The peer stub traps if a full-frame search is attempted. */
     struct people_result miss={.sample=recent.sample};
-    portrait_refresh(&miss);
+    portrait_refresh(&miss,pixels);
     CHECK(!miss.valid && ridge_time.runs==1);
     miss.sample.is_face=0;
-    portrait_refresh(&miss);
+    portrait_refresh(&miss,pixels);
     miss.sample.is_face=1;
     miss.sample.box.width=16;
-    portrait_refresh(&miss);
+    portrait_refresh(&miss,pixels);
     CHECK(!miss.valid && !head_runs && !localization.runs);
     recent.valid=0;
     people_supplement((u32)job,1,4);
@@ -197,18 +203,19 @@ int test_search(void)
     recent.sample.epoch=people_af_enabled_epoch();
     recent.sample.area=6;
     recent.sample.is_face=0;
-    recent.mask=0;
+    recent.sample.generation=generation;
+    recent.ridge_mask=0;
     entry[EYE_WORD+2]=entry[EYE_WORD+3]=10;
     people_supplement((u32)job,1,6); /* No native face. Eye miss keeps the face. */
     CHECK(job[Z72_FACE_COUNT/4]==1 && entry[0]==192 && !has_eye(entry+EYE_WORD));
     CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
-    recent.mask=3;
+    recent.ridge_mask=3;
     job[Z72_FACE_COUNT/4]=2;
     entry[0]=88;
     people_supplement((u32)job,1,6);
     CHECK(job[Z72_FACE_COUNT/4]==1 && entry[0]==192 && entry[EYE_WORD]==180);
     CHECK(people_af_ridge_eye(6,120,180,118,384,256));
-    recent.mask=2;
+    recent.ridge_mask=2;
     people_supplement((u32)job,1,6);
     CHECK(!has_eye(entry+EYE_WORD) && has_eye(entry+EYE_WORD+EYE_STRIDE));
     CHECK(!people_af_ridge_eye(6,120,180,118,384,256));
@@ -224,7 +231,7 @@ int test_search(void)
     for (unsigned i=0;i<sizeof(pixels);++i) pixels[i]=0;
     struct people_result blank={.sample=recent.sample};
     blank.sample.tick=120;
-    portrait_refresh(&blank);
+    portrait_refresh(&blank,pixels);
     CHECK(!blank.valid && !head_runs && !localization.runs && scan_time.runs==1);
     return 0;
 }
@@ -233,6 +240,7 @@ int test_search(void)
 #elif defined(TEST_BOXES)
 #include "subject_boxes/display.c"
 int subject_boxes_switch_enabled(void) { return 0; }
+int movie_boxes_switch(void) { return 0; }
 
 int test_boxes(u32 area)
 {
@@ -263,6 +271,8 @@ int test_boxes(u32 area)
     s->eye[0].x+=10;
     CHECK(build_boxes(out,stock,0,&clip,&clip,0,0)==2);
     s->eye[0].x-=10;
+    display_frame.mode=area|(1<<3)|MOVIE;
+    CHECK(build_boxes(out,stock,0,&clip,&clip,0,0)==2);
     display_frame.mode=area|(2<<3);
     CHECK(build_boxes(out,stock,0,&clip,&clip,0,0)==2);
     display_frame.mode=area|(1<<3);

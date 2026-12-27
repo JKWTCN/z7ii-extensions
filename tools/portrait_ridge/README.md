@@ -4,11 +4,11 @@
 
 The [original independent tracker](SEARCH.md), [pair verifier](PAIRS.md) and [ridge5 acquisition](ACQUISITION.md) reports use the earlier v0.45.0 reference. The new [screen replay](ASYMMETRY.md#first-minute-replay) still shows a substantial neural advantage in eye proposals, especially under backlighting. A proposal alone cannot establish focus.
 
-The separate **Enable + eye prototype** test covers a single frame in which Nikon has found one face and neither eye. On 3,466 held-out face crops the fraction with two correct eye proposals rose from **68.52% to 82.37%**. The test used face boxes from another detector. There are no camera measurements of focus, tracking, power or battery life for this change.
+The earlier v0.45.0 **Enable + eye prototype** test covers a single frame in which Nikon has found one face and neither eye. On 3,466 held-out face crops the fraction with two correct eye proposals rose from **68.52% to 82.37%**. The test used face boxes from another detector. There are no camera measurements of focus, tracking, power or battery life for this change.
 
-The prototype is integrated into the [People AF worker](../../extensions/plugins/people_af/people.c) based on [v0.45.0 at 9aaa0af](https://github.com/JKWTCN/z7ii-extensions/tree/9aaa0af20945df3386811500343e7251e611c2ee). A build with `--people-ridge-weights` includes the scorer and two extra choices. Adding `--people-face-cascade` enables the fifth choice. Adding `--people-pair-weights` changes eye selection only in that fifth choice. The ordinary build retains the original two choices. Older branches with `portrait_fpn16_full_dim_refit` have a different eye model and worker.
+The prototype is integrated into the [People AF worker](../../extensions/plugins/people_af/people.c) based on [v0.46.0 at 0912623](https://github.com/JKWTCN/z7ii-extensions/tree/0912623e351ef8ea5544fb4469b23a6789803601). A build with `--people-ridge-weights` includes the scorer and two extra choices. Adding `--people-face-cascade` enables the fifth choice. Adding `--people-pair-weights` changes eye selection only in that fifth choice. The ordinary build retains the original two choices. Older branches with `portrait_fpn16_full_dim_refit` have a different eye model and worker.
 
-See the raw [replay counts](results/replay.json) and [ARM measurements](results/arm.json). The results contain aggregate numbers only.
+See the original v0.45.0 [replay counts](results/replay.json) and [ARM measurements](results/arm.json). The results contain aggregate numbers only.
 
 ## Choose the face and eye sources
 
@@ -34,18 +34,20 @@ On the LCD or EVF, a short **12 × 4 bar** above the selected eye box marks a pr
 2. It samples each eye region on a mirrored 25 × 27 grid in the 384 × 256 luma frame. A four-bit local binary pattern at each interior point describes which neighbours are brighter. The same table scores both sides.
 3. At each of 11 × 13 positions, 49 lookups and additions evaluate the one-hot ridge model. A 3 × 3 binomial filter rewards peaks supported by adjacent locations. The two searches use at most 14,014 table lookups. Sampling, feature extraction, filtering and gates also cost instructions.
 4. Both eyes need local contrast, plausible separation and tilt, in-box coordinates and membership in the active area. The score gives the weaker eye triple weight. A confident pair skips the neural pass and its gain correction. In the combined mode other eligible faces continue to the original Stage 2 on the same frame.
-5. The combined mode preserves existing native eyes. If a native eye arrives after a fast result, the stored raw mask is zero so the pair is discarded. The isolation mode removes native eyes before the worker sees the crop. Both modes use the same 180 ms expiry, image matching, mode and area checks. The 65 ms capture interval, peer protocol, wakeups, animal AF and lens control are unchanged.
+5. The combined mode preserves existing native eyes. If a native eye arrives after a fast result, the stored raw mask is zero so the pair is discarded. The isolation mode removes native eyes before the worker sees the crop. Both modes use the same 180 ms expiry, image matching, mode and area checks. The v0.46.0 capture intervals remain 48 ms for full-frame search and 32 ms for native-face detail. The peer protocol, animal AF and lens control are unchanged.
 
-The ridge scorer uses integer arithmetic, no heap, no division by a variable and no neural training or pretrained features. The combined camera path still uses the upstream network for fallback. One worker owns the scratch buffer. The scratch union reuses the luma space for the score map after encoding.
+The ridge scorer uses integer arithmetic, no heap, no division by a variable and no neural training or pretrained features. The combined camera path still uses the upstream network for fallback. The two workers have separate scratch buffers for full-frame and native-face work. The scratch union reuses the luma space for the score map after encoding.
 
 ## Hardware and reference data
+
+The [current build and ARM results](ASYMMETRY.md#cost-and-controls) use v0.46.0. Its main module shares a 47 MiB region with SDK work buffers. The v0.46.0 neural path can dispatch native-face eye work to the second processor. The figures below describe the earlier v0.45.0 evaluation and its contributors’ reference builds.
 
 - [nie-yuki's PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49) reports 68,096 B of Stage 1 weights, 14,824 B for Stage 2, 393,216 B shared static workspace, and a 432 B largest function frame. The contributor counted 13.04 M instructions on A7 for a full detection with refinement, 11.37 M for an empty frame and 1.67 M for eyes only. Their A9 eye count was 1.69 M. Their search target was 15 fps. These are reference figures for a different build.
 - The [camera log](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/docs/enhanced-face-detection.md) reports a **51 ms average and 120 ms peak** over 353 detection attempts on the two-stage model. Full-frame detection can run on the second EXPEED 6. The native-face eye path runs on the main processor. The 51 ms is a search measurement and cannot be multiplied by the savings below.
 - The [module builder](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/extensions/tools/module.py) targets Thumb, soft-float Cortex-A9 on main and Cortex-A7 on companion. Each feature image has a 4 MiB file cap and a 12 MiB image-plus-BSS cap. The [AF task](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/extensions/sdk/core/subject_af.c) has an 8,192 B stack. The project [discusses uncertainty about the physical core type](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/docs/advanced-pixel-shift/DESIGN.md).
 - [PR #65](https://github.com/JKWTCN/z7ii-extensions/pull/65) supplies [people](https://github.com/JKWTCN/z7ii-extensions/tree/9aaa0af/tools/people_twostage) and [bird](https://github.com/JKWTCN/z7ii-extensions/tree/9aaa0af/tools/bird_twostage) training and export tools. The upstream repository includes inference weights. Training images need separate downloads. WIDER FACE with RetinaFace supplies eye labels. CrowdHuman supplies head boxes. COCO, CUB, FGVC and Cars supply cross-class negatives. The [pet guide](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/tools/pet_af/README.md) also lists Oxford-IIIT Pet, CatFLW, DogFLW, AnimalWeb and Tsinghua Dogs for earlier models. The current Gen4 weights come from [ADTouGou's PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61).
 
-## Offline comparison with a supplied face
+## v0.45.0 offline comparison with a supplied face
 
 The input was the research-only [CUHK facial point training archive](https://mmlab.ie.cuhk.edu.hk/archive/CNN/). Credit to Y. Sun, X. Wang and X. Tang, *Deep Convolutional Network Cascade for Facial Point Detection*, CVPR 2013. Its detector boxes serve as proxies for a single Nikon face. The training pool excludes four matching JPEG CRCs from the validation list and five further duplicate entries. This removes exact duplicates by checksum. Identity and near-duplicate separation have not been verified. The baseline's original training corpus may also overlap other public data.
 
@@ -69,7 +71,7 @@ The ridge scorer alone supplied 2,022 correct pairs among 2,040 accepted origina
 - The [COCO128](https://github.com/ultralytics/ultralytics/blob/main/ultralytics/cfg/datasets/coco128.yaml) development check used 18 boxes on each of 65 images with labels but no person label. Both paths produced eyes on 50 of 1,170 probes, including eight pairs. Boxes from one image are correlated.
 - Real faces with both native eyes missing may be harder than these samples. Profiles, glasses, back views, blur, moving subjects, focus accuracy and actual camera power still need on-body testing.
 
-## Compute with a supplied face and module memory
+## v0.45.0 compute with a supplied face and module memory
 
 [arm_check.py](arm_check.py) builds [a wrapper](arm_check.c) around the original and experimental `portrait_refresh`. It stubs the clock and traps any full-frame peer attempt. A deterministic reservoir of 40 held-out frames was replayed at two brightness levels. Instruction counts include the patch check, gain path and any fallback, and exclude frame capture, RTOS, result application, display and lens activity.
 
@@ -98,7 +100,7 @@ The ridge2 main feature file grew by 4,196 B, including 4,160 B of image growth.
 
 For the current five-choice build, follow the [acquisition instructions](ACQUISITION.md#reproduction) after preparing the inputs below.
 
-The run used Python 3.12, NumPy 2.5.5, Pillow 13.0.0, Unicorn 2.1.4 and pyelftools 0.33. Use LLVM Clang and `ld.lld` on PATH. The upstream contributor used LLVM 20.1.8. This local A/B build used Apple Clang 21 and LLD 22.1.2. Both card builds disabled Clang 21's `-Wunterminated-string-initialization` diagnostic for existing fixed-width menu settings. The main feature link used `--defsym=__aeabi_memclr=__aeabi_memclr4` for a compiler-generated call in the existing Flexible Color menu. The SDK implements that symbol with a byte loop in `extensions/sdk/core/runtime.c`. No SDK implementation changed.
+The run used Python 3.12, NumPy 2.5.5, Pillow 13.0.0, Unicorn 2.1.4 and pyelftools 0.33. Use LLVM Clang and `ld.lld` on PATH. The upstream contributor used LLVM 20.1.8. The v0.46.0 build used LLVM 20.1.8. The earlier v0.45.0 A/B build used Apple Clang 21 and LLD 22.1.2. Both earlier card builds disabled Clang 21's `-Wunterminated-string-initialization` diagnostic for existing fixed-width menu settings. The main feature link used `--defsym=__aeabi_memclr=__aeabi_memclr4` for a compiler-generated call in the existing Flexible Color menu. The SDK implements that symbol with a byte loop in `extensions/sdk/core/runtime.c`. No SDK implementation changed.
 
 Use a new output directory. The CUHK archive is for research only. Keep the images, fitted weights and resulting card binaries local. The two optional control archives are only used by the replay. No code here downloads data.
 
@@ -114,7 +116,7 @@ t="$PWD/tools/portrait_ridge"
 d="$PWD/artifacts/portrait-ridge"
 r="$PWD/artifacts/ridge-repeat"
 mkdir -p "$r/upstream"
-git archive 9aaa0af20945df3386811500343e7251e611c2ee extensions host \
+git archive 0912623e351ef8ea5544fb4469b23a6789803601 extensions host \
   tools/build_ad_card_host.py NOTICE docs/card-installation.md releases/latest |
   tar -xf - -C "$r/upstream"
 
@@ -136,7 +138,7 @@ The separate [menu and overlay replay](ui_check.py) reads an original local C 1.
 
 For project data, `fit.py` also accepts a directory of NumPy arrays produced by upstream `tools/people_twostage/prepare.py`. It uses two-visible-eye rows from `train_pos`, reserving every tenth frame for calibration. Replay can use an independent labelled archive or the directory's `val_wf` arrays when eye coordinates are present. Box-only WIDER validation annotations cannot score eye locations. This option was checked on a small fixture. The labelled human-eye metrics above all use CUHK.
 
-Use a clean copy of this branch for the trial. Give the copy a distinct version so the displayed version and packaged `VERSION` agree. The build flag takes a trusted C header generated by `fit.py` and copies it to a temporary build directory. Omitting the flag compiles out the experiment. The [packager](../../tools/build_ad_card_host.py) produces separate card directories for the control and trial.
+The single-flag example below builds the four-choice test. For all five choices use the [three trial flags](PAIRS.md#reproduction) with the same fitted files as [ridge6](ASYMMETRY.md#reproduction). Use a clean copy of this branch for the trial. Give the copy a distinct version so the displayed version and packaged `VERSION` agree. The build flag takes a trusted C header generated by `fit.py` and copies it to a temporary build directory. Omitting the flag compiles out the experiment. The [packager](../../tools/build_ad_card_host.py) produces separate card directories for the control and trial.
 
 ```sh
 mkdir -p "$r/trial"
@@ -146,7 +148,7 @@ python - "$r/trial/extensions/sdk/core/version.h" <<'PY'
 from pathlib import Path
 import sys
 header = Path(sys.argv[1])
-header.write_text(header.read_text().replace('"v0.45.0"', '"v0.45.0-ridge2"'))
+header.write_text(header.read_text().replace('"v0.46.0"', '"v0.46.0-ridge6"'))
 PY
 build_card() {
   src="$1"
@@ -163,7 +165,7 @@ build_card "$r/trial" --people-ridge-weights "$r/model/ridge_weights.h"
 
 ## Camera A/B plan
 
-Use a Z 7II already running the [1.70-r5 host](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/docs/quick-start.md#copy-the-module). Back up the card files first. Use the four final card BINs together, never the intermediate feature images. Follow the project instructions for shutdown, card changes and restoring the original files. No camera, card or host firmware was modified during this experiment.
+Use a Z 7II already running the [1.70-r5 host](../../docs/card-installation.md). Back up the card files first. Use the four final card BINs together, never the intermediate feature images. Follow the project instructions for shutdown, card changes and restoring the original files. No camera, card or host firmware was modified during this experiment.
 
 1. Confirm the displayed version and loading card. In either trial build, compare **Enable → Enable + eye prototype → Enable + eye prototype → Enable** with the same lens, light, AF settings, display brightness and scene. Use **Prototype eyes only** separately to isolate the eye locator. Compare **Prototype face + eyes** on ridge5 and ridge6 to test acquisition and single-eye recovery. Check the bar and selected eye on both LCD and EVF.
 2. Include a stationary portrait with no native eye, motion, a single eye behind glasses, a turn away, edge crossings and pets. Also include a no-face interval. Record first correct eye acquisition, wrong-side locks, lost frames and focused-eye sharpness. Avoid relying on displayed boxes alone.
