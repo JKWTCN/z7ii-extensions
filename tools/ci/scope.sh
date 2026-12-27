@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Compare the proposed tree with its actual base. For a manual run or a shallow
-# checkout missing the base of a multi-commit push, exercise everything.
+# checkout missing the base of a multi-commit push, run all desktop checks.
 set -euo pipefail
 if [[ -z "${BASE:-}" ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-    printf '%s\n' workflows=true desktop=true modules=true
+    printf '%s\n' workflows=true desktop=true
     exit 0
 fi
 
@@ -13,7 +13,6 @@ changed() {
 
 workflows=false
 desktop=false
-modules=false
 if changed .github/workflows; then
     workflows=true
 fi
@@ -25,12 +24,4 @@ if changed .gitattributes .github/workflows/desktop.yml LICENSE NOTICE releases/
         ':(exclude,glob)**/*.md'; then
     desktop=true
 fi
-if changed .gitattributes .github/workflows/{build-card-modules,release}.yml tools/ci/package-release.sh \
-        tools/ci/release.py extensions host Version.md NOTICE releases; then
-    modules=true
-fi
-# The separate publisher already runs this build and packaging on release pushes.
-if [[ "${GITHUB_EVENT_NAME:-}" == push ]] && changed Version.md releases; then
-    modules=false
-fi
-printf 'workflows=%s\ndesktop=%s\nmodules=%s\n' "$workflows" "$desktop" "$modules"
+printf 'workflows=%s\ndesktop=%s\n' "$workflows" "$desktop"

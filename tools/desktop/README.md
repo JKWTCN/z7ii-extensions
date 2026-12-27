@@ -28,7 +28,7 @@ One offline application provides six tabs. The same executable accepts subcomman
 | [Windows](../windows/README.md#english) | `.\tools\windows\build.ps1` | `artifacts\windows\Z7IITools.exe` |
 | [macOS](../macos/README.md) | `tools/macos/build.sh` | `open "artifacts/macos/Z7II Tools.app"` |
 
-Use stable Rust and the native toolchain. Windows needs MinGW-w64 GCC with winpthreads and the Rust target installed by `rustup target add x86_64-pc-windows-gnu`. The Mac app requires Apple silicon, macOS 13 or later and Xcode Command Line Tools to build. The Mac build is ad-hoc signed for testing. Both builds embed the three card files, version and checksums from [the checked-in module release](../../releases/latest/). Rebuild after updating these files.
+Use stable Rust and the native toolchain. Windows needs MinGW-w64 GCC with winpthreads and the Rust target installed by `rustup target add x86_64-pc-windows-gnu`. The Mac app requires Apple silicon, macOS 13 or later and Xcode Command Line Tools to build. The Mac build is ad-hoc signed for testing. Both builds embed the four required card files, optional calibration file, version and checksums from [the checked-in module release](../../releases/latest/). Rebuild after updating these files.
 
 | Tab | Subcommand | Purpose |
 | --- | --- | --- |

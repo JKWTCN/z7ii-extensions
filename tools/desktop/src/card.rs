@@ -20,6 +20,8 @@ const VERSION_FILE: &str = include_str!("../../../releases/latest/VERSION");
 const MANIFEST: &str = include_str!("../../../releases/latest/SHA256SUMS");
 const APP: &str = "Z72APP.BIN";
 const SLAVE: &str = "Z72SLV.BIN";
+const MAIN: &str = "Z72MAIN.BIN";
+const SLAVE_MAIN: &str = "Z72SMAIN.BIN";
 const CALIBRATION: &str = "Z72NPCAL.BIN";
 
 pub fn version() -> &'static str {
@@ -120,7 +122,8 @@ impl Plan {
             if form.calibration {
                 names.push(CALIBRATION);
             }
-            names.extend([SLAVE, APP]); // Publish the entry point last.
+            // Publish both payloads before their loaders, with the main entry point last.
+            names.extend([MAIN, SLAVE_MAIN, SLAVE, APP]);
             (names, None)
         } else {
             ensure!(card && form.built, "No verified build");
@@ -162,7 +165,7 @@ impl Plan {
                     )
                 );
             }
-            // A host upgrade also retires the existing module pair.
+            // A host upgrade only retires the two entry files.
             if self.names.contains(&upper.as_str())
                 || (self.host.is_some() && [APP, SLAVE].contains(&upper.as_str()))
             {
@@ -204,6 +207,8 @@ impl Plan {
                 }
                 APP => include_bytes!("../../../releases/latest/Z72APP.BIN"),
                 SLAVE => include_bytes!("../../../releases/latest/Z72SLV.BIN"),
+                MAIN => include_bytes!("../../../releases/latest/Z72MAIN.BIN"),
+                SLAVE_MAIN => include_bytes!("../../../releases/latest/Z72SMAIN.BIN"),
                 CALIBRATION => include_bytes!("../../../releases/latest/Z72NPCAL.BIN"),
                 _ => bail!("Unknown module"),
             };
@@ -339,19 +344,24 @@ mod tests {
     }
 
     #[test]
-    fn rollback_restores_both_files_if_second_publish_fails() {
+    fn rollback_restores_all_four_files_if_final_publish_fails() {
         let dir = tempfile::tempdir().unwrap();
         let mut plan = local_plan(dir.path());
-        plan.previous = vec![APP.into(), SLAVE.into()];
-        for name in &plan.previous {
+        assert_eq!(plan.names, [MAIN, SLAVE_MAIN, SLAVE, APP]);
+        let mut staged = Vec::new();
+        for &name in &plan.names {
+            plan.previous.push(name.into());
             fs::write(dir.path().join(name), b"old").unwrap();
+            let mut file = NamedTempFile::new_in(dir.path()).unwrap();
+            if name != APP {
+                let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../releases/latest")
+                    .join(name);
+                file.write_all(&fs::read(source).unwrap()).unwrap();
+            }
+            staged.push((name, file));
         }
-        let mut slave = NamedTempFile::new_in(dir.path()).unwrap();
-        slave
-            .write_all(include_bytes!("../../../releases/latest/Z72SLV.BIN"))
-            .unwrap();
-        let invalid = NamedTempFile::new_in(dir.path()).unwrap();
-        assert!(plan.publish(vec![(SLAVE, slave), (APP, invalid)]).is_err());
+        assert!(plan.publish(staged).is_err());
         for name in &plan.previous {
             assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"old");
         }

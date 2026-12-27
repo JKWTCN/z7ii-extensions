@@ -47,7 +47,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
-      modules: ${{ steps.scope.outputs.modules }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -95,9 +94,11 @@ jobs:
     if: needs.checks.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
 
+  # The upstream Card module CI workflow owns automatic PR builds.
+  # Keep the complete card-package rehearsal for manual CI runs.
   modules:
     needs: checks
-    if: needs.checks.outputs.modules == 'true'
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/build-card-modules.yml
 
   package:
@@ -111,9 +112,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: z72-card-modules
-          path: ${{ runner.temp }}/z72-card-modules
-      - name: Stage and verify the release ZIP with this run's module pair
+          name: z72-card-package
+          path: ${{ runner.temp }}/z72-card-package
+      - name: Verify the complete card package and rehearse ZIP creation
         run: bash tools/ci/package-release.sh
 
   complete:
@@ -133,7 +134,7 @@ jobs:
             (if .checks.outputs.desktop == "true"
              then .engines.result == "success" and .desktop.result == "success"
              else .engines.result == "skipped" and .desktop.result == "skipped" end) and
-            (if .checks.outputs.modules == "true"
+            (if env.GITHUB_EVENT_NAME == "workflow_dispatch"
              then .modules.result == "success" and .package.result == "success"
              else .modules.result == "skipped" and .package.result == "skipped" end)
           ' <<< "$JOBS"

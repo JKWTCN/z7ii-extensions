@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import zipfile
 
-from release import release_notes, verify_manifest
+from release import CARD_FILES, release_notes, verify_manifest
 
 
 HERE = Path(__file__).resolve().parent
@@ -30,7 +30,7 @@ class Checks(unittest.TestCase):
         (self.latest / "VERSION").write_text("v1.2.3-preview.1\n")
         (self.root / "NOTICE").write_bytes(b"third-party data")
         shutil.copyfile(self.root / "NOTICE", self.latest / "NOTICE")
-        for name in ["Z72APP.BIN", "Z72SLV.BIN", "Z72NPCAL.BIN"]:
+        for name in [*CARD_FILES, "Z72NPCAL.BIN", "LICENSE-BearSSL.txt"]:
             (self.latest / name).write_bytes(b"committed")
         self.manifest = self.latest / "SHA256SUMS"
         self.manifest.write_text("".join(
@@ -59,9 +59,10 @@ class Checks(unittest.TestCase):
     def test_incomplete_duplicate_and_corrupt_checksums(self):
         version = self.latest / "VERSION"
         line = f"{hashlib.sha256(version.read_bytes()).hexdigest()}  VERSION\n"
-        self.manifest.write_text(line)
-        with self.assertRaisesRegex(ValueError, "Missing"):
-            verify_manifest(self.latest, ["Z72SLV.BIN"])
+        self.manifest.write_text("".join(row for row in self.manifest.read_text().splitlines(True)
+                                         if not row.endswith(("  Z72MAIN.BIN\n", "  Z72SMAIN.BIN\n"))))
+        with self.assertRaisesRegex(ValueError, "Missing.*Z72MAIN.BIN.*Z72SMAIN.BIN"):
+            verify_manifest(self.latest, CARD_FILES)
         self.manifest.write_text(line * 2)
         with self.assertRaisesRegex(ValueError, "duplicate"):
             verify_manifest(self.latest, ["VERSION"])
@@ -69,16 +70,16 @@ class Checks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mismatch"):
             verify_manifest(self.latest, ["VERSION"])
 
-    def test_zip_uses_new_modules_and_keeps_other_files(self):
-        self.git("init", "-q")
-        self.commit()
+    def test_zip_uses_the_complete_card_package(self):
         ci = self.root / "tools/ci"
         ci.mkdir(parents=True)
         shutil.copyfile(HERE / "release.py", ci / "release.py")
-        fresh = self.root / "z72-card-modules"
-        fresh.mkdir()
-        for name in ["Z72APP.BIN", "Z72SLV.BIN"]:
+        fresh = shutil.copytree(self.latest, self.root / "z72-card-package")
+        for name in CARD_FILES:
             (fresh / name).write_bytes(name.encode())
+        (fresh / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+            for p in fresh.iterdir() if p.name != "SHA256SUMS"))
         output = self.root / "outputs"
         subprocess.run(["bash", HERE / "package-release.sh"], check=True, cwd=self.root,
                        env={**os.environ, "RUNNER_TEMP": str(self.root), "GITHUB_OUTPUT": str(output)})
@@ -88,20 +89,21 @@ class Checks(unittest.TestCase):
             self.assertEqual(archive.read("Z72NPCAL.BIN"), b"committed")
             for p in fresh.iterdir():
                 self.assertEqual(archive.read(p.name), p.read_bytes())
-                self.assertEqual((self.latest / p.name).read_bytes(), b"committed")
+            for name in CARD_FILES:
+                self.assertEqual((self.latest / name).read_bytes(), b"committed")
             for line in archive.read("SHA256SUMS").decode().splitlines():
                 digest, name = line.split("  ")
                 self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
 
     def test_build_selection(self):
-        def scope(base, event="pull_request"):
+        def scope(base):
             result = subprocess.check_output(["bash", HERE / "scope.sh"], cwd=self.root,
-                                             env={**os.environ, "BASE": base, "GITHUB_EVENT_NAME": event}, text=True)
+                                             env={**os.environ, "BASE": base}, text=True)
             return {line.split("=")[0] for line in result.splitlines() if line.endswith("=true")}
 
         self.git("init", "-q")
         base = self.commit()
-        all_jobs = {"desktop", "modules", "workflows"}
+        all_jobs = {"desktop", "workflows"}
         self.assertEqual(scope(""), all_jobs)
         self.assertEqual(scope("0" * 40), all_jobs)
         for name, jobs in [
@@ -110,16 +112,14 @@ class Checks(unittest.TestCase):
             ("tools/macos/Z7IITools.swift", {"desktop"}), ("tools/windows/build.ps1", {"desktop"}),
             ("tools/ci/test_ci.py", set()), ("tools/af_subject_icons.py", set()),
             (".github/workflows/desktop.yml", {"desktop", "workflows"}),
-            ("tools/z7ii_pixelshift/src/main.c", {"desktop"}), ("NOTICE", {"desktop", "modules"}),
-            ("extensions/plugins/pixel_merge/core/ps_align.c", {"desktop", "modules"}),
-            ("extensions/sdk/core/startup.c", {"modules"}), ("Version.md", {"modules"}),
-            ("releases/latest/VERSION", {"desktop", "modules"}), (".github/workflows/ci.yml", {"workflows"}),
+            ("tools/z7ii_pixelshift/src/main.c", {"desktop"}), ("NOTICE", {"desktop"}),
+            ("extensions/plugins/pixel_merge/core/ps_align.c", {"desktop"}),
+            ("extensions/sdk/core/startup.c", set()), ("Version.md", set()),
+            ("releases/latest/VERSION", {"desktop"}), (".github/workflows/ci.yml", {"workflows"}),
         ]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("changed")
             head = self.commit()
             self.assertEqual(scope(base), jobs, name)
-            if name == "releases/latest/VERSION":
-                self.assertEqual(scope(base, "push"), {"desktop"})
             base = head

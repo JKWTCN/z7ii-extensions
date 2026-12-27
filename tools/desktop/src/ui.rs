@@ -517,8 +517,8 @@ fn review(plan: &card::Plan, lang: Language) -> Review {
         )
     } else {
         t(
-            "Use only with a Z 7II running host 1.70-r4 or r5.",
-            "仅适用于已安装 1.70-r4 或 1.70-r5 宿主的 Z 7II。",
+            "Use only with a Z 7II running host 1.70-r5.",
+            "仅适用于已安装 1.70-r5 宿主的 Z 7II。",
         )
     };
     Review {
@@ -560,11 +560,13 @@ impl App {
             });
         }
         if f.modules {
-            rows.push(note(t("For hosts 1.70-r4 and r5. Photo LUTs and second-processor autofocus require r5. Move the firmware update file off the card first.",
-                "适用于 1.70-r4 和 r5 宿主。照片 LUT 和副处理器自动对焦需要 r5。请先将固件升级文件移出存储卡。")));
             rows.push(note(t(
-                "Main module     Z72APP.BIN\nCompanion       Z72SLV.BIN",
-                "主模块     Z72APP.BIN\n副模块     Z72SLV.BIN",
+                "Requires host firmware 1.70-r5. Move the firmware update file off the card first.",
+                "需要 1.70-r5 宿主固件。请先将固件升级文件移出存储卡。",
+            )));
+            rows.push(note(t(
+                "Main              Z72APP.BIN + Z72MAIN.BIN\nCompanion     Z72SLV.BIN + Z72SMAIN.BIN",
+                "主模块     Z72APP.BIN + Z72MAIN.BIN\n副模块     Z72SLV.BIN + Z72SMAIN.BIN",
             )));
             rows.push(Row::Toggle {
                 action: Calibration,
@@ -575,8 +577,8 @@ impl App {
                 checked: f.calibration,
                 enabled: true,
             });
-            rows.push(note(t("Copy both modules to the same card. Eject it, insert it with the camera off and check Custom firmware version. SD takes priority if both cards contain modules.",
-                "请将主、副模块复制到同一张卡。推出存储卡，关机插卡，开机后检查「自定义固件版本」。若两张卡都有模块，相机会优先从 SD 卡加载。")));
+            rows.push(note(t("Copy all four BIN files to the root of the same card. Eject it, insert it with the camera off and check Custom firmware version. SD takes priority if both cards contain modules.",
+                "请将四个 BIN 文件复制到同一张卡的根目录。推出存储卡，关机插卡，开机后检查「自定义固件版本」。若两张卡都有模块，相机会优先从 SD 卡加载。")));
         } else {
             rows.push(input(f, &page, lang));
             if f.tool == Tool::PixelShift {

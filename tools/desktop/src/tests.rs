@@ -249,7 +249,12 @@ fn card_review_blocks_other_actions_until_cancelled() {
     assert!(review.title.contains(card::version()));
     assert!(review.message.contains(dir.path().to_str().unwrap()));
     assert!(review.message.contains("backup"));
-    assert!(review.message.contains("Z72SLV.BIN, Z72APP.BIN"));
+    assert!(
+        review
+            .message
+            .contains("Z72MAIN.BIN, Z72SMAIN.BIN, Z72SLV.BIN, Z72APP.BIN")
+    );
+    assert!(review.message.contains("1.70-r5"));
     assert_eq!(review.cancel, "Cancel");
     #[cfg(target_os = "macos")]
     check_adapter(&view);
@@ -276,7 +281,7 @@ fn module_export_checks_release_and_preserves_existing_files() {
     select(&mut app, Action::Save, &[dir.path()]);
     settle(&mut app);
     assert!(!app.view().failed, "{}", app.view().log);
-    for file in ["Z72SLV.BIN", "Z72APP.BIN"] {
+    for file in ["Z72MAIN.BIN", "Z72SMAIN.BIN", "Z72SLV.BIN", "Z72APP.BIN"] {
         let original = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../releases/latest")
             .join(file);

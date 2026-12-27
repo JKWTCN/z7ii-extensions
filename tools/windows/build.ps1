@@ -34,7 +34,7 @@ if (-not $CliOnly) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'releases/z7ii-pixelshift-windows-x64.zip'))
     try {
-        $texts = foreach ($file in 'LICENSE', 'NOTICE') {
+        $texts = foreach ($file in 'LICENSE', 'NOTICE', 'releases/latest/LICENSE-BearSSL.txt') {
             [IO.File]::ReadAllText((Join-Path $root $file))
         }
         foreach ($entry in $archive.Entries) {

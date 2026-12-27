@@ -92,7 +92,8 @@ class DesktopTools(unittest.TestCase):
         self.assertIn("Lensfun", command("z7ii-pixelshift", "licenses"))
         license_file = EXE.parent / "LICENSE" if WINDOWS else APP / "Contents/Resources/LICENSE"
         notices = license_file.read_text(encoding="utf-8")
-        self.assertIn((HERE.parents[1] / "NOTICE").read_text(encoding="utf-8"), notices)
+        for source in ("NOTICE", "releases/latest/LICENSE-BearSSL.txt"):
+            self.assertIn((HERE.parents[1] / source).read_text(encoding="utf-8"), notices)
         if WINDOWS:
             self.assertIn("winpthreads.txt", notices)
 

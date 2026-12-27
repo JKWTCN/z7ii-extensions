@@ -53,7 +53,7 @@ contents="$stage/Z7II Tools.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 install -m 755 "$desktop/release/z7ii-tools" "$contents/MacOS/Z7IITools"
 install -m 644 releases/menu-font-license.txt tools/desktop/rawler-LICENSE.txt "$contents/Resources/"
-{ cat LICENSE; echo; cat NOTICE; } > "$contents/Resources/LICENSE"
+{ cat LICENSE; echo; cat NOTICE; echo; cat releases/latest/LICENSE-BearSSL.txt; } > "$contents/Resources/LICENSE"
 cp tools/macos/Info.plist "$contents/Info.plist"
 # Keep the full module identifier for preview builds and a numeric Mac version.
 numeric=${version%%-*}

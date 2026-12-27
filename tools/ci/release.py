@@ -1,8 +1,11 @@
-"""Read the same release metadata for pull requests and the publisher."""
+"""Verify desktop release inputs and the card package used by the publisher."""
 import argparse
 import hashlib
 from pathlib import Path
 import re
+
+
+CARD_FILES = ("Z72APP.BIN", "Z72MAIN.BIN", "Z72SLV.BIN", "Z72SMAIN.BIN")
 
 
 def release_notes(root):
@@ -55,17 +58,23 @@ def verify_manifest(directory, required):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--notes", type=Path, help="Write the notes used by the release workflow")
+    parser.add_argument("--package", type=Path, help="Verify a complete card package from the module build")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     version, notes = release_notes(root)
     if args.notes:
         args.notes.write_text(notes, encoding="utf-8")
-    else:
-        # Check the committed copies separately. The release ZIP replaces the
-        # module pair and recalculates its two hashes from the current build.
-        releases = root / "releases"
+    releases = root / "releases"
+    if args.package is None:
         verify_manifest(releases, [p.name for p in releases.glob("*.exe")] + ["z7ii-pixelshift-windows-x64.zip"])
-        verify_manifest(releases / "latest", ["VERSION", "NOTICE", "Z72APP.BIN", "Z72SLV.BIN", "Z72NPCAL.BIN"])
+    stage = args.package or releases / "latest"
+    verify_manifest(stage, ["VERSION", "NOTICE", "LICENSE-BearSSL.txt", "Z72NPCAL.BIN", *CARD_FILES])
+    if ((stage / "VERSION").read_text().strip() != version
+            or (stage / "NOTICE").read_bytes() != (root / "NOTICE").read_bytes()):
+        raise ValueError("Card package version or NOTICE differs from the source tree")
+    for name in CARD_FILES:
+        if not (stage / name).stat().st_size:
+            raise ValueError(f"Empty card file: {name}")
     print(version)
 
 
