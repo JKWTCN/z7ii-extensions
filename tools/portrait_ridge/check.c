@@ -71,6 +71,27 @@ static void check_search(void)
     assert(search_shift(frame+128*384+64,144)==2);
     assert(search_shift(frame+128*384+192,144)==1);
     assert(search_shift(frame+128*384+320,144)==0);
+    uint8_t *center=frame+128*384+192;
+    for (int i=0;i<2;++i) {
+        int light=i ? 40 : 160;
+        memset(frame,light,sizeof(frame));
+        assert(!search_shape(center,32));
+        /* At side 32 the eye samples are six pixels off the midline.
+         * Contrast on either side can carry the check. */
+        center[-4*384-6]=light/4;
+        assert(search_shape(center,32));
+        center[-4*384-6]=light;
+        center[-4*384+6]=light/4;
+        assert(search_shape(center,32));
+        center[-4*384-6]=center[-4*384+6]=light+16;
+        assert(!search_shape(center,32));
+    }
+    s.count=0;
+    search_insert(&s,192,128,18,6*SEARCH_Q);
+    assert(search_box(&s,&full,&box) && box.width==16);
+    assert(!search_eyes(frame,&box,&full,table,0,&work,pair));
+    s.remaining=SEARCH_TREES-1;
+    assert(!search_refine(&s,frame,&full,&box) && s.remaining==SEARCH_TREES-1);
     unsigned state=27;
     for (int n=0; n<96; ++n) {
         for (unsigned i=0; i<sizeof(frame); ++i) {
@@ -83,11 +104,11 @@ static void check_search(void)
         s.life=0;
         if (search_face(&s, frame, &roi, &box)) {
             assert(z72_subject_af_contains(&roi, box.x, box.y));
-            assert(box.width>=24 && box.width<=128);
+            assert(box.width>=16 && box.width<=128);
         }
         assert(s.remaining<=SEARCH_BUDGET);
         /* Exercise the extreme possible windows even on random misses. */
-        int side=28+2*(n%59);
+        int side=18+2*(n%64);
         x=x ? 384-side/2 : side/2;
         y=y ? 256-side/2 : side/2;
         s.count=0;
@@ -97,9 +118,15 @@ static void check_search(void)
         assert(box.y>=box.height/2 && box.y+box.height/2<256);
         s.remaining=SEARCH_BUDGET;
         s.face=box;
+        (void)search_shape(frame+y*384+x,side);
         (void)search_verify(&s,frame,box.x,box.y);
-        (void)search_eyes(frame,&box,&full,table,3166,&work,pair);
         assert(s.remaining<SEARCH_BUDGET);
+        (void)search_eyes(frame,&box,&full,table,3166,&work,pair);
+        s.count=0;
+        search_insert(&s,x,y,side,SEARCH_Q);
+        unsigned before=s.remaining;
+        (void)search_refine(&s,frame,&full,&box);
+        assert(s.remaining<before);
     }
 }
 #endif

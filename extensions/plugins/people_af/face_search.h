@@ -62,10 +62,10 @@ static unsigned search_shift(const uint8_t *center,int size)
             if (v>hi) hi=v;
         }
     }
-    /* Scale signed thresholds for 1x, 2x or 4x gain toward mean luma 96.
+    /* Scale signed thresholds for 1x, 2x or 4x gain on local midtones.
      * Preserve raw luma for the motion template, patch guard and eyes. */
     sum-=lo+hi;
-    return sum<34*7 ? 2u : sum<68*7 ? 1u : 0u;
+    return sum<48*7 ? 2u : sum<96*7 ? 1u : 0u;
 }
 
 static void search_prepare(struct search_state *s,int size)
@@ -145,17 +145,71 @@ static int search_box(const struct search_state *s,const struct z72_subject_af_r
     size=(size*reciprocal[n]+2048)>>12;
     y+=size/16;
     int w=(size*4+2)/5,h=size;
-    if (w<24) w=24;
+    if (w<16) w=16;
     if (y+h/2>=SEARCH_H) h=2*(SEARCH_H-1-y);
     if (!z72_subject_af_contains(roi,x,y)) return 0;
     *box=(struct face_hit){x,y,w,h,p->score};
     return 1;
 }
 
+/* A loose, symmetric contrast test before paying for the small-window
+ * cascade. Coordinates are fractions of the square head window. Pool
+ * both sides so a face lit from one side can still pass. */
+static inline int search_shape(const uint8_t *center,int size)
+{
+    int d=(3*size+8)/16,outer=(6*size+8)/16;
+    const uint8_t *brow=center-((5*size+8)/16)*SEARCH_W;
+    const uint8_t *temple=center-((4*size+8)/16)*SEARCH_W;
+    const uint8_t *eye=center-((2*size+8)/16)*SEARCH_W;
+    const uint8_t *cheek=center+((size+8)/16)*SEARCH_W;
+    int eyes=eye[-d]+eye[d];
+    int light=2*brow[0]+cheek[-d]+cheek[d];
+    int dark=eyes+temple[-outer]+temple[outer];
+    /* The densest scales need more separation. Scale the required
+     * difference with local brightness, with a floor for flat areas. */
+    return light>2*eyes && light-dark>4+(dark>>(size<=28 ? 2 : 3));
+}
+
+/* A grid can straddle a face. Retry the best rejected window once, at
+ * three scales. Require two fresh, strong votes and a high peak. The
+ * original grid point cannot vote again, even at a scale boundary. */
+static int search_refine(struct search_state *s,const uint8_t *frame,
+                         const struct z72_subject_af_roi *roi,struct face_hit *box)
+{
+    if (!s->count || s->remaining<SEARCH_TREES) return 0;
+    const struct search_peak p=s->peaks[0];
+    int step=(p.size+8)/16,delta=(step+1)&~1;
+    int votes=0;
+    for (int level=0;level<3;++level) {
+        int size=p.size+(level==1 ? -delta : level==2 ? delta : 0);
+        if (size<18 || size>144) continue;
+        int r=size/2;
+        search_prepare(s,size);
+        for (int dy=-1;dy<=1;++dy)
+            for (int dx=-1;dx<=1;++dx) {
+                if (!level && !dx && !dy) continue;
+                int x=p.x+step*dx,y=p.y+step*dy;
+                if (x<r || x>SEARCH_W-r || y<r || y>SEARCH_H-r ||
+                    !z72_subject_af_contains(roi,x,y+size/16)) continue;
+                if (s->remaining<SEARCH_TREES) goto done;
+                int score=search_score(s,frame+y*SEARCH_W+x,size);
+                if (score>=3*SEARCH_Q) ++votes;
+                if (score>0) search_insert(s,x,y,size,score);
+            }
+    }
+done:
+    return votes>=2 && s->peaks[0].score>=5*SEARCH_Q && search_box(s,roi,box);
+}
+
 static int search_scan(struct search_state *s,const uint8_t *frame,
                        const struct z72_subject_af_roi *roi,struct face_hit *box)
 {
-    static const uint8_t sides[]={144,120,100,84,70,58,48,40,34,28};
+    /* Match the stride to each level. The 22 and 18 px windows dominate
+     * the scan area, so keep at least three pixels between tests. */
+    static const struct { uint8_t side,step; } levels[]={
+        {144,23},{120,19},{100,16},{84,13},{70,11},{58,9},
+        {48,7},{40,6},{34,5},{28,4},{22,4},{18,3}
+    };
     s->count=0;
     if (roi->left>=roi->right || roi->right>SEARCH_W ||
         roi->top>=roi->bottom || roi->bottom>SEARCH_H) return 0;
@@ -167,8 +221,8 @@ static int search_scan(struct search_state *s,const uint8_t *frame,
         if (frame[i]>hi) hi=frame[i];
     }
     if (hi-lo<20) return 0;
-    for (unsigned level=0;level<sizeof(sides);++level) {
-        int size=sides[level],r=size/2,step=(size*16+50)/100;
+    for (unsigned level=0;level<sizeof(levels)/sizeof(levels[0]);++level) {
+        int size=levels[level].side,r=size/2,step=levels[level].step;
         int x0=subject_patch_limit(roi->left,r,SEARCH_W);
         int y0=subject_patch_limit((int)roi->top-size/16,r,SEARCH_H);
         int x1=subject_patch_limit((int)roi->right-1,0,SEARCH_W-r);
@@ -179,12 +233,14 @@ static int search_scan(struct search_state *s,const uint8_t *frame,
             for (int x=x0;x<=x1;x+=step) {
                 /* Reserve a whole cascade so partial scores can never win. */
                 if (s->remaining<SEARCH_TREES) return search_box(s,roi,box);
-                int score=search_score(s,frame+y*SEARCH_W+x,size);
+                const uint8_t *center=frame+y*SEARCH_W+x;
+                if (size<=48 && !search_shape(center,size)) continue;
+                int score=search_score(s,center,size);
                 if (score>0) search_insert(s,x,y,size,score);
             }
         if (s->count && s->peaks[0].score>=7*SEARCH_Q) break;
     }
-    return search_box(s,roi,box);
+    return search_box(s,roi,box) || search_refine(s,frame,roi,box);
 }
 
 enum { SEARCH_MISS, SEARCH_FOUND, SEARCH_TRACKED, SEARCH_VERIFIED };
@@ -235,12 +291,13 @@ static int search_face(struct search_state *s,const uint8_t *frame,
     return SEARCH_FOUND;
 }
 
-/* The cascade covers more of the head than a native face crop. Try three
- * nearby widths with one shared ridge table. */
+/* Keep small detections face-only. A 24 px minimum eye crop would include
+ * extra background. Try three nearby widths on larger faces. */
 static int search_eyes(const uint8_t *frame,const struct face_hit *box,
                        const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
                        int gate,struct ridge_workspace *work,struct ridge_peak pair[2])
 {
+    if (box->width<24) return 0;
     static const int percent[]={90,80,105};
     struct ridge_peak candidates[3][2];
     int score[3],width=(int)box->width;

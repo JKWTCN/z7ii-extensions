@@ -1,5 +1,7 @@
 # Verifying an eye pair on the Z 7II
 
+For the results on this page use [the ridge4 revision](https://github.com/jackControls/z7ii-extensions/tree/fdfc9e0c916d468182b56e70d3f9d10c24b45c32). The [current search](ACQUISITION.md) changes which faces reach the verifier.
+
 Select **Photo Shooting Menu → Enhanced face detection → Prototype face + eyes**. The ridge4 trial changes only the eye stage in that mode. It keeps the [ridge3 face search, local light metering and tracker](SEARCH.md). Both builds use the 384 × 256 luma frame directly, ignore Nikon's face and eye coordinates on valid jobs and bypass the project's neural stages. Nikon still runs its recognition before the hook. **Prototype eyes only** requires Nikon's face box.
 
 ## Normal light

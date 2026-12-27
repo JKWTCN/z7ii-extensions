@@ -1,6 +1,8 @@
 # Face tracking and eye location for Z 7II People AF
 
-**Experimental, for research use.** The optional [independent detector](SEARCH.md) finds one face from the 384 × 256 image, meters each candidate separately and tracks the face between searches. It accepts a face without eyes. The [ridge4 eye-pair verifier](PAIRS.md) improved ordinary portrait results from 2,212 to 2,678 correct pairs out of 3,466. Wrong-eye frames rose from 50 to 94. The neural model returned 2,681 correct pairs and 323 frames with a wrong eye. Use **Enable** for normal operation.
+**Experimental, for research use.** The optional [ridge5 face search](ACQUISITION.md) uses local contrast around the eyes and cheeks to search for smaller faces. On 3,000 WIDER frames, matches rose from 954 to 1,224 while unmatched boxes rose from 27 to 39. The neural detector matched 1,242. Faces 16–23 pixels wide stay face-only. Results still lag on shaded faces and some larger targets. Use **Enable** for normal operation.
+
+The [original independent tracker](SEARCH.md) and [ridge4 eye-pair verifier](PAIRS.md) work from the same 384 × 256 frame. With the new search, the verifier produced 2,770 correct pairs and 105 frames with a wrong eye on 3,466 CUHK portraits. The neural model produced 2,681 and 323 respectively. These are offline development comparisons.
 
 The separate **Enable + eye prototype** test covers a single frame in which Nikon has found one face and neither eye. On 3,466 held-out face crops the fraction with two correct eye proposals rose from **68.52% to 82.37%**. The test used face boxes from another detector. There are no camera measurements of focus, tracking, power or battery life for this change.
 
@@ -18,7 +20,7 @@ In photo AF-S or AF-C, select a [People AF area](../../docs/enhanced-face-detect
 | Disable | 0 | Leave People AF to Nikon. |
 | Enable + eye prototype | 2 | Try ridge on a single face lacking both eyes. Keep Nikon's eyes and use the regular neural path on misses. |
 | Prototype eyes only (Prototype only in the four-choice build) | 3 | Use Nikon's single face box as a moving crop. Clear both native eye slots and skip both neural stages. A rejected pair leaves the face without eye points. With zero or multiple faces, submit no candidates. |
-| Prototype face + eyes | 4 | Ignore native detections on valid jobs. Search the active area for one face, then look for eyes. Keep a verified face on an eye miss. Skip both neural stages, including after a face miss. |
+| Prototype face + eyes | 4 | Ignore native detections on valid jobs. Search the active area for one face. Look for eyes on boxes at least 24 pixels wide and keep the face on a miss. Skip both neural stages, including after a face miss. |
 
 **Prototype eyes only** isolates the eye locator. **Prototype face + eyes** also isolates the face detector. Nikon still runs its face detector and controls tracking and the lens. Both isolation modes suppress native eyes even when they were correct. Select **Enable** after testing. The parent row shows ON for all enabled modes. Reopen it to check the selected mode.
 
@@ -86,13 +88,14 @@ Each target passed 80 comparisons in each of the three enabled modes of the four
 | v0.45.0-ridge2 main | 1,524,712 B | 9,750,704 B | 2,832,208 B |
 | v0.45.0-ridge3 main | 1,737,528 B | 9,966,128 B | 2,616,784 B |
 | v0.45.0-ridge4 main | 1,739,768 B | 9,968,368 B | 2,614,544 B |
+| v0.45.0-ridge5 main | 1,740,536 B | 9,969,136 B | 2,613,776 B |
 | Companion, all builds | 603,440 B | 7,754,760 B | 4,828,152 B |
 
 The ridge2 main feature file grew by 4,196 B, including 4,160 B of image growth. BSS grew by 1,984 B. With independent search enabled, ridge3 adds 217,012 B of file size and 4,608 B of BSS over the control. Both loaders and the companion feature file matched byte for byte. Building this branch without the trial flag reproduced all four local v0.45.0 binaries byte for byte. A standalone Thumb compile of the scorer had no unresolved runtime helpers or floating-point instructions. All instruction counts are emulator results. Energy per shot and body temperature cannot be derived from them.
 
 ## Reproduce from the repository root
 
-For the five-choice build, also follow the [search and local metering instructions](SEARCH.md#reproduction).
+For the current five-choice build, follow the [acquisition instructions](ACQUISITION.md#reproduction) after preparing the inputs below.
 
 The run used Python 3.12, NumPy 2.5.5, Pillow 13.0.0, Unicorn 2.1.4 and pyelftools 0.33. Use LLVM Clang and `ld.lld` on PATH. The upstream contributor used LLVM 20.1.8. This local A/B build used Apple Clang 21 and LLD 22.1.2. Both card builds disabled Clang 21's `-Wunterminated-string-initialization` diagnostic for existing fixed-width menu settings. The main feature link used `--defsym=__aeabi_memclr=__aeabi_memclr4` for a compiler-generated call in the existing Flexible Color menu. The SDK implements that symbol with a byte loop in `extensions/sdk/core/runtime.c`. No SDK implementation changed.
 
@@ -161,7 +164,7 @@ build_card "$r/trial" --people-ridge-weights "$r/model/ridge_weights.h"
 
 Use a Z 7II already running the [1.70-r5 host](https://github.com/JKWTCN/z7ii-extensions/blob/9aaa0af/docs/quick-start.md#copy-the-module). Back up the card files first. Use the four final card BINs together, never the intermediate feature images. Follow the project instructions for shutdown, card changes and restoring the original files. No camera, card or host firmware was modified during this experiment.
 
-1. Confirm the displayed version and loading card. In either trial build, compare **Enable → Enable + eye prototype → Enable + eye prototype → Enable** with the same lens, light, AF settings, display brightness and scene. Use **Prototype eyes only** separately to isolate the eye locator. Use **Prototype face + eyes** on ridge3 to test both stages together. Check the bar and selected eye on both LCD and EVF.
+1. Confirm the displayed version and loading card. In either trial build, compare **Enable → Enable + eye prototype → Enable + eye prototype → Enable** with the same lens, light, AF settings, display brightness and scene. Use **Prototype eyes only** separately to isolate the eye locator. Compare **Prototype face + eyes** on ridge4 and ridge5 to test acquisition. Check the bar and selected eye on both LCD and EVF.
 2. Include a stationary portrait with no native eye, motion, a single eye behind glasses, a turn away, edge crossings and pets. Also include a no-face interval. Record first correct eye acquisition, wrong-side locks, lost frames and focused-eye sharpness. Avoid relying on displayed boxes alone.
 3. Export the camera log before and after each run. Read deltas under `[people_af]`. The combined mode reports `model=people_twostage_ridge`. Compare `ridge_runs`, `ridge_hits`, `ridge_frames`, `ridge_total_ms` and `ridge_max_ms`. A hit means the scorer accepted a pair. A frame means the extension wrote at least one prototype eye to an AF job. A pair can be reused on several jobs. Neither counter measures lens focus.
 4. In `model=ridge_only`, `ridge_native_skipped` counts single-face jobs where Nikon eyes were removed. After any previous work drains, `head_runs` and `eye_runs` should stay flat. A rejected crop should have no new eye points. Check transitions back to **Enable** and **Disable**.

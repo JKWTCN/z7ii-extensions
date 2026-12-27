@@ -6,7 +6,7 @@
 
 - 「启用 + 眼部识别原型」在原厂给出单张脸但未找到眼睛时先试原型，置信度不足时回退到原有网络。
 - 「仅眼部使用原型」（四项版为「仅使用原型」）借用原厂单人脸框，清除原厂眼点，跳过两个神经网络阶段。未找到单张脸时不提交候选。
-- 「人脸和眼部使用原型」需要同时编入人脸检测器。它在有效灰度帧的对焦区域内自行查找并跟踪一张脸，按候选窗口判断亮度，不使用原厂人脸框、原厂眼点或神经网络。未确认双眼时保留可信的人脸框，未找到人脸时不提交候选。机身仍会运行原厂检测并控制镜头。
+- 「人脸和眼部使用原型」需要同时编入人脸检测器。它在有效灰度帧的对焦区域内自行查找并跟踪一张脸，按候选窗口判断亮度，不使用原厂人脸框、原厂眼点或神经网络。在 384 × 256 灰度图中，宽度为 16–23 像素的人脸框仅用于人脸跟踪。未确认双眼时保留可信的人脸框，未找到人脸时不提交候选。机身仍会运行原厂检测并控制镜头。
 
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
 
@@ -83,7 +83,7 @@ The [research build](../tools/portrait_ridge/README.md) offers additional choice
 
 - **Enable + eye prototype** tries the prototype on one Nikon face with no eyes and falls back to the existing network.
 - **Prototype eyes only** (**Prototype only** on the four-choice build) keeps one Nikon face box, clears its eye points and skips both neural stages. Zero or multiple faces yield no candidates.
-- **Prototype face + eyes** requires the optional face detector. It finds and follows one face in the active area using local brightness estimates. On valid frames it ignores Nikon face and eye detections and skips both neural stages. A reliable face stays available when the eye pair fails. A failed search supplies no target. Nikon still runs its own detection and drives the lens.
+- **Prototype face + eyes** requires the optional face detector. It finds and follows one face in the active area using local brightness estimates. On valid frames it ignores Nikon face and eye detections and skips both neural stages. Boxes 16–23 pixels wide in the 384 × 256 image provide face tracking only. A reliable face stays available when the eye pair fails. A failed search supplies no target. Nikon still runs its own detection and drives the lens.
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
 

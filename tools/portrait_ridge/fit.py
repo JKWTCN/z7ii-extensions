@@ -18,9 +18,10 @@ TABLE = np.ctypeslib.ndpointer(np.int8, shape=(49, 16), flags='C_CONTIGUOUS')
 EYES = np.ctypeslib.ndpointer(np.int32, shape=(2, 3), flags='C_CONTIGUOUS, WRITEABLE')
 
 
-def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=None, pairs=None):
+def compile_replay(build, sdk=ROOT / 'extensions', reference=False, *, cascade=None, pairs=None,
+                   trial=ROOT / 'extensions'):
     output = Path(build) / 'ridge.so'
-    flags = ['-I', sdk / 'sdk/core', '-I', ROOT / 'extensions/plugins/people_af']
+    flags = ['-I', sdk / 'sdk/core', '-I', trial / 'plugins/people_af']
     if cascade is not None:
         import sys
         sys.path.insert(0, str(ROOT))

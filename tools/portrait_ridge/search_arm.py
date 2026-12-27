@@ -10,10 +10,10 @@ from unicorn.arm_const import UC_CPU_ARM_CORTEX_A9
 from arm_check import Worker, build, FULL
 from fit import ROOT, accurate
 from samples import backgrounds
-from search_replay import Replay, mixed_light, portraits, translate
+from search_replay import Replay, mixed_light, overlaps, portraits, translate, wider
 
 
-def probes(replay, data, coco):
+def probes(replay, data, coco, images=None, labels=None):
     pair = face = None
     for frame, _, truth in portraits(data):
         mask, box, eyes, _ = replay.predict(frame)
@@ -47,6 +47,22 @@ def probes(replay, data, coco):
                 break
         else:
             raise AssertionError('No correct mixed-light pair found')
+    if images:
+        small = busy = None
+        for frame, rects in wider(images, labels):
+            mask, box, _, stats = replay.predict(frame)
+            if (small is None and mask == 0 and 16 <= box[2] < 24 and overlaps(box, rects).any() and
+                    replay.predict(translate(frame, 3, 2), 2)[3][0] == 1):
+                small = frame
+            if busy is None and stats[2] and mask == 3:
+                busy = frame
+            if small is not None and busy is not None:
+                break
+        else:
+            raise AssertionError('Missing small-face or tree-limit probe')
+        yield 'small_face', small, FULL, 44, 2, 4, 65
+        yield 'track_small', translate(small, 3, 2), FULL, 44, 2, 4, 65
+        yield 'budget_with_eyes', busy, FULL, 52, 2, 4, 65
 
 
 def verify(args, tmp):
@@ -55,7 +71,8 @@ def verify(args, tmp):
     worker = Worker(target, UC_CPU_ARM_CORTEX_A9)
     rows = {}
     now = 0xffffff80
-    for label, frame, roi, epoch, focus, area, delta in probes(replay, args.data, args.coco):
+    for label, frame, roi, epoch, focus, area, delta in probes(
+            replay, args.data, args.coco, args.wider, args.labels):
         now = (now + delta) & 0xffffffff
         signed = now if now < 2**31 else now - 2**32
         warm = label.startswith('track_') or label in ('refresh', 'lost', 'face_only')
@@ -71,6 +88,10 @@ def verify(args, tmp):
             raise AssertionError((label, result, expected))
         if label in ('lost', 'outside_roi') and mask >= 0:
             raise AssertionError('Reused a face on a miss')
+        if label in ('small_face', 'track_small') and (mask or not 16 <= box[2] < 24):
+            raise AssertionError('Expected a face without eyes')
+        if stats[1] > 65536 or (label == 'budget_with_eyes' and not stats[2]):
+            raise AssertionError('Unexpected tree budget')
         rows[label] = dict(instructions=instructions, stack_bytes=used, mask=mask, trees=int(stats[1]))
     return rows
 
@@ -116,9 +137,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for param in ('upstream', 'model', 'cascade', 'data', 'coco'):
         parser.add_argument(param, type=Path)
+    parser.add_argument('--wider', type=Path, help='WIDER validation images for the small-face probes')
+    parser.add_argument('--labels', type=Path, help='WIDER validation labels')
     parser.add_argument('--pair-cost', type=int, default=0, metavar='N',
                         help='Also compare eye stage instruction counts on N detected faces')
     args = parser.parse_args()
+    if bool(args.wider) != bool(args.labels):
+        parser.error('supply --wider and --labels together')
     if args.pair_cost < 0 or (args.pair_cost and not (args.model / 'pair_weights.h').is_file()):
         parser.error('--pair-cost requires a positive count and pair_weights.h')
     with tempfile.TemporaryDirectory() as folder:

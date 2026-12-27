@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
-from fit import accurate, compile_replay
+from fit import ROOT, accurate, compile_replay
 from samples import animals, backgrounds, samples
 
 FULL = (0, 0, 384, 256)
@@ -78,9 +78,9 @@ def overlaps(box, rects):
 
 
 class Replay:
-    def __init__(self, tmp, upstream, cascade, model, *, verify_pairs=True):
+    def __init__(self, tmp, upstream, cascade, model, *, verify_pairs=True, trial=ROOT / 'extensions'):
         pairs = model / 'pair_weights.h'
-        self.lib = compile_replay(tmp, upstream, True, cascade=cascade,
+        self.lib = compile_replay(tmp, upstream, True, cascade=cascade, trial=trial,
                                   pairs=pairs if verify_pairs and pairs.is_file() else None)
         with np.load(model / 'weights.npz') as weights:
             self.table, self.gate = weights['table'], int(weights['gate'])
