@@ -80,6 +80,8 @@ This adds 54.6% to eye work **on this subset**. It does not measure total cost p
 
 ## Reproduction
 
+Use the verifier-only header from the [pair setup](PAIRS.md#reproduction) to isolate the retry. For a header fitted with position correction use the [coordinate comparison](CORRECTION.md#reproduction) instead.
+
 Follow the [backup setup](FALLBACK.md#reproduction). Use a fresh directory for the previous sources. The clip option needs PyAV (tested with 19.1.0). The optional ARM comparison needs Unicorn and the [ARM build tools](README.md#reproduce-from-the-repository-root). The [comparison script](context_replay.py) prints [aggregate results](results/context.json), checks that prior boxes, search statistics and eye results stay intact, and exits with an error on any newly incorrect or covered eye in the labeled comparison. The [full backup replay](fallback_replay.py) supplies the independent, shadow, WIDER, animal and motion controls.
 
 ```sh

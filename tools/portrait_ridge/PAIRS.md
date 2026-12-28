@@ -59,7 +59,7 @@ Start with the [original ridge fit](README.md#reproduce-from-the-repository-root
 ```sh
 mkdir -p "$r/model4"
 cp "$r/model/ridge_weights.h" "$r/model/weights.npz" "$r/model4/"
-python -B "$t/fit_pairs.py" "$d/train.zip" "$r/model4"
+python -B "$t/fit_pairs.py" "$d/train.zip" "$r/model4" --verifier-only
 python -B "$t/pair_replay.py" "$r/upstream/extensions" "$r/model4" "$d/facefinder" \
   "$d/train.zip" > "$r/pair_delta.json"
 python -B "$t/search_replay.py" "$r/upstream/extensions" "$r/model4" "$d/facefinder" \

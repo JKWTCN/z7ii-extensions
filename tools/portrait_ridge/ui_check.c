@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Compile as three translation units to exercise the private callbacks together. */
+/* Compile separately to exercise the private callbacks together. */
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 #if defined(TEST_MENU)
@@ -27,6 +27,7 @@ static u32 pick(u32 row,u32 event)
 int test_eyes(void);
 int test_only(void);
 int test_search(void);
+int test_luma(void);
 int probe(void)
 {
     profiles[0].apply(profiles[0].defaults,1);
@@ -73,6 +74,8 @@ int probe(void)
     error=test_search();
     if (error) return error;
     CHECK(!pick(0,0x257) && !pick(4,0x25c) && people_af_enabled_epoch()!=standalone);
+    error=test_luma();
+    if (error) return error;
 #endif
     CHECK(!pick(1,0x27d) && !people_af_enabled_epoch());
 #else
@@ -252,6 +255,52 @@ int test_search(void)
     return 0;
 }
 #endif
+
+#elif defined(TEST_LUMA)
+#include "histogram_horizon/waveform.c"
+
+static u32 values[4],fields;
+void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,u32 value)
+{
+    (void)log;
+    (void)key;
+    if (fields<4) values[fields]=value;
+    ++fields;
+}
+
+int test_luma(void)
+{
+    /* Synthetic dimensions. Neither output's canvas size is a measurement. */
+    CHECK(!lcd_size && !evf_size);
+    const u32 plane=0x48000000u;
+    WORD(PAGE_TABLE+4*(plane>>20))=plane|0x14422u;
+    for (unsigned i=0;i<2;++i) {
+        u32 output=i ? Z72_EVF_OUTPUT : Z72_LCD_OUTPUT;
+        u32 f=(i ? 0xb1d6ad3cu : 0xb1d697dcu)+0xf8u;
+        WORD(f)=1;
+        HALF(f+4)=2;
+        HALF(f+6)=HALF(f+0xa)=1024;
+        HALF(f+0xc)=640;
+        HALF(f+0xe)=720+160*i;
+        HALF(f+0x10)=480+80*i;
+        HALF(f+0x12)=12;
+        HALF(f+0x14)=16;
+        WORD(f+0x18)=plane;
+        WORD(f+0x1c)=plane+1024*640;
+        WORD(f+0x84)=0x102637c3u;
+        sample_frame(f,output,i ? 0 : Z72_LCD_LEFT,WAVEFORM_PHOTO,100);
+        HALF(f+0xe)=384;
+        sample_frame(f,output,0,WAVEFORM_MOVIE,200);
+        HALF(f+0x12)=900; /* Visible region extends beyond pitch. */
+        sample_frame(f,output,0,WAVEFORM_PHOTO,300);
+        HALF(f+0x12)=0;
+        WORD(f+0x84)=0;
+        sample_frame(f,output,0,WAVEFORM_PHOTO,400);
+    }
+    waveform_photo_luma.collect(0);
+    CHECK(fields==4 && values[0]==720 && values[1]==480 && values[2]==880 && values[3]==560);
+    return 0;
+}
 
 #elif defined(TEST_BOXES)
 #include "subject_boxes/display.c"

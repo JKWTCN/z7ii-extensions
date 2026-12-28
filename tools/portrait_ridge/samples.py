@@ -7,7 +7,8 @@ import numpy as np
 from PIL import Image
 
 
-def cuhk(archive: Path, split: str, *, widths=(32, 48, 64, 96, 112), include_nose=False):
+def cuhk(archive: Path, split: str, *, widths=(32, 48, 64, 96, 112), include_nose=False,
+         include_source=False):
     """Preserve the CUHK validation list for the final replay. Split by JPEG CRC."""
     with ZipFile(archive) as data:
         def records(name):
@@ -30,14 +31,18 @@ def cuhk(archive: Path, split: str, *, widths=(32, 48, 64, 96, 112), include_nos
             image = Image.open(BytesIO(data.read(info))).convert('L')
             nw, nh = round(image.width * scale), round(image.height * scale)
             sx, sy = nw / image.width, nh / image.height
-            image = np.asarray(image.resize((nw, nh), Image.Resampling.BILINEAR))
+            resized = np.asarray(image.resize((nw, nh), Image.Resampling.BILINEAR))
             ox, oy = 192 - round((x0 + x1) * sx / 2), 128 - round((y0 + y1) * sy / 2)
             xs = (np.arange(384) - ox).clip(0, nw - 1)
             ys = (np.arange(256) - oy).clip(0, nh - 1)
-            frame = image[ys[:, None], xs]
+            frame = resized[ys[:, None], xs]
             landmarks = points[:6] if include_nose else points[:4]
             truth = (np.array(landmarks).reshape(-1, 2) + .5) * [sx, sy] - .5 + [ox, oy]
-            yield frame, np.array([192, 128, width, round((y1 - y0) * sy)], np.int32), truth
+            sample = frame, np.array([192, 128, width, round((y1 - y0) * sy)], np.int32), truth
+            if include_source:
+                yield (*sample, image, resized, np.array([ox, oy]))
+            else:
+                yield sample
 
 
 def prepared(directory: Path, split: str):

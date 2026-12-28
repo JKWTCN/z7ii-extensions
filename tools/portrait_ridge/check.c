@@ -45,9 +45,44 @@ static void check_context(void)
     assert(!pair_context(image)); /* Covered right eye */
 }
 
+#ifdef PAIR_STEP_Q16
+static void check_correction(void)
+{
+    assert(!pair_direction(65536,PAIR_STEP_Q16));
+    assert(!pair_direction(-65536,PAIR_STEP_Q16));
+    assert(pair_direction(65537,PAIR_STEP_Q16)==1);
+    assert(pair_direction(-65537,PAIR_STEP_Q16)==-1);
+    int n=2048*PAIR_GAIN;
+    assert(!pair_improves(0,n,999*2048,n));
+    assert(!pair_improves(850*2048,n,1000*2048,n));
+    assert(pair_improves(849*2048,n,1000*2048,n));
+    assert(!pair_improves(0,n,1000*2048,3*PAIR_CELLS-1));
+
+    const struct face_hit box={100,100,32,36,0};
+    const struct ridge_peak pair[2]={{92,100,5},{108,100,6}};
+    struct ridge_peak next[2];
+    const int zero[4]={0},wide[4]={-20000000,20000000,20000000,-20000000};
+    assert(!search_propose(&box,&full,pair,zero,2000,next));
+    assert(search_propose(&box,&full,pair,wide,2000,next));
+    assert(next[0].x==91 && next[0].y==101 && next[0].score==5);
+    assert(next[1].x==109 && next[1].y==99 && next[1].score==6);
+    const struct z72_subject_af_roi narrow={90,98,109,102};
+    assert(!search_propose(&box,&narrow,pair,wide,2000,next));
+    const struct face_hit small={100,100,18,36,0};
+    assert(!search_propose(&small,&full,pair,wide,2000,next));
+    struct ridge_peak kept[2]={pair[0],pair[1]};
+    memset(frame,0,sizeof(frame));
+    search_correct(frame,&box,&full,&work,kept,0);
+    assert(!memcmp(kept,pair,sizeof(kept)));
+}
+#endif
+
 static void check_pair(void)
 {
     check_context();
+#ifdef PAIR_STEP_Q16
+    check_correction();
+#endif
     assert(sizeof(work)==1252);
     assert(!pair_sample(frame,INT_MIN,0,INT_MAX,0,work.aligned));
     assert(!pair_sample(frame,20,20,20,20,work.aligned));

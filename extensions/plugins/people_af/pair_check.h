@@ -110,6 +110,59 @@ static int pair_context(const uint8_t image[PAIR_HEIGHT][PAIR_WIDTH])
     return 100*(hi-lo)>=6*widest && 4*(2*bridge-eyes)>=15*ranges;
 }
 
+/* The verifier and optional displacement fit share the same features and
+ * L1 normalization. Each dot product is bounded by 1215*255*128. */
+static inline int pair_features(const uint8_t image[PAIR_HEIGHT][PAIR_WIDTH],
+                                int *norm,int *steps)
+{
+    int sum=0;
+    for (int j=1;j<PAIR_HEIGHT-1;++j)
+        for (int i=1;i<PAIR_WIDTH-1;++i) sum+=image[j][i];
+    int mean=(sum+PAIR_CELLS/2)/PAIR_CELLS;
+    int value=0,n=0,cell=0;
+    for (int j=1;j<PAIR_HEIGHT-1;++j)
+        for (int i=1;i<PAIR_WIDTH-1;++i,++cell) {
+            int raw=image[j][i]-mean;
+            int x=(int)image[j][i+1]-image[j][i-1];
+            int y=(int)image[j+1][i]-image[j-1][i];
+            if (x<0) x=-x;
+            if (y<0) y=-y;
+            const int8_t *w=pair_weights[cell];
+            value+=raw*w[0]+x*w[1]+y*w[2];
+            n+=(raw<0 ? -raw : raw)+x+y;
+#ifdef PAIR_STEP_Q16
+            if (steps) {
+                const int8_t (*s)[4]=pair_steps+3*cell;
+                for (int k=0;k<4;++k)
+                    steps[k]+=raw*s[0][k]+x*s[1][k]+y*s[2][k];
+            }
+#else
+            (void)steps;
+#endif
+        }
+    *norm=n;
+    return value;
+}
+
+#ifdef PAIR_STEP_Q16
+_Static_assert(sizeof(pair_steps)==3*PAIR_CELLS*4, "Expected four displacement outputs");
+_Static_assert(PAIR_STEP_Q16>0 && PAIR_STEP_Q16<=65536, "Invalid displacement scale");
+
+/* Move at most one pixel per axis, and only beyond a full pixel of
+ * predicted error. Compare Q16 numerators to avoid variable division. */
+static inline int pair_direction(int64_t raw,int norm)
+{
+    int64_t score=raw*PAIR_STEP_Q16,threshold=(int64_t)norm*65536;
+    return score>threshold ? 1 : score< -threshold ? -1 : 0;
+}
+
+static inline int pair_improves(int before,int n0,int after,int n1)
+{
+    return n1>=3*PAIR_CELLS && (int64_t)after*PAIR_GAIN>=(int64_t)1000*n1 &&
+        ((int64_t)after*n0-(int64_t)before*n1)*PAIR_GAIN>(int64_t)150*n0*n1;
+}
+#endif
+
 /* Compare normalized scores as fractions. Avoid division by a variable on
  * the worker. Reuse the score map storage after extracting the peaks.
  * Only the final retry supplies a nonzero face width. */
@@ -123,22 +176,7 @@ static int pair_rank(const uint8_t *frame,struct ridge_workspace *work,int gate,
         const struct ridge_peak *p=candidates[k];
         uint8_t (*image)[PAIR_WIDTH]=work->aligned;
         if (!pair_sample(frame,p[0].x,p[0].y,p[1].x,p[1].y,image)) continue;
-        int sum=0;
-        for (int j=1;j<PAIR_HEIGHT-1;++j)
-            for (int i=1;i<PAIR_WIDTH-1;++i) sum+=image[j][i];
-        int mean=(sum+PAIR_CELLS/2)/PAIR_CELLS;
-        int value=0,norm=0,cell=0;
-        for (int j=1;j<PAIR_HEIGHT-1;++j)
-            for (int i=1;i<PAIR_WIDTH-1;++i) {
-                int raw=image[j][i]-mean;
-                int x=(int)image[j][i+1]-image[j][i-1];
-                int y=(int)image[j+1][i]-image[j-1][i];
-                if (x<0) x=-x;
-                if (y<0) y=-y;
-                const int8_t *w=pair_weights[cell++];
-                value+=raw*w[0]+x*w[1]+y*w[2];
-                norm+=(raw<0 ? -raw : raw)+x+y;
-            }
+        int norm,value=pair_features(image,&norm,0);
         /* |value| <= 1215*255*128. Scale both terms before applying gain. */
         if (norm<3*PAIR_CELLS) continue;
         int den=norm/64;

@@ -332,4 +332,7 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_histogram_hor
     .prepare_hooks=ready,.update_live=before_live,.after_live=after_live,
     .queue_live_draw=queue_histogram,.finish_live_draw=finish_histogram,
     .observe_display_frame=waveform_observe_frame,
+#ifdef Z72_PEOPLE_SEARCH
+    .diagnostics=&waveform_photo_luma,
+#endif
 };

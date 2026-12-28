@@ -4,7 +4,9 @@
 
 **[Proto + NN face backup](FALLBACK.md)** adds a sixth photo option. It runs the neural face detector only when the independent tracker and search have no usable face. Every eye comes from the prototype.
 
-**[Eye surroundings and tracked replay](CONTEXT.md)** covers the latest build. Both full-frame prototype modes can check the lid, cheek and nose bridge when a face lacks eyes. With backup and tracking, eye proposals rose from 419 to 426 of 616 frames. The full-frame neural reference returned eyes on 438. On regular portraits, correct pairs rose from 3,000 to 3,003 while wrong-eye frames held at 144. The extra work on difficult frames is measurable.
+**[One-pixel correction and live-view resolution](CORRECTION.md)** covers the latest build. A new fit of `pair_weights.h` lets both full-frame prototype modes refine accepted eye pairs. With face backup, correct pairs rose from 2,855 to 2,874 on 3,466 small portraits. The camera log can now report the source dimensions of each photo waveform. AF still uses 384 × 256.
+
+**[Eye surroundings and tracked replay](CONTEXT.md)** covers the previous build. Both full-frame prototype modes can check the lid, cheek and nose bridge when a face lacks eyes. With backup and tracking, eye proposals rose from 419 to 426 of 616 frames. The full-frame neural reference returned eyes on 438. The correction leaves these counts unchanged.
 
 The [original independent tracker](SEARCH.md), [pair verifier](PAIRS.md) and [ridge5 acquisition](ACQUISITION.md) reports use the earlier v0.45.0 reference. The [ridge6 replay](ASYMMETRY.md#first-minute-replay) shows where the independent detector loses backlit faces. A proposal alone cannot establish focus.
 

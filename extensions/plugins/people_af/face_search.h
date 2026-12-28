@@ -501,6 +501,49 @@ static int search_context(const uint8_t *frame,const struct face_hit *box,int bo
  * Keep 16–19 px faces for tracking. A 20–23 px face needs the verifier. */
 #define SEARCH_EYE_MASK 1
 #define SEARCH_BOX_ORIGIN 1
+#ifdef PAIR_STEP_Q16
+/* Rotate the predicted displacements back to AF pixels. Reject the whole
+ * proposal if either eye leaves the face or the active AF area. */
+static int search_propose(const struct face_hit *box,const struct z72_subject_af_roi *roi,
+                          const struct ridge_peak pair[2],const int steps[4],int norm,
+                          struct ridge_peak next[2])
+{
+    int dx=pair[1].x-pair[0].x,dy=pair[1].y-pair[0].y,moved=0;
+    for (int k=0;k<2;++k) {
+        int64_t u=steps[2*k],v=steps[2*k+1];
+        int sx=pair_direction(u*dx-v*dy,norm);
+        int sy=pair_direction(u*dy+v*dx,norm);
+        int x=pair[k].x+sx,y=pair[k].y+sy;
+        int rx=2*(x-(int)box->x),ry=2*(y-(int)box->y);
+        if (rx<=-(int)box->width || rx>=(int)box->width ||
+            ry<=-(int)box->height || ry>=(int)box->height ||
+            !z72_subject_af_contains(roi,x,y)) return 0;
+        next[k]=(struct ridge_peak){x,y,pair[k].score};
+        moved|=sx!=0 || sy!=0;
+    }
+    return moved;
+}
+
+/* One attempt per accepted pair. The fast path still has its aligned
+ * patch. Ranking several alternatives can leave a different one there. */
+static void search_correct(const uint8_t *frame,const struct face_hit *box,
+                           const struct z72_subject_af_roi *roi,struct ridge_workspace *work,
+                           struct ridge_peak pair[2],int aligned)
+{
+    uint8_t (*image)[PAIR_WIDTH]=work->aligned;
+    if (!aligned && !pair_sample(frame,pair[0].x,pair[0].y,pair[1].x,pair[1].y,image)) return;
+    int steps[4]={0},n0,n1;
+    int before=pair_features(image,&n0,steps);
+    struct ridge_peak next[2];
+    if (n0<3*PAIR_CELLS || !search_propose(box,roi,pair,steps,n0,next)) return;
+    if (!pair_sample(frame,next[0].x,next[0].y,next[1].x,next[1].y,image) ||
+        !pair_visible(image)) return;
+    int after=pair_features(image,&n1,0);
+    if (pair_improves(before,n0,after,n1))
+        for (int k=0;k<2;++k) pair[k]=next[k];
+}
+#endif
+
 static int search_eyes(const uint8_t *frame,const struct face_hit *box,int borrowed,
                        const struct z72_subject_af_roi *roi,const int8_t table[RIDGE_CELLS][16],
                        int gate,struct ridge_workspace *work,struct ridge_peak pair[2])
@@ -530,6 +573,9 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,int borro
         if (score[i]>=gate*114/100 && pair_sample(frame,p[0].x,p[0].y,p[1].x,p[1].y,work->aligned)
             && pair_visible(work->aligned)) {
             for (int k=0;k<2;++k) pair[k]=p[k];
+#ifdef PAIR_STEP_Q16
+            search_correct(frame,box,roi,work,pair,1);
+#endif
             return 3;
         }
 #else
@@ -538,12 +584,17 @@ static int search_eyes(const uint8_t *frame,const struct face_hit *box,int borro
 #endif
     }
 #ifdef Z72_PEOPLE_PAIR
-    if (pair_select(frame,work,gate,score,candidates,3,pair) ||
-        search_recenter(frame,box,roi,table,gate,work,candidates,pair) ||
-        (borrowed && search_turn(frame,box,roi,table,gate,work,pair))) return 3;
-    int single=search_single(box,candidates,pair);
-    if (single) return single;
-    return search_context(frame,box,borrowed,roi,table,gate,work,candidates,pair) ? 3 : 0;
+    if (!pair_select(frame,work,gate,score,candidates,3,pair) &&
+        !search_recenter(frame,box,roi,table,gate,work,candidates,pair) &&
+        !(borrowed && search_turn(frame,box,roi,table,gate,work,pair))) {
+        int single=search_single(box,candidates,pair);
+        if (single) return single;
+        if (!search_context(frame,box,borrowed,roi,table,gate,work,candidates,pair)) return 0;
+    }
+#ifdef PAIR_STEP_Q16
+    search_correct(frame,box,roi,work,pair,0);
+#endif
+    return 3;
 #else
     if (score[best]<gate) {
         int floor=(gate*82+99)/100;

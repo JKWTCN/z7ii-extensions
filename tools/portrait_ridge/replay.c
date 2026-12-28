@@ -68,6 +68,23 @@ int baseline(const uint8_t *frame, const int *b, struct eye_pair *out)
 #ifdef TEST_SEARCH
 #include "face_search.h"
 
+#if defined(Z72_PEOPLE_SEARCH) && defined(SEARCH_BOX_ORIGIN)
+/* Replay a denser crop on a fixed face. Never feeds the tracker. */
+int crop_eyes(const uint8_t *frame, const int *b, int borrowed, struct eye_pair *eyes,
+              const int8_t table[RIDGE_CELLS][16], int gate)
+{
+    static struct ridge_workspace work;
+    const struct z72_subject_af_roi roi = {0, 0, 384, 256};
+    const struct face_hit box = {b[0], b[1], b[2], b[3], 0};
+    struct ridge_peak pair[2];
+    int mask = search_eyes(frame, &box, borrowed, &roi, table, gate, &work, pair);
+    for (int i = 0; i < 2; ++i)
+        if (mask & (1 << i))
+            eyes->p[i] = (struct eye_point){pair[i].x, pair[i].y, pair[i].score};
+    return mask;
+}
+#endif
+
 /* 0 = complete neural. Odd modes restart, even modes continue the sequence.
  * 1/2 = cascade, 3/4 = fallback, 5/6 = fallback with original eye windows.
  * Return the emitted eye mask, or -1 for no usable box. */

@@ -3,6 +3,7 @@
 #include "display_state.h"
 #include "live_frame.h"
 #include "lcd_orientation.h"
+#include "diagnostics.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -16,6 +17,22 @@ enum {
 static waveform_plot samples;
 static u32 sample_lock,sample_tick,sample_output,sample_orientation;
 static enum waveform_view sample_view;
+
+#ifdef Z72_PEOPLE_SEARCH
+/* Record the visible source dimensions before display rotation. Each
+ * snapshot is atomic. No descriptor or plane escapes the existing sample. */
+static u32 lcd_size,evf_size;
+static void collect_photo_luma(struct z72_diagnostic_log *log)
+{
+    u32 lcd=__atomic_load_n(&lcd_size,__ATOMIC_RELAXED);
+    u32 evf=__atomic_load_n(&evf_size,__ATOMIC_RELAXED);
+    z72_diagnostics_u32(log,"lcd_width",lcd&0xffffu);
+    z72_diagnostics_u32(log,"lcd_height",lcd>>16);
+    z72_diagnostics_u32(log,"evf_width",evf&0xffffu);
+    z72_diagnostics_u32(log,"evf_height",evf>>16);
+}
+const struct z72_diagnostics_source waveform_photo_luma={"photo_luma",collect_photo_luma};
+#endif
 
 static int uncached_span(u32 address,u32 size)
 {
@@ -75,6 +92,11 @@ static void sample_frame(u32 frame,u32 output,u32 orientation,enum waveform_view
     sample_orientation=orientation;
     sample_view=view;
     sample_tick=now;
+#ifdef Z72_PEOPLE_SEARCH
+    if (view==WAVEFORM_PHOTO)
+        __atomic_store_n(output==Z72_LCD_OUTPUT ? &lcd_size : &evf_size,
+                         width|(height<<16),__ATOMIC_RELAXED);
+#endif
 }
 
 void waveform_observe_frame(u32 route,u32 frame)

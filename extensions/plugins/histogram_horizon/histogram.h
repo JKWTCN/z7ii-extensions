@@ -13,6 +13,9 @@ z72_u32 histogram_mode(void);
 enum waveform_view histogram_waveform_view(void);
 __attribute__((visibility("hidden"))) int waveform_install(void);
 void waveform_observe_frame(z72_u32 route,z72_u32 frame);
+#ifdef Z72_PEOPLE_SEARCH
+extern const struct z72_diagnostics_source waveform_photo_luma;
+#endif
 int waveform_painter_install(void);
 int waveform_copy(waveform_plot plot,z72_u32 output,z72_u32 orientation,enum waveform_view view);
 z72_u32 histogram_lcd_orientation(void);

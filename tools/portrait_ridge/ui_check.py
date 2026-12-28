@@ -34,7 +34,10 @@ def check(directory, firmware, trial):
         (directory / 'pair_weights.h').write_text(
             'enum { PAIR_GAIN=1 }; static const int8_t pair_weights[405][3]={{0}};\n')
     objects = []
-    for unit in (['MENU', 'EYES', 'BOXES'] if trial else ['MENU']):
+    units = ['MENU', 'EYES', 'BOXES'] if trial else ['MENU']
+    if trial >= 2:
+        units.append('LUMA')
+    for unit in units:
         objects.append(directory / f'{unit}.o')
         subprocess.run([*args, '-DTEST_' + unit, '-c', HERE / 'ui_check.c', '-o', objects[-1]], check=True)
     runtime = directory / 'runtime.o'
@@ -48,6 +51,8 @@ def check(directory, firmware, trial):
     cpu.mem_write(BASE, firmware)
     src, dst, size = struct.unpack_from('<III', firmware, 0xc018)
     cpu.mem_map(0xb1800000, 32 << 20)
+    if trial >= 2:
+        cpu.mem_map(0x48000000, 1 << 20)
     cpu.mem_write(dst, firmware[src-BASE:src-BASE+size])
     cpu.mem_map(0x10000, 0x100000)
     with target.open('rb') as handle:
@@ -62,8 +67,8 @@ def check(directory, firmware, trial):
         raise RuntimeError('Menu replay failed to return')
     if line := cpu.reg_read(UC_ARM_REG_R0):
         raise AssertionError(f'ui_check.c line {line}')
-    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent and fallback modes',
-                   'pair verifier, independent and fallback modes and marker'][trial])
+    print('PASS', ['standard On/Off menu', 'eye modes and marker', 'independent, fallback and photo luma log',
+                   'pair verifier, independent and fallback modes, marker and photo luma log'][trial])
 
 
 if __name__ == '__main__':
