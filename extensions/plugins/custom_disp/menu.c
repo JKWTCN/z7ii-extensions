@@ -419,6 +419,8 @@ static u32 open_mode(enum disp_mode m)
 static u32 photo_open(u32 a,u32 b,u32 c,u32 d) { (void)a;(void)b;(void)c;(void)d;return open_mode(DISP_PHOTO); }
 static u32 movie_open(u32 a,u32 b,u32 c,u32 d) { (void)a;(void)b;(void)c;(void)d;return open_mode(DISP_MOVIE); }
 static u32 status(void) { return 0xd7u; }
+static u32 photo_changed(void) { return disp_customized(DISP_PHOTO); }
+static u32 movie_changed(void) { return disp_customized(DISP_MOVIE); }
 
 static const struct setup_switch_menu *prepare(u32 title,u32 *parent,u32 row,z72_open_setup_choice entry)
 {
@@ -490,10 +492,10 @@ static const unsigned short font_labels[]={1+LEVEL};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,1};
 const struct z72_feature_setup disp_menu={
     .group=Z72_SETUP_GROUP,.label_count=1+LABEL_COUNT,.label=label,.open=photo_open,.value=status,
-    .prepare=prepare,.menu_font=&font
+    .prepare=prepare,.menu_font=&font,.changed=photo_changed
 };
 static const struct z72_feature_setup movie_menu={
     .group=Z72_SETUP_GROUP,.labels={u"Custom movie DISP",u"自定义视频 DISP",u"自訂短片 DISP"},
-    .open=movie_open,.value=status,.prepare=prepare_movie
+    .open=movie_open,.value=status,.prepare=prepare_movie,.changed=movie_changed
 };
-__attribute__((visibility("hidden"))) const struct z72_feature z72_custom_movie_disp={.setup=&movie_menu};
+__attribute__((visibility("hidden"))) const struct z72_feature z72_custom_movie_disp={.setup=&movie_menu,.reset_custom=disp_reset_movie};
