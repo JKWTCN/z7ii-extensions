@@ -12,17 +12,19 @@
 | 照片拍摄 | 焦距变化拍摄（Focus shift shooting）之后 | 像素变化拍摄、自动拍摄 |
 | 照片拍摄 | 静音拍摄之后（末尾） | 3D LUT 等其他照片扩展项 |
 | 视频拍摄 | 视频品质之后 | 提升视频码率 |
-| 视频拍摄 | 视频文件类型之后 | RAW 视频录制、视频慢门 (M) |
-| 视频拍摄 | 末尾 | 宽区域主体切换、自定义宽区域 AF |
+| 视频拍摄 | 视频文件类型之后 | RAW 视频录制、视频慢门 (M)、1080P25P N-Log 内录 |
+| 视频拍摄 | 末尾 | 录制正计时、宽区域主体切换、自定义宽区域 AF、非 CPU 镜头合焦辅助、遮挡后找回主体、增强人脸识别、增强动物识别、主体识别 AF 防遮挡 |
 | 播放 | 双格式记录播放插槽（Dual-format recording PB slot）之后 | 筛选的播放条件 |
 | 播放 | 旋转至竖直方向之后 | 旋转至倒置方向 |
-| 设定 | 顶部 | 播放时保持 LCD 显示、菜单中保持 LCD 显示、安卓互传、优雅动画 |
+| 设定 | 顶部 | [操作改进](lcd-hold.md)、安卓互传 |
 | 设定 | 限制显示屏模式选择（Limit monitor mode selection）之后 | 自动旋转信息显示 |
 | 设定 | 蜂鸣音选项之后 | 静音拍摄快门声音 |
 | 设定 | 连接到 PC 之后 | FTP 上传、浏览器相册、Wi-Fi 设置 |
 | 设定 | 电池信息之后 | 控制面板电量显示 |
 | 设定 | 保存/载入菜单设定（Save/load menu settings）之后 | 屏幕截图 |
-| 设定 | 末尾 | 自定义固件版本、导出日志 |
+| 设定 | 末尾 | 自定义固件版本、导出日志、[开发者模式](developer-mode.md) |
+
+视频拍摄菜单末尾的最后五项在照片菜单中也有。遮挡后找回主体在照片侧位于自定义设定 a14，两处打开同一页面。
 
 自定义设定中的编号如下。
 
@@ -50,7 +52,7 @@
 4. `setup->visible` 返回零时，本次开机隐藏该行。
 5. 在 `tests/test_menu_placement.py` 的 `SHIPPED_*` 表中加入新行的位置，再运行该测试和 `tests/test_native_options.py`。新图片会占用下述图片表空间。
 
-没有写入 `placements[]` 的功能，以及锚点缺失或重复时，沿用 `setup->group` 指定的固定位置。编号由最终位置计算，无需手写。
+没有写入 `placements[]` 的功能，以及锚点缺失或重复时，沿用 `setup->group` 指定的固定位置。编号由最终位置计算，无需手写。照片功能的 `setup->movie` 会在视频拍摄菜单末尾再加一行，不写入 `placements[]`。
 
 ### 编号图片
 
@@ -81,17 +83,19 @@ Extension rows now sit in the Photo Shooting, Custom Settings, Movie Shooting, P
 | Photo Shooting | After Focus shift shooting | Pixel shift shooting, Auto capture |
 | Photo Shooting | After Silent photography (end) | 3D LUT and all other photo extensions |
 | Movie Shooting | After Movie quality | Increase video bitrate |
-| Movie Shooting | After Movie file type | RAW video recording, Extended shutter speeds (mode M) |
-| Movie Shooting | End | Wide-area subject switching, Custom wide-area AF |
+| Movie Shooting | After Movie file type | RAW video recording, Extended shutter speeds (mode M), 1080P25P Internal N-Log |
+| Movie Shooting | End | Recording count-up timer, Wide-area subject switching, Custom wide-area AF, Non-CPU lens focus assist, Reacquire after occlusion, Enhanced face detection, Enhanced animal detection, Subject AF occlusion guard |
 | Playback | After Dual-format recording PB slot | Filtered playback criteria |
 | Playback | After Rotate tall | Rotate inverted |
-| Setup | Top | Keep playback on LCD, Keep menus on LCD, Android transfer, Elegant animation |
+| Setup | Top | [Operation improvements](lcd-hold.md#english), Android transfer |
 | Setup | After Limit monitor mode selection | Auto rotate info |
 | Setup | After Beep options | Silent shutter sound |
 | Setup | After Connect to PC | FTP upload, Browser gallery, Wi-Fi settings |
 | Setup | After Battery info | Control panel battery % |
 | Setup | After Save/load menu settings | Screen capture |
-| Setup | End | Custom firmware version, Export log |
+| Setup | End | Custom firmware version, Export log, [Developer mode](developer-mode.md#english) |
+
+The last five rows at the end of the Movie Shooting Menu also have a row for photos. For Reacquire after occlusion that row is a14 in Custom Settings, and both rows open the same page.
 
 Custom Settings uses these codes.
 
@@ -119,7 +123,7 @@ As with Nikon's items, an asterisk appears beside the code when an extension row
 4. When `setup->visible` returns zero, the row is hidden until the next power-on.
 5. Add the new row to the `SHIPPED_*` tables in `tests/test_menu_placement.py`, then run that test and `tests/test_native_options.py`. New pictures take places in the picture table described below.
 
-A feature without an entry in `placements[]`, or whose anchor is missing or found twice, keeps the fixed slot of its `setup->group`. Codes follow from the final position and are never written by hand.
+A feature without an entry in `placements[]`, or whose anchor is missing or found twice, keeps the fixed slot of its `setup->group`. Codes follow from the final position and are never written by hand. `setup->movie` of a photo feature adds a second row at the end of the Movie Shooting Menu and has no entry in `placements[]`.
 
 #### Code pictures
 

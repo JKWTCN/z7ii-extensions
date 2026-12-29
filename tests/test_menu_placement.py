@@ -48,21 +48,24 @@ POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_te
 # The layout as shipped: the setup group of every feature with a root row, and the
 # blocks of rows with the stock row above each one (-1: top).
 SHIPPED_GROUPS = {
-    0: ('portrait_display', 'custom_disp', 'custom_movie_disp', 'lcd_playback', 'lcd_menus', 'iso_double_click',
+    0: ('portrait_display', 'custom_disp', 'custom_movie_disp', 'operation_improvements', 'iso_double_click',
         'screenshots', 'wifi_settings', 'ftp_upload',
-        'android_mta_send', 'browser_gallery', 'control_panel_battery', 'menu_scroll'),
+        'android_mta_send', 'browser_gallery', 'control_panel_battery'),
     5: ('firmware_info', 'diagnostics'),
     4: ('flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'pixel_shift',
         'pre_capture', 'photo_highlights', 'shutter_sound', 'trap_focus', 'non_cpu_focus',
         'subject_boxes', 'photo_xpan', 'date_stamp', 'composition_reference', 'tracking_reacquire', 'people_af',
         'pet_af', 'subject_shield', 'custom_wide_af', 'self_timer_lamp', 'auto_capture', 'lens_exif'),
-    1: ('movie_raw', 'slow_shutter'), 6: ('movie_bitrate', 'movie_af', 'movie_wide'),
+    1: ('movie_raw', 'slow_shutter', 'movie_nlog'),
+    6: ('movie_bitrate', 'movie_record_countup', 'movie_af', 'movie_wide'),
     3: ('filtered_playback',), 2: ('inverted_playback',)}
+# Photo features with a second row in the Movie Shooting Menu.
+SHIPPED_MOVIE_ROWS = ('non_cpu_focus', 'tracking_reacquire', 'people_af', 'pet_af', 'subject_shield')
 INDEX = {name[4:]: i for i, name in enumerate(build_modules.FEATURES)}
 SHIPPED_LABELS = {0: {11: 0x724, 22: 0x517, 30: 0x75b, 35: 0x3fe, 38: 0x795}, 1: {27: 0x22a, 34: 0x673},
                   2: {5: 0x3e1, 6: 0x5f9}, 3: {3: 0x7b9, 7: 0x178}}
 SHIPPED_BLOCKS = {
-    0: ((-1, 'lcd_playback', 'lcd_menus', 'android_mta_send', 'menu_scroll'),
+    0: ((-1, 'operation_improvements', 'android_mta_send'),
         (11, 'portrait_display'),                                  # Limit monitor mode selection
         (22, 'shutter_sound'),                                     # Beep options
         (30, 'ftp_upload', 'browser_gallery', 'wifi_settings'),    # Connect to PC
@@ -74,7 +77,9 @@ SHIPPED_BLOCKS = {
         (35, 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view',
          'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'date_stamp', 'pet_af',
          'subject_shield', 'self_timer_lamp', 'lens_exif')),
-    2: ((5, 'movie_bitrate'), (6, 'movie_raw', 'slow_shutter'), (28, 'movie_af', 'movie_wide')),
+    2: ((5, 'movie_bitrate'),                                      # Movie quality
+        (6, 'movie_raw', 'slow_shutter', 'movie_nlog'),            # Movie file type
+        (28, 'movie_record_countup', 'movie_af', 'movie_wide', *SHIPPED_MOVIE_ROWS)),
     3: ((3, 'filtered_playback'), (7, 'inverted_playback'))}
 SHIPPED_CODES = {4: {13: 'trap_focus', 14: 'tracking_reacquire'},
                  5: {3: 'pre_capture', 16: 'photo_highlights', 17: 'composition_reference',
@@ -118,8 +123,11 @@ class Fixture(unittest.TestCase):
 static struct z72_menu_back_patch patch;
 static struct setup_switch_menu choice;
 static z72_u32 value(void) { return 0xd2; }
+__attribute__((unused)) static z72_u32 movie_value(void) { return 0xd1; }
+__attribute__((unused)) static const struct z72_feature_setup movie_row={.value=movie_value};
+static z72_u32 prepared;
 static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
-    (void)cell; (void)row; (void)open; choice.header[0]=label; return &choice;
+    (void)cell; (void)row; (void)open; choice.header[0]=label; ++prepared; return &choice;
 }
 __attribute__((unused)) static const unsigned short *label(z72_u32 language,z72_u32 offset) { (void)language; (void)offset; return u"Text"; }
 __attribute__((unused)) static const unsigned short *empty_label(z72_u32 language,z72_u32 offset) { (void)language; return offset ? u"" : u"Text"; }
@@ -154,6 +162,8 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     if (op==5) return z72_menu_patch_back(&patch,(const z72_u32 *)a,(z72_menu_callback)b);
     if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
     if (op==6) return z72_title_add_code((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,Z72_TITLE_ENTRIES,c,0x28a);
+    if (op==10) return prepared;
+    if (op==11) { z72_menu_restore_back(&patch); return 0; }
     if (op==7) return z72_title_copy((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,c);
     return 1;
 }
@@ -506,6 +516,11 @@ class PlacementTests(Fixture):
         self.assertEqual(bytes(self.uc.mem_read(events,256)),original)
         self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
         self.assertEqual(self.read(header+16)[0],patched_maps)
+        # Another menu opens the same page with its own Back, then Custom Settings again.
+        self.call('test_call',11,0,0,0)
+        self.assertEqual(self.read(header+16)[0],maps)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        self.assertEqual(self.read(header+16)[0],patched_maps)
 
     def test_child_back_patch_covers_rows_added_to_the_same_list_later(self):
         """One list opened with 5 and then with 8 rows."""
@@ -604,7 +619,10 @@ class PlacementTests(Fixture):
 class ShippedLayoutTests(Fixture):
     """The placement table of this build, unchanged, with every feature that has a root row."""
     groups = {g: [INDEX[name] for name in names] for g, names in SHIPPED_GROUPS.items()}
-    first, extras = (), {INDEX['control_panel_battery']: ',.visible=visible'}
+    first, extras = (), {INDEX['control_panel_battery']: ',.visible=visible',
+                         **{INDEX[name]: f',.movie=&s{INDEX[name]}' for name in SHIPPED_MOVIE_ROWS},
+                         **{INDEX[name]: ',.movie=&movie_row' for name in ('people_af', 'pet_af')}}
+    count = sum(map(len, SHIPPED_GROUPS.values()))+len(SHIPPED_MOVIE_ROWS)
 
     def setUp(self):
         super().setUp()
@@ -625,7 +643,32 @@ class ShippedLayoutTests(Fixture):
     def test_every_row_sits_at_its_native_place(self):
         self.init()
         for host in SHIPPED_BLOCKS: self.assertEqual(self.rows(host), self.expected(host), host)
-        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), sum(map(len, SHIPPED_GROUPS.values())))
+        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), self.count)
+
+    def test_movie_rows_of_photo_features(self):
+        """Their page is bound once, IDs are unique and a change shows in both menus."""
+        self.init()
+        for host in range(4): self.call('test_call', 2, host, BUFFER+0x2000*host, 0)
+        bound = sum(len(self.rows(h)) for h in range(4))-len(SHIPPED_MOVIE_ROWS)
+        self.assertEqual(self.call('test_call', 10, 0, 0, 0), bound)
+        rows, locations = self.rows(2), BASE+self.report['symbols']['locations']
+        count = len(build_modules.FEATURES)
+        ids = [self.read(locations+f*24+16)[0] for f in rows if f not in {INDEX[n] for n in SHIPPED_MOVIE_ROWS}]
+        ids += [self.read(locations+(count+INDEX[n])*24+16)[0] for n in SHIPPED_MOVIE_ROWS]
+        self.assertEqual(sorted(ids), list(range(0x3270, 0x3270+len(rows))))
+        for name in SHIPPED_MOVIE_ROWS:
+            feature = INDEX[name]
+            host = self.call('z72_placement_feature_host', feature)
+            movie = BUFFER+0x4000+28*rows[feature]
+            self.assertGreater(self.read(movie)[0], 0x9e4)
+            if host < 4: self.assertEqual(self.read(BUFFER+0x2000*host+28*self.rows(host)[feature])[0], self.read(movie)[0])
+            self.write(movie+20, 0)
+            self.call('test_call', 3, feature, 0, 0)
+            self.assertEqual(self.read(movie+20)[0], 0xd1 if name in ('people_af', 'pet_af') else 0xd2)
+            if host < 4: self.assertEqual(self.read(BUFFER+0x2000*host+28*self.rows(host)[feature]+20)[0], 0xd2)
+            self.write(BUFFER+0x8000, 0, 0)
+            self.call('z72_placement_status_parent', movie+20, BUFFER+0x8000, BUFFER+0x8004)
+            self.assertEqual(self.read(BUFFER+0x8000, 2), (HOSTS[2][4], rows[feature]))
 
     def test_custom_settings_codes_and_renumbered_stock_items(self):
         self.init()
@@ -645,6 +688,6 @@ class ShippedLayoutTests(Fixture):
         self.call('test_call', 4, 0, 0, 0)  # Custom Settings tables not recognized: Setup and Photo slots
         self.init()
         self.assertEqual([len(self.rows(h)) for h in (4, 5, 6)], [0, 0, 0])
-        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), sum(map(len, SHIPPED_GROUPS.values()))-1)
+        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), self.count-1)
 
 if __name__=='__main__': unittest.main(verbosity=2)
