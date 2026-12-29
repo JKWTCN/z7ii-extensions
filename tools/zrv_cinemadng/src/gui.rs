@@ -1,4 +1,4 @@
-use crate::{dng, zrv};
+use zrv_cinemadng::{dng, zrv};
 use native_windows_gui as nwg;
 use std::cell::{Cell, RefCell};
 use std::io;

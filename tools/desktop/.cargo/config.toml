@@ -1,0 +1,3 @@
+# Keep the app usable on PCs without a MinGW installation.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-static"]

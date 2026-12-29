@@ -3,6 +3,9 @@ name = "ibis-nefx-repair"
 version = "1.0.0"
 edition = "2024"
 
+[features]
+cli = []
+
 [dependencies]
 tempfile = "3.27.0"
 

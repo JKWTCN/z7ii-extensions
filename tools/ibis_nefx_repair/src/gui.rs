@@ -1,4 +1,4 @@
-use crate::{Update, process};
+use ibis_nefx_repair::{Update, process};
 use native_windows_gui as nwg;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -133,7 +133,7 @@ impl App {
 
         let notice = self.notice.sender();
         let worker = thread::Builder::new().spawn(move || {
-            process(paths, |update| {
+            process(paths, true, |update| {
                 if send.send(update).is_ok() {
                     notice.notice();
                 }

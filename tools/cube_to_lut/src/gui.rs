@@ -1,4 +1,4 @@
-use crate::export;
+use cube_to_lut::export;
 use native_windows_gui as nwg;
 use std::path::Path;
 
@@ -103,8 +103,12 @@ fn run() -> Result<(), nwg::NwgError> {
                 output.set_text(&Path::new(&dir).join(name).to_string_lossy());
             }
         } else if handle == save {
-            let message = export(Path::new(source.text().trim()), Path::new(output.text().trim()))
-                .unwrap_or_else(|error| format!("转换失败，{error}"));
+            let message = export(
+                Path::new(source.text().trim()),
+                Path::new(output.text().trim()),
+                true,
+            )
+            .unwrap_or_else(|error| format!("转换失败，{error}"));
             status.set_text(&message);
         }
     });
