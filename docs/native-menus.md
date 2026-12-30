@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 照片拍摄 | AF 区域模式之后 | 自定义宽区域 AF、增强人脸识别 |
 | 照片拍摄 | 焦距变化拍摄（Focus shift shooting）之后 | 像素变化拍摄、自动拍摄 |
-| 照片拍摄 | 静音拍摄之后（末尾） | 3D LUT 等其他照片扩展项 |
+| 照片拍摄 | 静音拍摄之后（末尾） | 电子快门 H+ 提速、3D LUT、数码增距、追焦优化等其他照片扩展项 |
 | 视频拍摄 | 视频品质之后 | 提升视频码率 |
 | 视频拍摄 | 视频文件类型之后 | RAW 视频录制、视频慢门 (M)、1080P25P N-Log 内录 |
 | 视频拍摄 | 末尾 | 录制正计时、宽区域主体切换、自定义宽区域 AF、非 CPU 镜头合焦辅助、遮挡后找回主体、增强人脸识别、增强动物识别、主体识别 AF 防遮挡 |
@@ -50,22 +50,28 @@
    - 多个扩展项使用同一锚点时，按顺序值从小到大排列。
 3. 自定义设定中的扩展项还应提供 `setup->changed`（非默认值时返回非零，用于星号）和 `reset_custom`（重设自定义设定时先快照，再应用；全部成功后提交，任一步失败则恢复）。
 4. `setup->visible` 返回零时，本次开机隐藏该行。
-5. 在 `tests/test_menu_placement.py` 的 `SHIPPED_*` 表中加入新行的位置，再运行该测试和 `tests/test_native_options.py`。新图片会占用下述图片表空间。
+5. 新图片会占用图片表的位置，目前已无空位。加入图片前请先阅读[编号图片](#编号图片)。
 
 没有写入 `placements[]` 的功能，以及锚点缺失或重复时，沿用 `setup->group` 指定的固定位置。编号由最终位置计算，无需手写。照片功能的 `setup->movie` 会在视频拍摄菜单末尾再加一行，不写入 `placements[]`。
 
 ### 编号图片
 
-a1 至 a14、d1 至 d14 和 f13 至 f20 直接使用原厂图片。a15 至 a29、d15 至 d29 由模块在相机上用原厂数字图片合成。每个编号首次显示时才占用图片表的一个位置，并保留到关机。
+a1 至 a14、d1 至 d14 和 f13 至 f20 直接使用原厂图片。a15 至 a29、d15 至 d29 由模块在相机上用原厂数字图片合成，每个编号有普通和带星号两张。图片首次显示时才占用图片表的一个位置，并保留到关机。
 
 C 1.70 的菜单图片表原有 5604 项。超过 5683 项时，实时取景可能停住，因此最多增加 79 张图片。模块在启动时先放入功能图片，再为编号和数值图片分配剩余位置，总数不会超过此限制。
+
+在 v0.48.0 中，功能图片占用 73 个位置，剩余 6 个。d15 至 d19 各占一个，N-Log 文件分段的 `32` 占一个。因此：
+
+- 其他合成的数值图片（如 `SW1`、`0.3s`、`10%`）没有位置，对应数值显示为短文字。
+- d15 至 d19 各只有一张图片，关机前保持首次显示时的样子。设置在此后更改时，星号不会出现或消失。
+- 功能图片再增加一张，N-Log 的 `32` 会显示为 `--`。再增加两张，剩余位置不足以显示全部编号，自定义设定中的扩展项会退回固定位置。
 
 ## 已知限制
 
 - 自定义设定中的扩展项不能加入[我的菜单](my-menu.md)。
 - 「我的菜单」中的原厂自定义设定项目仍显示原厂编号。
 - 扩展项第一页以下的子页面使用设定菜单样式的标题，不显示编号。
-- 图片表位置用完后，部分数值显示为短文字，编号旁的星号可能不更新。
+- 图片表位置已用完，部分数值显示为短文字。更改设置后，d15 至 d19 旁的星号到下次开机才更新。
 - 原厂菜单表与 C 1.70 不符，或剩余位置不足以显示全部编号时，扩展项退回照片拍摄和设定菜单中的固定位置。
 - 扩展编号最大为 a29、d29 和 f20。
 - 重设时若有设置无法写入存储卡，模块会恢复之前的扩展设置，确认页保持打开，原厂重设也不执行。
@@ -81,7 +87,7 @@ Extension rows now sit in the Photo Shooting, Custom Settings, Movie Shooting, P
 | --- | --- | --- |
 | Photo Shooting | After AF-area mode | Custom wide-area AF, Enhanced face detection |
 | Photo Shooting | After Focus shift shooting | Pixel shift shooting, Auto capture |
-| Photo Shooting | After Silent photography (end) | 3D LUT and all other photo extensions |
+| Photo Shooting | After Silent photography (end) | Electronic shutter H+ boost, 3D LUT, Digital teleconverter, AF-C tracking optimization, and all other photo extensions |
 | Movie Shooting | After Movie quality | Increase video bitrate |
 | Movie Shooting | After Movie file type | RAW video recording, Extended shutter speeds (mode M), 1080P25P Internal N-Log |
 | Movie Shooting | End | Recording count-up timer, Wide-area subject switching, Custom wide-area AF, Non-CPU lens focus assist, Reacquire after occlusion, Enhanced face detection, Enhanced animal detection, Subject AF occlusion guard |
@@ -121,22 +127,28 @@ As with Nikon's items, an asterisk appears beside the code when an extension row
    - Rows that share an anchor are sorted by order, lowest first.
 3. Rows in Custom Settings should also provide `setup->changed` (nonzero when the setting differs from its default, for the asterisk) and `reset_custom` (for Reset custom settings: snapshot, then apply, then commit when every row succeeded or restore after a failure).
 4. When `setup->visible` returns zero, the row is hidden until the next power-on.
-5. Add the new row to the `SHIPPED_*` tables in `tests/test_menu_placement.py`, then run that test and `tests/test_native_options.py`. New pictures take places in the picture table described below.
+5. New pictures take places in the picture table, which is full. Read [Code pictures](#code-pictures) before adding one.
 
 A feature without an entry in `placements[]`, or whose anchor is missing or found twice, keeps the fixed slot of its `setup->group`. Codes follow from the final position and are never written by hand. `setup->movie` of a photo feature adds a second row at the end of the Movie Shooting Menu and has no entry in `placements[]`.
 
 #### Code pictures
 
-Codes a1 to a14, d1 to d14, and f13 to f20 use the camera's own pictures. The module composes a15 to a29 and d15 to d29 on the camera from Nikon's digit pictures. A composed code takes a place in the picture table when it is first shown and keeps it until power-off.
+Codes a1 to a14, d1 to d14, and f13 to f20 use the camera's own pictures. The module composes a15 to a29 and d15 to d29 on the camera from Nikon's digit pictures. Each of these codes has a plain picture and one with an asterisk. A picture takes a place in the picture table when it is first shown and keeps it until power-off.
 
 The C 1.70 menu picture table holds 5604 entries. Above 5683 entries live view can freeze, so at most 79 pictures can be added. At startup the module places the feature pictures first, then shares the remaining places between codes and value pictures. The total never exceeds this limit.
+
+In v0.48.0 the feature pictures take 73 places, which leaves 6. The codes d15 to d19 take one each, and the value `32` for N-Log file splitting takes one. As a result:
+
+- The other composed value pictures, such as `SW1`, `0.3s`, or `10%`, have no place. These values appear as short text.
+- Each of d15 to d19 has one picture and keeps it until power-off. If you change the setting later, its asterisk does not appear or disappear.
+- With one more feature picture, N-Log shows `--` in place of `32`. With two more, too few places remain for all codes, and the rows in Custom Settings return to their fixed slots.
 
 ### Known limits
 
 - Extension rows in Custom Settings cannot be added to [My Menu](my-menu.md#english).
 - Nikon's Custom Settings items in My Menu keep Nikon's own codes.
 - Pages below the first page of an extension use a Setup-style title without a code.
-- Once the picture table places are used up, some values appear as short text and the asterisk beside a code can be out of date.
+- The picture table is full, so some values appear as short text. After you change a setting, the asterisk beside d15 to d19 is updated at the next power-on.
 - If Nikon's menu tables do not match C 1.70, or too few places remain for all codes, the rows return to fixed slots in the Photo Shooting and Setup menus.
 - Extension codes end at a29, d29, and f20.
 - If a setting cannot be saved to the card during a reset, the module restores the previous extension settings, the confirmation page stays open, and Nikon's reset is not run.
