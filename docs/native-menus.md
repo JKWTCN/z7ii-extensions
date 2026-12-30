@@ -63,7 +63,7 @@ C 1.70 的菜单图片表原有 5604 项。超过 5683 项时，实时取景可�
 在 v0.48.0 中，功能图片占用 73 个位置，剩余 6 个。d15 至 d19 各占一个，N-Log 文件分段的 `32` 占一个。因此：
 
 - 其他合成的数值图片（如 `SW1`、`0.3s`、`10%`）没有位置，对应数值显示为短文字。
-- d15 至 d19 各只有一张图片，关机前保持首次显示时的样子。设置在此后更改时，星号不会出现或消失。
+- d15 至 d19 各只有一张图片，关机前保持首次显示时的样子。设置在此后更改时，星号不会出现或消失。页面标题使用同一张图片，因此也可能带星号。
 - 功能图片再增加一张，N-Log 的 `32` 会显示为 `--`。再增加两张，剩余位置不足以显示全部编号，自定义设定中的扩展项会退回固定位置。
 
 ## 已知限制
@@ -74,7 +74,7 @@ C 1.70 的菜单图片表原有 5604 项。超过 5683 项时，实时取景可�
 - 图片表位置已用完，部分数值显示为短文字。更改设置后，d15 至 d19 旁的星号到下次开机才更新。
 - 原厂菜单表与 C 1.70 不符，或剩余位置不足以显示全部编号时，扩展项退回照片拍摄和设定菜单中的固定位置。
 - 扩展编号最大为 a29、d29 和 f20。
-- 重设时若有设置无法写入存储卡，模块会恢复之前的扩展设置，确认页保持打开，原厂重设也不执行。
+- 重设时若有设置无法写入存储卡，模块会恢复之前的扩展设置，原厂重设也不执行。确认页仍会关闭，没有提示。编号旁仍有星号，说明没有重设。
 - 主处理器模块约多占用 0.5 MB 内存。
 
 ## English
@@ -140,7 +140,7 @@ The C 1.70 menu picture table holds 5604 entries. Above 5683 entries live view c
 In v0.48.0 the feature pictures take 73 places, which leaves 6. The codes d15 to d19 take one each, and the value `32` for N-Log file splitting takes one. As a result:
 
 - The other composed value pictures, such as `SW1`, `0.3s`, or `10%`, have no place. These values appear as short text.
-- Each of d15 to d19 has one picture and keeps it until power-off. If you change the setting later, its asterisk does not appear or disappear.
+- Each of d15 to d19 has one picture and keeps it until power-off. If you change the setting later, its asterisk does not appear or disappear. The page title uses the same picture, so it can show the asterisk too.
 - With one more feature picture, N-Log shows `--` in place of `32`. With two more, too few places remain for all codes, and the rows in Custom Settings return to their fixed slots.
 
 ### Known limits
@@ -151,5 +151,5 @@ In v0.48.0 the feature pictures take 73 places, which leaves 6. The codes d15 to
 - The picture table is full, so some values appear as short text. After you change a setting, the asterisk beside d15 to d19 is updated at the next power-on.
 - If Nikon's menu tables do not match C 1.70, or too few places remain for all codes, the rows return to fixed slots in the Photo Shooting and Setup menus.
 - Extension codes end at a29, d29, and f20.
-- If a setting cannot be saved to the card during a reset, the module restores the previous extension settings, the confirmation page stays open, and Nikon's reset is not run.
+- If a setting cannot be saved to the card during a reset, the module restores the previous extension settings and Nikon's reset is not run. The confirmation page still closes without a message. Asterisks that remain beside the codes show that nothing was reset.
 - The main module uses about 0.5 MB more memory.
