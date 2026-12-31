@@ -19,6 +19,8 @@
 
 扩展没有前 8 张的限制。实际速度和连续张数取决于曝光、对焦、机身连拍上限、缓冲和写卡速度。宽区域 L 或自动区域开启主体识别时，包括使用这些区域的扩展模式，只缩短拍摄请求间隔，保留原厂传感器和图像传输时序，提速幅度可能很小。仅 JPEG、机械快门和视频不适用。
 
+v0.48.0 的提速沿用原厂的处理器分配顺序，有时会让较慢的第二处理器连续处理两张照片。机身实拍中曾因此出现一次读出未完成，照片损坏。现在两个处理器在提速时交替处理。可用缓冲不足时，本次连拍的其余部分恢复原厂间隔，重新按下快门后再次提速。使用带主体识别的宽区域 L 或自动区域时，仍沿用原厂分配顺序。上表为 v0.48.0 的结果。
+
 设置保存在加载模块的卡上，文件为 `EXTENSIONS/HPLUS.CFG`，使用短目录名时为 `Z72EXT/HPLUS.CFG`。如出现画面局部异常或拍后取景未恢复，请停止拍摄，等写卡灯熄灭后关机重启，关闭提速并保留相关照片。
 
 ## English
@@ -39,5 +41,7 @@ These Z 7II bursts used the camera's shutter-release button, RAW + JPEG Fine, 1/
 | 14-bit | 5.86 fps | 8.87 fps | 38 | 8.90 fps |
 
 The boost can continue beyond eight shots. Exposure, focus, the camera's burst limit, buffer capacity and card write speed affect burst speed and length. With subject detection in Wide-area AF (L), Auto-area AF or extensions based on these modes, only the interval between capture requests changes. The camera retains stock sensor and image transfer timing, so gains may be small. JPEG-only shooting, the mechanical shutter and video are unaffected.
+
+In v0.48.0 the boost kept the stock order of the two processors, which sometimes gives the slower second processor two pictures in a row. On a camera, one readout then never finished and the photo was damaged. The processors now take turns while the boost is active. When free buffers run low, the rest of the burst uses the stock interval. The boost starts again at the next press. With subject detection in Wide-area AF (L) or Auto-area AF the stock order remains. The table above shows v0.48.0.
 
 The setting is stored on the card that loaded the module in `EXTENSIONS/HPLUS.CFG` or `Z72EXT/HPLUS.CFG` on cards using short directory names. If part of an image looks corrupted or live view fails to return, stop shooting. Wait for the card access lamp to go out, restart the camera, turn the boost off and keep the affected photos.
