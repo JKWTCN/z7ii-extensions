@@ -284,7 +284,8 @@ static unsigned char *reserve(u32 bytes,int unicast,u32 deadline)
     enum { OVERHEAD_US=200, EXTRA_BYTES=64, AHEAD_US=10000 };
     const struct rate *rate=rate_at(unicast ? radio.step : AWDL_RATES-1);
     const u32 waiting=unicast ? backlog() : 0,cost=OVERHEAD_US+((bytes+EXTRA_BYTES)*rate->time>>7);
-    if (radio.listen_only || bytes>OUTGOING_MAX || waiting>AHEAD_US || (int)(deadline-micros()-waiting-cost)<0) return 0;
+    if (radio.listen_only || bytes>OUTGOING_MAX || waiting>AHEAD_US ||
+        (int)(deadline-micros()-waiting-cost)<0) return 0;
     radio.cost=cost;
     outgoing.ethernet[12]=0x88;
     outgoing.ethernet[13]=0xb5;
@@ -295,7 +296,7 @@ static unsigned char *reserve(u32 bytes,int unicast,u32 deadline)
 
 static int send(u32 bytes)
 {
-    if (!active()) return -1;
+    if (!owned()) return -1;
     const u32 start=ms();
     const int status=QUEUE(&outgoing,WRAPPER+bytes);
     const u32 elapsed=ms()-start;
@@ -469,8 +470,11 @@ const struct airdrop_link *airdrop_radio_open(u32 channel,int listen_only)
     radio.channel=channel;
     /* The MAC acknowledges frames for this address only. */
     report.error=AIRDROP_RADIO_ADDRESS;
-    backend=(struct awdl_backend){.channel=channel ? channel : 6u,.ms=ms,.micros=micros,.active=active,.start=start,.stop=stop,
-        .receive=receive,.reserve=reserve,.send=send,.sending=sending,.rate=set_rate,.wait=wait,.entropy=airdrop_radio_random};
+    backend=(struct awdl_backend){
+        .channel=channel ? channel : 6u,.ms=ms,.micros=micros,.active=active,.owned=owned,.start=start,.stop=stop,
+        .receive=receive,.reserve=reserve,.send=send,.sending=sending,.rate=set_rate,.wait=wait,
+        .entropy=airdrop_radio_random
+    };
     if (VARIABLE("cur_etheraddr",backend.address,sizeof(backend.address),0,0)) return 0;
     report.error=AIRDROP_RADIO_RANDOM;
     if (!(radio.seeded=seed_random())) return 0;

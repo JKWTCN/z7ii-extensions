@@ -13,7 +13,10 @@ struct awdl_backend {
     u32 channel; /* start may still change it. */
     u32 (*ms)(void);
     u32 (*micros)(void);
+    /* Whether the job goes on, and whether the radio is still ours. A job that
+     * has been stopped still uses the radio to tell its receiver. */
     int (*active)(void);
+    int (*owned)(void);
     /* Begin the owned link and anonymous BLE wake. stop must restore even
      * a partially started backend. It is called once for each attempted start. */
     int (*start)(const unsigned char *wake,u32 bytes);

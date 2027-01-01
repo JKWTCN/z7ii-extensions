@@ -103,6 +103,7 @@ static void pace(void)
             d->rate(++stream.step);
         }
         pcb->cwnd=PROBE*pcb->mss;
+        awdl_tcp_reorder(pcb);
         tcp_rexmit_rto(pcb);
         pcb->nrtx=0;
     }
@@ -121,18 +122,51 @@ static int advance(u32 start,u32 calls,u32 limit)
     return active() && calls<limit && d->ms()-start<limit && d->poll(&stream.port) && active();
 }
 
+/* Allow one 16-slot channel cycle plus margin. Bound the poll count
+ * independently, even if the clock stalls. */
+enum { CLOSE_MS=1100 };
+static int closing(u32 polls,u32 start)
+{
+    return polls<CLOSE_MS && stream.driver->ms()-start<CLOSE_MS && link_active();
+}
+
+/* Never reuse the closed PCB. */
 static void finish_close(void)
 {
-    /* Allow one 16-slot channel cycle plus margin. Bound the poll count
-     * independently, even if the clock stalls. Never reuse the closed PCB. */
-    enum { CLOSE_MS=1100 };
     const struct airdrop_tcp_driver *d=stream.driver;
     const u32 start=d->ms();
-    for (u32 i=0;i<CLOSE_MS && d->ms()-start<CLOSE_MS && link_active();++i)
+    for (u32 i=0;closing(i,start);++i)
         if (!awdl_tcp_push(&stream.port) || !d->poll(&stream.port)) break;
 }
 
-void airdrop_tcp_disconnect(void)
+/* A receiver that hears nothing more waits for the rest for minutes. It only
+ * accepts a reset with the number of the byte that it expects next. That is
+ * the first one without an ACK. If an ACK got lost it is a later one, and the
+ * receiver answers the second reset with the right number. lwIP then resets
+ * that. Nobody confirms a reset, so repeat them during one visit. */
+static void reset(struct tcp_pcb *pcb)
+{
+    enum { TIMES=6, PAUSE_MS=15 };
+    const struct airdrop_tcp_driver *d=stream.driver;
+    const u32 numbers[2]={pcb->lastack,pcb->snd_nxt},expected=pcb->rcv_nxt;
+    const u16_t local=pcb->local_port,remote=pcb->remote_port;
+    const int open=pcb->state>=ESTABLISHED;
+    tcp_abandon(pcb,0);
+    const u32 start=d->ms();
+    u32 told=0,last=start-PAUSE_MS;
+    for (u32 i=0;open && closing(i,start);++i) {
+        if (d->ms()-last>=PAUSE_MS && !d->sending()) {
+            if (told==TIMES) break;
+            const u32 before=stream.port.sent;
+            for (u32 j=0;j<2;++j)
+                tcp_rst_netif(&stream.port.netif,numbers[j],expected,&stream.port.local,&stream.port.peer,local,remote);
+            if (stream.port.sent!=before) { ++told; last=d->ms(); }
+        }
+        if (!d->poll(&stream.port)) break;
+    }
+}
+
+void airdrop_tcp_disconnect(int stopped)
 {
     if (stream.pcb) {
         struct tcp_pcb *pcb=stream.pcb;
@@ -142,10 +176,10 @@ void airdrop_tcp_disconnect(void)
         /* Only close gracefully after the peer acknowledged every write
          * and the reader consumed the response. lwIP must not keep lent data.
          * FIN carries the latest ACK, including a peer's earlier FIN. */
-        if (stream.connected && !stream.used && !pcb->refused_data &&
+        if (!stopped && stream.connected && !stream.used && !pcb->refused_data &&
             pcb->rcv_wnd==TCP_WND && pcb->snd_buf==TCP_SND_BUF &&
             link_active() && tcp_close(pcb)==ERR_OK) finish_close();
-        else tcp_abort(pcb);
+        else reset(pcb);
     }
     awdl_tcp_detach(&stream.port);
     stream.pcb=0;
@@ -179,7 +213,7 @@ int airdrop_tcp_connect(const struct airdrop_tcp_driver *d,const struct airdrop_
     return 1;
 fail:
     stream.connected=0;
-    airdrop_tcp_disconnect();
+    airdrop_tcp_disconnect(1);
     return 0;
 }
 

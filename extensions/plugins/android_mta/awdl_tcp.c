@@ -36,12 +36,24 @@ void awdl_tcp_start(u32 now_ms)
     }
 }
 
+static u32 sequence(const struct tcp_seg *segment) { return lwip_ntohl(segment->tcphdr->seqno); }
+
+void awdl_tcp_reorder(struct tcp_pcb *pcb)
+{
+    struct tcp_seg *const first=pcb->unsent;
+    if (!first || !pcb->unacked || !TCP_SEQ_LT(sequence(first),sequence(pcb->unacked))) return;
+    pcb->unsent=first->next;
+    first->next=pcb->unacked;
+    pcb->unacked=first;
+}
+
 void awdl_tcp_tick(u32 now_ms)
 {
     clock_ms=now_ms;
     /* Catch up after a delayed wake, with a hard limit on work per poll. */
     for (u32 i=0;i<4 && now_ms-last_timer>=TCP_TMR_INTERVAL;++i) {
         last_timer+=TCP_TMR_INTERVAL;
+        for (struct tcp_pcb *pcb=tcp_active_pcbs;pcb;pcb=pcb->next) awdl_tcp_reorder(pcb);
         tcp_tmr();
     }
 }
@@ -70,7 +82,9 @@ static err_t output(struct netif *net,struct pbuf *packet,const ip6_addr_t *dst)
 {
     struct awdl_tcp_port *p=net->state;
     if (!matches(p) || !ip6_addr_cmp(dst,ip_2_ip6(&p->peer))) return ERR_RTE;
-    return p->send(p,packet) ? ERR_OK : ERR_MEM;
+    if (!p->send(p,packet)) return ERR_MEM;
+    ++p->sent;
+    return ERR_OK;
 }
 
 static err_t setup(struct netif *net)

@@ -19,6 +19,7 @@ struct awdl_tcp_port {
     struct awdl_session *session;
     struct awdl_neighbor *neighbor;
     awdl_tcp_send send;
+    u32 sent; /* Packets that send has accepted. */
 };
 
 /* A single owner installs entropy before starting lwIP, removes it only
@@ -26,6 +27,11 @@ struct awdl_tcp_port {
 void awdl_tcp_entropy(u32 (*random_word)(void));
 void awdl_tcp_start(u32 now_ms);
 void awdl_tcp_tick(u32 now_ms);
+/* Call this before a timeout sends everything again. lwIP answers three equal
+ * ACKs by moving the first segment from the unacknowledged to the unsent ones.
+ * While the radio refuses it there, a timeout would put all later segments
+ * ahead of it. The receiver would then never get it. */
+void awdl_tcp_reorder(struct tcp_pcb *pcb);
 int awdl_tcp_attach(struct awdl_tcp_port *p,struct awdl_session *s,const unsigned char peer[16],awdl_tcp_send send);
 /* Send what lwIP kept. Returns whether there was a connection or a last ACK,
  * also after tcp_close, when only the interface is safe to inspect. */

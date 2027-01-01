@@ -252,8 +252,8 @@ static u32 transfer(volatile struct mta_send_request *request,
         const u32 consumed=report->consumed;
         if (current!=SEND_STREAMING || consumed!=last_consumed) activity=time;
         last_consumed=consumed;
-        if (airdrop && !stopping && !airdrop_wlan_owned()) store(&request_stop,1);
-        if (!stopping && (load(&request_stop) || (reply!=0 && reply!=MTA_PENDING) ||
+        const int lost=airdrop && !stopping && !airdrop_wlan_owned();
+        if (!stopping && (lost || load(&request_stop) || (reply!=0 && reply!=MTA_PENDING) ||
             (current==SEND_STARTING && time-start>=12000u) ||
             (current==SEND_STREAMING ? time-activity>=30000u : time-start>=240000u))) {
             publish_request(request,SEND_STOP);
@@ -333,6 +333,9 @@ static u32 run_airdrop(volatile struct mta_send_request *request,volatile struct
                 restore_failed=1;
                 return MTA_SEND_STOP_FAILED;
             }
+            /* The worker calls every stop from here a cancellation, also after
+             * a transfer that no longer made progress. */
+            if (result==MTA_SEND_CANCELLED && !load(&request_stop)) result=MTA_SEND_DOWNLOAD_FAILED;
         }
     } else if (load(&request_stop)) result=MTA_SEND_CANCELLED;
     set_phase(SEND_RESTORING);

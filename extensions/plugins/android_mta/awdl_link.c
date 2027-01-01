@@ -15,7 +15,7 @@ static struct {
         struct airdrop_mdns_peer peer;
     } inbox[INBOX];
     u32 head,count,mac_seq,start_ms,last_rx,discover_ms,failed;
-    int attempted,running,browsing;
+    int attempted,running,browsing,leaving;
 } radio_link;
 
 static u32 millis(void) { return radio_link.radio->ms(); }
@@ -27,7 +27,8 @@ static int collecting(void)
 }
 static int active(void)
 {
-    return radio_link.running && !radio_link.failed && radio_link.radio->active();
+    const struct awdl_backend *r=radio_link.radio;
+    return radio_link.running && !radio_link.failed && (radio_link.leaving ? r->owned() : r->active());
 }
 
 /* Nothing is sent after a failed entropy read. */
@@ -205,7 +206,7 @@ static int next(struct airdrop_mdns_peer *peer)
 
 static int tcp_active(void)
 {
-    return active() && (!radio_link.browsing || millis()-radio_link.discover_ms<DISCOVER_MS);
+    return active() && (radio_link.leaving || !radio_link.browsing || millis()-radio_link.discover_ms<DISCOVER_MS);
 }
 
 static int connect_peer(const struct airdrop_mdns_peer *peer,int upload)
@@ -223,7 +224,12 @@ static int connect_peer(const struct airdrop_mdns_peer *peer,int upload)
 
 static void disconnect(void)
 {
-    if (radio_link.tcp) airdrop_tcp_disconnect();
+    if (radio_link.tcp) {
+        const int stopped=!active();
+        radio_link.leaving=1;
+        airdrop_tcp_disconnect(stopped);
+        radio_link.leaving=0;
+    }
     radio_link.tcp=0;
 }
 
@@ -242,7 +248,7 @@ const struct airdrop_link *awdl_link_open(const struct awdl_backend *r)
     static const struct airdrop_link api={&radio_link.session,start,next,connect_peer,
         airdrop_tcp_read,airdrop_tcp_write,airdrop_tcp_lend,airdrop_tcp_acknowledged,
         disconnect,stop,millis,micros,service,error};
-    if (radio_link.radio || !r || !r->ms || !r->micros || !r->active || !r->start || !r->stop ||
+    if (radio_link.radio || !r || !r->ms || !r->micros || !r->active || !r->owned || !r->start || !r->stop ||
         !r->receive || !r->reserve || !r->send || !r->sending || !r->rate || !r->wait || !r->entropy ||
         !awdl_begin(&radio_link.session,r->address,r->channel,0)) return 0;
     radio_link.radio=r;
