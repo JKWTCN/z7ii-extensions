@@ -172,6 +172,25 @@ u32 airdrop_ask(const struct mta_send_file *files,u32 count,const char *sender_i
     return finish(&p,root);
 }
 
+/* Apple's own error for a sender that cancels. */
+u32 airdrop_cancelled(const char *transfer_id,unsigned char *out,u32 capacity)
+{
+    if (!out || capacity<8u || !valid_id(transfer_id,1)) return 0;
+    memcpy(out,"bplist00",8);
+    struct plist p={.out=out,.used=8,.capacity=capacity};
+    const unsigned char id[]={string(&p,"id"),string(&p,transfer_id)};
+    const unsigned char error[]={
+        string(&p,"domain"),string(&p,"errorCode"),string(&p,"debugDescription"),
+        string(&p,"Sharing.SFAirDropSend.Failure"),object(&p,0x10,"\4",1),string(&p,"cancelled")
+    };
+    const unsigned char message[]={
+        string(&p,"TransferID"),string(&p,"Error"),
+        object(&p,0xd0,id,sizeof(id)),object(&p,0xd0,error,sizeof(error))
+    };
+    const unsigned char root=object(&p,0xd0,message,sizeof(message));
+    return finish(&p,root);
+}
+
 static void octal(unsigned char *p,u32 width,u32 value)
 {
     while (width) { p[--width]=(unsigned char)('0'+(value&7u)); value>>=3; }

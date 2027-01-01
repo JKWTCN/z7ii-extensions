@@ -11,6 +11,9 @@ enum { AIRDROP_ASK_BYTES=2048 };
 u32 airdrop_ask(const struct mta_send_file *files,u32 count,const char *sender_id,
                 const char *transfer_id,unsigned char *out,u32 capacity);
 
+/* The message that ends this transfer early. */
+u32 airdrop_cancelled(const char *transfer_id,unsigned char *out,u32 capacity);
+
 /* Both length functions return zero for an invalid batch. The archive length
  * includes DVZip framing. HTTP TotalBytes counts only original media bytes. */
 u32 airdrop_archive_bytes(const struct mta_send_file *files,u32 count);

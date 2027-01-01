@@ -12,6 +12,9 @@
 enum { AIRDROP_WAKE_BYTES=27 };
 u32 airdrop_ble_wake(unsigned char *out,u32 capacity,const unsigned char tag[3]);
 
+/* What a connection is for. The last one also works for a few seconds after
+ * the job has been stopped. */
+enum airdrop_purpose { AIRDROP_DISCOVER, AIRDROP_UPLOAD, AIRDROP_FAREWELL };
 /* The port owns one AWDL session and at most one TCP connection. start
  * runs awdl_begin and starts the BLE wake. Keep servicing action windows
  * and awdl_data_rx while browsing, waiting for selection and using TLS.
@@ -23,7 +26,7 @@ struct airdrop_link {
     /* wake is borrowed only for this call. Copy it for asynchronous use. */
     int (*start)(const unsigned char *wake,u32 wake_bytes);
     int (*next)(struct airdrop_mdns_peer *peer);
-    int (*connect)(const struct airdrop_mdns_peer *endpoint,int upload);
+    int (*connect)(const struct airdrop_mdns_peer *endpoint,enum airdrop_purpose purpose);
     int (*read)(void *,unsigned char *,size_t);
     int (*write)(void *,const unsigned char *,size_t);
     /* Send from where the data lies. It must stay there until acknowledged
@@ -74,6 +77,7 @@ void airdrop_tls_report(volatile struct mta_send_job_report *report);
 void airdrop_tls_clear(void);
 int airdrop_receiver_name(const unsigned char *data,u32 bytes,char name[MTA_PEER_NAME_BYTES+1]);
 int airdrop_discover(br_sslio_context *io,char name[MTA_PEER_NAME_BYTES+1]);
+int airdrop_cancel(br_sslio_context *io,const char *transfer_id);
 u32 airdrop_offer(br_sslio_context *io,const struct mta_send_job *job,const char *sender_id,
                   const char *transfer_id,volatile struct mta_send_job_report *report,
                   const struct airdrop_link *link);

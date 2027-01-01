@@ -5,7 +5,7 @@
 
 /* Single sender task. Keep packet buffers off its 16 KiB stack. No AP,
  * station, OS routing or filesystem callbacks are available here. */
-enum { RX_BUDGET=16, INBOX=AWDL_NEIGHBORS, BROWSE_MS=8000, DISCOVER_MS=6000, CLOCK_MARGIN=1000 };
+enum { RX_BUDGET=16, INBOX=AWDL_NEIGHBORS, BROWSE_MS=8000, DISCOVER_MS=6000, FAREWELL_MS=6000, CLOCK_MARGIN=1000 };
 static struct {
     const struct awdl_backend *radio;
     struct awdl_session session;
@@ -14,7 +14,7 @@ static struct {
         u32 generation,received;
         struct airdrop_mdns_peer peer;
     } inbox[INBOX];
-    u32 head,count,mac_seq,start_ms,last_rx,discover_ms,failed;
+    u32 head,count,mac_seq,start_ms,last_rx,discover_ms,leave_ms,failed;
     int attempted,running,browsing,leaving;
 } radio_link;
 
@@ -28,7 +28,15 @@ static int collecting(void)
 static int active(void)
 {
     const struct awdl_backend *r=radio_link.radio;
-    return radio_link.running && !radio_link.failed && (radio_link.leaving ? r->owned() : r->active());
+    if (!radio_link.running || radio_link.failed) return 0;
+    return radio_link.leaving ? r->owned() && millis()-radio_link.leave_ms<FAREWELL_MS : r->active();
+}
+/* From here on the job may have been stopped. The receiver must still get to
+ * know that. */
+static void leave(void)
+{
+    radio_link.leaving=1;
+    radio_link.leave_ms=millis();
 }
 
 /* Nothing is sent after a failed entropy read. */
@@ -211,14 +219,16 @@ static int tcp_active(void)
     return active() && (radio_link.leaving || !radio_link.browsing || millis()-radio_link.discover_ms<DISCOVER_MS);
 }
 
-static int connect_peer(const struct airdrop_mdns_peer *peer,int upload)
+static int connect_peer(const struct airdrop_mdns_peer *peer,enum airdrop_purpose purpose)
 {
     static struct airdrop_tcp_driver driver;
-    if (!active() || radio_link.tcp) return 0;
+    if (radio_link.tcp) return 0;
+    if (purpose==AIRDROP_FAREWELL) leave();
+    if (!active()) return 0;
     driver=(struct airdrop_tcp_driver){&radio_link.session,millis,micros,tcp_active,poll_tcp,send_tcp,
                                       radio_link.radio->sending,radio_link.radio->rate};
-    if (upload) radio_link.browsing=0;
-    else radio_link.discover_ms=millis();
+    if (purpose==AIRDROP_DISCOVER) radio_link.discover_ms=millis();
+    else radio_link.browsing=0;
     if (airdrop_tcp_connect(&driver,peer)) return 1;
     radio_link.tcp=0;
     return 0;
@@ -228,10 +238,10 @@ static void disconnect(void)
 {
     if (radio_link.tcp) {
         const int stopped=!active();
-        radio_link.leaving=1;
+        leave();
         airdrop_tcp_disconnect(stopped);
-        radio_link.leaving=0;
     }
+    radio_link.leaving=0;
     radio_link.tcp=0;
 }
 

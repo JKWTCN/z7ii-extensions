@@ -79,13 +79,27 @@ static u32 browse(const struct airdrop_link *link,const struct mta_send_job *job
         const unsigned char *source=peer->endpoint.address;
         u32 i=0;
         while (i<count && memcmp(source,peers[i].endpoint.address,16)) ++i;
-        if (i<count || !link->connect(&peer->endpoint,0)) continue;
+        if (i<count || !link->connect(&peer->endpoint,AIRDROP_DISCOVER)) continue;
         br_sslio_context *io=airdrop_tls_connect(link,job,&identity,peer->pin,0,0);
         if (io && airdrop_discover(io,peer->name)) ++count;
         airdrop_tls_clear();
         link->disconnect();
     }
     return current_receivers(link,count);
+}
+
+/* When a transfer ends early, macOS does not only end the connection. It also
+ * reports the error in a request of its own. Do the same, so that no receiver
+ * keeps waiting for the rest. */
+static void call_off(const struct airdrop_link *link,const struct mta_send_job *job,
+                     volatile struct mta_send_job_report *report,struct airdrop_receiver *peer,const char *transfer)
+{
+    report->stage=7;
+    if (!link->connect(&peer->endpoint,AIRDROP_FAREWELL)) return;
+    br_sslio_context *io=airdrop_tls_connect(link,job,&identity,peer->pin,1,0);
+    if (io && airdrop_cancel(io,transfer)) report->stage=8;
+    airdrop_tls_clear();
+    link->disconnect();
 }
 
 u32 airdrop_run(const struct airdrop_link *link,const struct mta_send_job *job,
@@ -117,12 +131,15 @@ u32 airdrop_run(const struct airdrop_link *link,const struct mta_send_job *job,
     job->progress(SEND_LINKING);
     result=MTA_SEND_INVITE_FAILED;
     report->stage=4;
-    if (!link->connect(&peer->endpoint,1)) goto stop;
+    if (!link->connect(&peer->endpoint,AIRDROP_UPLOAD)) goto stop;
     br_sslio_context *io=airdrop_tls_connect(link,job,&identity,peer->pin,1,records);
     if (io) result=airdrop_offer(io,job,sender,transfer,report,link);
     airdrop_tls_report(report);
     airdrop_tls_clear();
     link->disconnect();
+    /* A stop can come at the moment the receiver accepts. */
+    if (result==MTA_SEND_DOWNLOAD_FAILED || (report->stage==5 && !job->active(job->context)))
+        call_off(link,job,report,peer,transfer);
 stop:
     current_link=0;
     mta_wipe(seed,sizeof(seed));

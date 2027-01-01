@@ -104,7 +104,7 @@ static int post(br_sslio_context *io,const char *path,const unsigned char *plist
         text(io," HTTP/1.1\r\nUser-Agent: AirDrop/1.0\r\nConnection: keep-alive\r\n"
                 "Content-Type: application/octet-stream\r\nContent-Length: ") &&
         number(io,bytes) && text(io,"\r\n\r\n") && !br_sslio_write_all(io,plist,bytes) &&
-        !br_sslio_flush(io) && response(io,&received) && airdrop_receiver_name(body,received,name);
+        !br_sslio_flush(io) && response(io,&received) && (!name || airdrop_receiver_name(body,received,name));
     /* Responses can contain receiver identifiers beyond the display name. */
     mta_wipe(body,sizeof(body));
     return ok;
@@ -119,6 +119,12 @@ int airdrop_discover(br_sslio_context *io,char name[MTA_PEER_NAME_BYTES+1])
         8,11,32,[43]=1,1,[52]=3,[68]=34
     };
     return post(io,"Discover",discover,sizeof(discover),name);
+}
+
+int airdrop_cancel(br_sslio_context *io,const char *transfer_id)
+{
+    const u32 bytes=airdrop_cancelled(transfer_id,body,sizeof(body));
+    return post(io,"Error",body,bytes,0);
 }
 
 static int write_metadata(void *ctx,const void *data,u32 bytes)
