@@ -32,8 +32,15 @@ static void write_call(z72_u32 site, z72_u32 stub, z72_u32 target)
 
 static void clean_code(unsigned char *bytes, z72_u32 size)
 {
-    for (z72_u32 p=(z72_u32)bytes;p<(z72_u32)bytes+size;p+=32)
+    if (!size) return;
+    z72_u32 address=(z72_u32)bytes;
+    z72_u32 last=size-1u>~0u-address ? ~0u : address+(size-1u);
+    z72_u32 p=address&~31u,end=last&~31u;
+    for (;;) {
         __asm__ volatile("mcr p15,0,%0,c7,c11,1" :: "r"(p) : "memory");
+        if (p==end) break;
+        p+=32u;
+    }
 }
 
 static void sync_code(void)

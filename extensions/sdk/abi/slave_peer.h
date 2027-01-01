@@ -16,7 +16,12 @@ struct z72_slave_peer_header {
 };
 
 /* The first 52 bytes are the original R5 AF/ISP/JPEG directory. */
-enum { ISP_PEER_DIRECTORY_MAGIC=0x49535044u, Z72_SLAVE_WAKE_COMMAND=0x5a373257u };
+enum {
+    ISP_PEER_DIRECTORY_MAGIC=0x49535044u,
+    Z72_SLAVE_WAKE_COMMAND=0x5a373257u,
+    Z72_SLAVE_WAKE_LUT=0x5a373258u,
+    Z72_SLAVE_WAKE_MERGE=0x5a373259u
+};
 struct z72_isp_peer_directory {
     struct z72_slave_peer_header subject_af;
     uint32_t marker;
@@ -29,19 +34,46 @@ _Static_assert(sizeof(struct z72_isp_peer_directory)==64,"Slave directory must f
 
 static inline void z72_slave_peer_clean(const volatile void *data,uint32_t bytes)
 {
+    if (!bytes) return;
     uint32_t address=(uint32_t)data;
+    uint32_t last=bytes-1u>~0u-address ? ~0u : address+(bytes-1u);
+    uint32_t p=address&~31u,end=last&~31u;
     __asm__ volatile("dsb sy" ::: "memory");
-    for (uint32_t i=0;i<bytes;i+=32u)
-        __asm__ volatile("mcr p15,0,%0,c7,c10,1" :: "r"(address+i) : "memory");
+    for (;;) {
+        __asm__ volatile("mcr p15,0,%0,c7,c10,1" :: "r"(p) : "memory");
+        if (p==end) break;
+        p+=32u;
+    }
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
 static inline void z72_slave_peer_invalidate(const volatile void *data,uint32_t bytes)
 {
+    if (!bytes) return;
     uint32_t address=(uint32_t)data;
+    uint32_t last=bytes-1u>~0u-address ? ~0u : address+(bytes-1u);
+    uint32_t p=address&~31u,end=last&~31u;
     __asm__ volatile("dsb sy" ::: "memory");
-    for (uint32_t i=0;i<bytes;i+=32u)
-        __asm__ volatile("mcr p15,0,%0,c7,c6,1" :: "r"(address+i) : "memory");
+    for (;;) {
+        __asm__ volatile("mcr p15,0,%0,c7,c6,1" :: "r"(p) : "memory");
+        if (p==end) break;
+        p+=32u;
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+static inline void z72_slave_peer_clean_invalidate(const volatile void *data,uint32_t bytes)
+{
+    if (!bytes) return;
+    uint32_t address=(uint32_t)data;
+    uint32_t last=bytes-1u>~0u-address ? ~0u : address+(bytes-1u);
+    uint32_t p=address&~31u,end=last&~31u;
+    __asm__ volatile("dsb sy" ::: "memory");
+    for (;;) {
+        __asm__ volatile("mcr p15,0,%0,c7,c14,1" :: "r"(p) : "memory");
+        if (p==end) break;
+        p+=32u;
+    }
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
@@ -75,9 +107,20 @@ static inline int z72_slave_peer_wake_supported(const volatile struct z72_slave_
 }
 
 /* Master worker only. Firmware may wait for space in the resource-8 ring. */
-static inline int z72_slave_peer_notify(void)
+static inline int z72_slave_peer_notify_command(uint32_t command)
 {
     return ((int (*)(uint32_t,uint32_t,uint32_t,const void *))0x10388667u)(
-        8u,Z72_SLAVE_WAKE_COMMAND,0,0);
+        8u,command,0,0);
 }
+
+static inline int z72_slave_peer_notify(void)
+{
+    return z72_slave_peer_notify_command(Z72_SLAVE_WAKE_COMMAND);
+}
+
+#ifdef Z72_SUBJECT_AF_SLAVE
+void z72_slave_wake_register_lut(int id);
+void z72_slave_wake_register_merge(int id);
+int z72_slave_wake_armed(void);
+#endif
 #endif

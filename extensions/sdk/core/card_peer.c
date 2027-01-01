@@ -28,10 +28,7 @@ void z72_card_peer_install(void)
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
         if (feature->before_card_peer) observe=1;
-        if (feature->route_card_peer) {
-            if (router) return;
-            router=feature;
-        }
+        if (feature->route_card_peer && !router) router=feature;
     }
     if (observe || router) {
         z72_u32 expected=CARD_PEER_NATIVE;

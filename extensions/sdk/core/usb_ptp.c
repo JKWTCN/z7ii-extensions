@@ -30,6 +30,7 @@ static void command(void *task,u32 events)
 
 int z72_ptp_register(u32 slot,const struct z72_ptp_operation *op)
 {
+    if (slot>=Z72_PTP_CLIENTS) return 0;
     if (__atomic_load_n(&clients[slot],__ATOMIC_ACQUIRE)==op) return 1;
     u32 stock=COMMAND_NATIVE;
     if (!__atomic_compare_exchange_n(&WORD(COMMAND_SLOT),&stock,(u32)command,0,

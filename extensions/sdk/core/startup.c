@@ -27,6 +27,7 @@
 #include "host_version.h"
 #include "native_task.h"
 #include "slave_peer.h"
+#include "task_wake.h"
 
 static struct z72_menu_storage menu;
 static const struct z72_card_load_api *card_load_stats;
@@ -75,7 +76,7 @@ static void negotiate_slave_wake(void *unused)
         if (header && (!z72_slave_peer_wake_supported(header) || z72_slave_peer_notify())) break;
         if (attempt!=199u) ((void (*)(z72_u32))0x103dc539u)(100u);
     }
-    for (;;) ((void (*)(void))0x101045f1u)(); /* tk_ext_tsk */
+    z72_native_task_exit();
 }
 
 static z72_u32 dispatch_live_key(z72_u32 key,z72_u32 a,z72_u32 b,z72_u32 c)
