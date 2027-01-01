@@ -61,6 +61,7 @@ class _Camera:
         endpoints = [item.bEndpointAddress for item in interface if item.bmAttributes & 3 == 2]
         self.input = next(address for address in endpoints if address & 0x80)
         self.output = next(address for address in endpoints if not address & 0x80)
+        self.packet = next(item.wMaxPacketSize for item in interface if item.bEndpointAddress == self.output)
         self.util.claim_interface(self.device, self.interface)
 
     def container(self):
@@ -99,6 +100,8 @@ class _Camera:
             packet = CONTAINER.pack(CONTAINER.size + len(data_out), 2, opcode, transaction) + data_out
             if self.device.write(self.output, packet, timeout=3500) != len(packet):
                 raise RuntimeError('Incomplete USB data write.')
+            if len(packet) % self.packet == 0:
+                self.device.write(self.output, b'', timeout=3500)  # A full last packet does not end the data.
         kind, code, received, payload = self.container()
         data = None
         if kind == 2 and data_in and code == opcode and received == transaction:
