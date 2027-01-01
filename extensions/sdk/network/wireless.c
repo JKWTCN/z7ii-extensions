@@ -69,6 +69,22 @@ int z72_wireless_acquire(struct z72_buffer *buffer,u32 bytes,u32 keep)
     return 0;
 }
 
+/* The ARM926 caches only its own image. From the shared window, code runs
+ * about five times slower. Its page table leaves 0x10000000-0x1fffffff
+ * unmapped: use it for a cached view of the files that build_modules.py
+ * lists, so far AirDrop, lwIP and BearSSL. Their variables have to be used
+ * through this view only, so the build marks every pointer into these files.
+ * The attributes are those of the ARM926's own image. */
+enum { AUX_PAGE_TABLE=0xb11f8000u, AUX_VIEW_MASK=0x1fffffffu, AUX_CACHED=0xc1eu };
+static u32 cached_view(void)
+{
+    const u32 first=(u32)wifi_aux>>20,last=((u32)wifi_aux+WIFI_AUX_BYTES-1u)>>20;
+    for (u32 section=first;section<=last;++section)
+        WORD(AUX_PAGE_TABLE+4u*(section&(AUX_VIEW_MASK>>20)))=section<<20|AUX_CACHED;
+    __asm__ volatile("dsb sy" ::: "memory");
+    return (u32)wifi_aux&AUX_VIEW_MASK;
+}
+
 static void install(void)
 {
     if (!CALL(0x104a1385u,u32,void)()) return;
@@ -84,8 +100,9 @@ static void install(void)
     }
     for (u32 i=0;i<WIFI_AUX_IMAGE_BYTES;++i) wifi_aux[i]=wifi_aux_blob[i];
     for (u32 i=WIFI_AUX_IMAGE_BYTES;i<WIFI_AUX_BYTES;++i) wifi_aux[i]=0;
+    const u32 view[2]={(u32)wifi_aux,cached_view()};
     for (u32 i=0;i<WIFI_AUX_RELOCATION_COUNT;++i)
-        *(u32 *)(wifi_aux+wifi_aux_relocations[i])+=(u32)wifi_aux;
+        *(u32 *)(wifi_aux+(wifi_aux_relocations[i]&~1u))+=view[wifi_aux_relocations[i]&1u];
     WORD((u32)wifi_aux+WIFI_AUX_CONTROL_OFFSET)=Z72_WIFI_REGION_BODY;
     CALL(0x1034f9edu,void,void *,u32)(wifi_aux,WIFI_AUX_BYTES);
     for (u32 i=0;i<count;++i) WORD(routes[i].address)=((u32)wifi_aux+routes[i].offset)|1u;

@@ -14,6 +14,12 @@ struct z72_ptp_operation {
     void (*disconnect)(void);
 };
 
-enum { Z72_PTP_AF, Z72_PTP_LOG, Z72_PTP_CLIENTS };
+enum {
+    Z72_PTP_AF, Z72_PTP_LOG,
+#ifdef Z72_AIRDROP_CONSOLE
+    Z72_PTP_AIRDROP,
+#endif
+    Z72_PTP_CLIENTS
+};
 int z72_ptp_register(z72_u32 slot,const struct z72_ptp_operation *operation);
 #endif

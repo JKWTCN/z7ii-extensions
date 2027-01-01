@@ -23,5 +23,10 @@ int mta_photo_selectable(u32 id);
 int mta_photo_open(struct mta_photo_file *photo,u32 id,char name[MTA_SEND_NAME_BYTES+1]);
 int mta_photo_read_chunk(struct mta_photo_file *photo,void *buffer,u32 capacity,u32 bytes);
 int mta_photo_close(struct mta_photo_file *photo);
+/* AirDrop sends movies too, and either file of a RAW+JPEG pair. The formats
+ * are bit 0 for a JPEG and bit 1 for a NEF. */
+int mta_still_formats(u32 id);
+int mta_media_selectable(u32 id,int raw);
+int mta_media_open(struct mta_photo_file *photo,u32 id,char name[MTA_SEND_NAME_BYTES+1],int raw);
 
 #endif

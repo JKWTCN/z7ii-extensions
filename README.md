@@ -165,6 +165,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [筛选的播放](docs/filtered-playback.md)   | 按保护状态、影像类型、评级和日期筛选全屏及缩略图播放                                   |
 | [浏览器相册](docs/browser-gallery.md)     | 浏览 CFexpress／XQD 和 SD 照片，按卡槽、星级、保护状态和日期筛选，下载 JPG／NEF 原文件 |
 | [安卓互传](docs/android-transfer.md) | 在回放 i 菜单发送单张 JPEG，或在设定菜单多选，用手机系统互传接收原图 |
+| [隔空投送](docs/airdrop.md) | 在回放 i 菜单发送单个文件，或在设定菜单多选，把 JPG／NEF 和视频原文件直接发送到附近的苹果设备 |
 | [FTP 上传](docs/ftp-upload.md)            | 在同一六宫格勾选两张卡的照片和视频，批量上传，支持 4 MiB 发送缓冲                      |
 | [Wi-Fi 设置](docs/wifi-settings.md)       | 选择地区和 80 MHz 热点开关，支持连接 5 GHz 网络和创建 Wi-Fi 5 热点                     |
 

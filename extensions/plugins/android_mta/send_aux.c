@@ -2,6 +2,7 @@
 #include "send_gatt.h"
 #include "send_ipc.h"
 #include "send_job.h"
+#include "airdrop.h"
 
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
@@ -138,7 +139,11 @@ u32 mta_sender_scan_start(u32 event,const u32 *request)
     } task={2,0,0,(u32)worker,10,0,sizeof(stack),(u32)stack};
     u32 status=1;
     u32 failure=SEND_ERR_BLE;
-    if (mta_send_scan_start()) {
+    if (mta_sender_request.airdrop) {
+        progress(SEND_SCANNING);
+        if (airdrop_job_start()) status=0;
+        else failure=SEND_ERR_RADIO;
+    } else if (mta_send_scan_start()) {
         progress(SEND_SCANNING);
         if (CALL(0xb10a6d40u,int,const void *)(&task)>0) status=0;
         else failure=mta_send_scan_stop() ? SEND_ERR_RADIO : MTA_SEND_STOP_FAILED;

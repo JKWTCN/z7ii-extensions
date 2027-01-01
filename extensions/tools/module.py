@@ -22,6 +22,12 @@ def seal(data):
     return bytes(data)
 
 
+def section_name(data, sections, index):
+    names = sections[struct.unpack_from('<H', data, 50)[0]]
+    start = names[4] + sections[index][0]
+    return data[start:data.index(b'\0', start)].decode()
+
+
 def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
     if data[:7] != b'\x7fELF\x01\x01\x01' or struct.unpack_from('<H', data, 18)[0] != 40:
         raise ValueError('Expected little-endian ELF32 ARM')
@@ -53,12 +59,14 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
             if addr + size > image_size:
                 raise ValueError('Allocated section outside image')
             image[addr:addr + size] = data[off:off + size]
-    relocations = []
+    relocations, cached = [], set()
+    cached_sections = {index for index in range(count) if section_name(data, sections, index).startswith('.cached')}
     # Relative code/data references are already resolved by the linker.
     relative = {0, 3, 10, 25, 26, 28, 29, 30, 42, 45, 46, 49, 50, 51}
     for section in sections:
         if section[1] != 9 or not sections[section[7]][2] & 2:
             continue
+        table = sections[section[6]][4]
         for off in range(section[4], section[4] + section[5], 8):
             address, info = struct.unpack_from('<II', data, off)
             kind = info & 255
@@ -69,6 +77,9 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
                 if value >= memory_size:
                     raise ValueError('Absolute pointer outside module')
                 relocations.append(address)
+                target, = struct.unpack_from('<H', data, table + 16 * (info >> 8) + 14)
+                if target in cached_sections:
+                    cached.add(address)
             elif kind not in relative:
                 raise ValueError(f'Unsupported ARM relocation {kind} at {address:#x}')
     relocations.sort()
@@ -82,12 +93,12 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
                          memory_size - image_size, entry & ~1, len(relocations), 0, *([0] * 7))
     packed = seal(header + image + b''.join(struct.pack('<I', off) for off in relocations))
     return packed, dict(image_bytes=image_size, bss_bytes=memory_size - image_size,
-                        entry_offset=entry & ~1, relocations=relocations,
+                        entry_offset=entry & ~1, relocations=relocations, cached=cached,
                         symbols={k: v for k, v in symbols.items() if k and not k.startswith('$')})
 
 
 def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", include_dirs=(), defines=(),
-          target_cpu=None, check_sources=None, keep=(), source_flags=(), max_memory=MAX_MEMORY,
+          target_cpu=None, check_sources=None, keep=(), source_flags=(), cached_sources=(), max_memory=MAX_MEMORY,
           elf_output=None):
     if slave:
         include_dirs = (*include_dirs, ROOT / 'sdk/abi')
@@ -107,12 +118,14 @@ def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", includ
         flags_by_source = dict(source_flags)
         objects = []
         for index, unit in enumerate(sources):
-            obj = Path(folder) / f'module-{index}.o'
-            subprocess.run([*compiler, *flags_by_source.get(unit, ()), '-c', unit, '-o', obj], check=True)
+            obj = f'{"cached" if unit in cached_sources else "module"}-{index}.o'  # module.ld tells them apart.
+            subprocess.run([*compiler, *flags_by_source.get(unit, ()), '-c', unit, '-o', Path(folder) / obj],
+                           check=True)
             objects.append(obj)
         roots = ('--gc-sections', *(f'--undefined={symbol}' for symbol in keep)) if keep else ()
-        subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld', '-T', sdk_dir / 'module.ld',
-                        '--emit-relocs', '--no-undefined', *roots, *objects, '-o', elf], check=True)
+        # Full paths of all objects can exceed the command length limit of Windows.
+        subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld', '-T', Path(sdk_dir, 'module.ld').resolve(),
+                        '--emit-relocs', '--no-undefined', *roots, *objects, '-o', elf], check=True, cwd=folder)
         elf_data = elf.read_bytes()
         result = from_elf(elf_data, slave=slave, max_memory=max_memory)
         if elf_output is not None:

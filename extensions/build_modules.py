@@ -7,9 +7,9 @@ import tempfile
 import zlib
 
 if __package__:
-    from .tools import inline_hooks, module, module_registry, wifi_aux
+    from .tools import airdrop_chip, airdrop_lwip, inline_hooks, module, module_registry, wifi_aux
 else:
-    from tools import inline_hooks, module, module_registry, wifi_aux
+    from tools import airdrop_chip, airdrop_lwip, inline_hooks, module, module_registry, wifi_aux
 
 EXTENSIONS = Path(__file__).resolve().parent
 SDK = EXTENSIONS / "sdk"
@@ -179,7 +179,8 @@ FEATURES = {
     "z72_ftp_upload": ("ftp_upload/service.c", "ftp_upload/settings.c", "ftp_upload/menu.c",
                       "ftp_upload/keyboard.c"),
     "z72_android_mta_send": ("android_mta/send_main.c", "android_mta/send_menu.c",
-                             "android_mta/send_photo.c", "android_mta/send_peer.c", "android_mta/send_record.c"),
+                             "android_mta/send_photo.c", "android_mta/send_peer.c", "android_mta/send_record.c",
+                             "android_mta/airdrop_wlan.c", "android_mta/airdrop_records.c"),
     "z72_browser_gallery": ("browser_gallery/service.c", "browser_gallery/preview.c",
                             "browser_gallery/settings.c", "browser_gallery/menu.c"),
     "z72_subject_tracking": ("subject_tracking/tracking.c",),
@@ -219,6 +220,12 @@ FAVORITE_ALIASES = {
     "z72_release_mode": "z72_operation_improvements",
     "z72_control_panel_battery": "z72_operation_improvements",
 }
+
+# The AirDrop sender on the wireless processor. It shares the photo and TLS
+# code of the Android sender.
+AIRDROP_AUXILIARY = tuple(f"android_mta/{name}.c" for name in (
+    "airdrop_job", "airdrop_radio", "awdl_link", "awdl_session", "awdl_sync", "awdl_data", "awdl_frame", "awdl_tcp",
+    "airdrop_mdns", "airdrop_sender", "airdrop_http", "airdrop_tls", "airdrop_wire", "airdrop_plist", "airdrop_tcp"))
 
 AUXILIARY = {
     "z72_android_mta_send": ("android_mta/send_aux.c", None,
@@ -271,24 +278,35 @@ def build_wireless(directory):
                    ("session.c", "send_scan.c", "send_gatt.c", "send_gatt_read.c", "group_owner.c",
                     "send_job.c", "send_tls.c", "send_wire.c"))
     sources.extend((runtime / "runtime.c", runtime / "arm926.S"))
-    sources.extend(sorted((bearssl / "src").glob("*/*.c")))
+    tcp, tcp_includes = airdrop_lwip.extract(directory)
+    includes += (*tcp_includes, directory)
+    (directory / "airdrop_chip_patch.h").write_text(airdrop_chip.header(), encoding="ascii")
+    # AirDrop is too slow without the wireless processor's caches. Everything
+    # else keeps its uncached addresses. Variables of these files must not be
+    # shared with another processor or with hardware.
+    cached = (*sorted((bearssl / "src").glob("*/*.c")), *(plugins / name for name in AIRDROP_AUXILIARY), *tcp)
+    sources.extend(cached)
+    symbols = (*(name for _, _, names in units for name in names), "airdrop_radio_state")
     keep = ("wifi_aux_ap", "wifi_aux_sta", "wifi_aux_init", "wifi_aux_radio_stop", "wifi_aux_ap_stop",
-            "wifi_aux_control", "wifi_aux_services_enabled", *(name for _, _, names in units for name in names))
+            "wifi_aux_control", "wifi_aux_services_enabled", *symbols)
     image, report = wifi_aux.build(SDK / "network/wireless_aux.c", *sources,
-                                   registry, sdk_dir=SDK, include_dirs=includes, defines=defines, keep=keep)
+                                   registry, sdk_dir=SDK, include_dirs=includes, defines=defines, keep=keep,
+                                   cached_sources=cached)
     (directory / "wireless_aux_blob.h").write_text(wifi_aux.header(image, report), encoding="ascii")
     # Match the bit positions consumed by the auxiliary notification loop.
     mask = " | ".join(f"(z72_feature_active({name[4:]}) << {index})"
                       for index, name in enumerate(name for name, (_, client, _) in AUXILIARY.items()
                                                    if client and name in FEATURES))
     exports = f"#define Z72_AUX_CLIENT_MASK ({mask or '0'})\n"
-    exports += "".join(f'#define Z72_AUX_{name.upper()} {report["symbols"][name]}u\n'
-                      for _, _, names in units for name in names)
+    exports += "".join(f'#define Z72_AUX_{name.upper()} {report["symbols"][name]}u\n' for name in symbols)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, airdrop_console=False):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
+    if airdrop_console:
+        sources.append(EXTENSIONS / "plugins/android_mta/airdrop_usb.c")
+        defines = (*defines, "Z72_AIRDROP_CONSOLE")
     if "z72_pixel_merge" in FEATURES:
         defines = (*defines, "Z72_PIXEL_MERGE_PEER")
     if menu_scroll_trace:
@@ -337,6 +355,7 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=includes,
                             defines=defines, check_sources=inline_hooks.check, max_memory=MAIN_CARD_MEMORY,
                             source_flags=((record_source, ("-mcpu=cortex-a7", "-O3")),
+                                          (feature / "airdrop_records.c", ("-mcpu=cortex-a7", "-O3")),
                                           # The full-size playback copy of a merge encodes 45 MP.
                                           *((unit, ("-O3",)) for unit in sources
                                             if Path(unit).name in ("proxy.c", "dcf_jpeg.c")),
@@ -352,11 +371,13 @@ def main():
     parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
     parser.add_argument("--menu-scroll-trace", action="store_true",
                         help="Test builds only: log menu scrolling to CSV on the module SD card")
+    parser.add_argument("--airdrop-console", action="store_true",
+                        help="Test builds only: let a trusted computer start AirDrop jobs over USB")
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build(menu_scroll_trace=args.menu_scroll_trace)
+        image, report = build(menu_scroll_trace=args.menu_scroll_trace, airdrop_console=args.airdrop_console)
     except inline_hooks.HookConflict as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:
