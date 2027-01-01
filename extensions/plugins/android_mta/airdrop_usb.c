@@ -17,16 +17,17 @@ static void respond(const u32 *packet,u32 code,u32 phase)
     CALL(0x1063c4fdu,void,const u32 *,u32,u32,const void *,u32)(packet,code,0,0,phase);
 }
 
-/* STATUS, or RUN with kind | channel<<8 (0 lets the camera choose), seconds,
- * receiver name hash and a token that identifies this job in its report. */
+/* STATUS, or RUN with kind | channel<<8 (0 lets the camera choose), seconds or
+ * the number of photos, receiver name hash and a token that identifies this
+ * job in its report. */
 static int prepare(u32 context,const u32 *packet)
 {
     (void)context;
-    const u32 kind=packet[4]&255u,channel=packet[4]>>8,seconds=packet[5];
+    const u32 kind=packet[4]&255u,channel=packet[4]>>8,amount=packet[5];
     if (packet[0]==16 && packet[3]==STATUS) return 1;
     if (packet[0]==32 && packet[3]==RUN && kind>=AIRDROP_SEND && kind<=AIRDROP_ANNOUNCE &&
-        (!channel || channel==6 || channel==44 || channel==149) && packet[7] &&
-        (kind==AIRDROP_SEND ? !!packet[6] : seconds && seconds<=60)) return 1;
+        (!channel || channel==6 || channel==44 || channel==149) && packet[7] && amount &&
+        (kind==AIRDROP_SEND ? packet[6] && amount<=MTA_SEND_FILES : amount<=60)) return 1;
     respond(packet,PTP_BAD_PARAMETER,2);
     return 0;
 }
@@ -36,7 +37,10 @@ static int execute(u32 context,const u32 *packet)
     (void)context;
     static _Alignas(64) u32 reply[16];
     if (packet[3]==RUN) {
-        const struct mta_airdrop_test test={packet[4]&255u,packet[4]>>8,packet[5],packet[6],packet[7]};
+        const u32 kind=packet[4]&255u;
+        const struct mta_airdrop_test test={
+            kind,packet[4]>>8,packet[5],kind==AIRDROP_SEND ? packet[5] : 1u,packet[6],packet[7]
+        };
         if (!mta_airdrop_test(&test)) {
             respond(packet,PTP_BUSY,2);
             return 1;

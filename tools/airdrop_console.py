@@ -22,7 +22,9 @@ KINDS = {'send': 1, 'listen': 2, 'announce': 3}
 DONE = 7                # SEND_DONE in send_ipc.h
 NAME_BYTES = 16         # MTA_PEER_NAME_BYTES
 STARTUP = 12            # Quiet USB, then radio power, start and stop.
-SENDING = 130           # Search, up to 60 s to accept, and 10 MB at a quarter of the usual speed.
+ACCEPTING = 90          # Search, and up to 60 s to accept.
+SENDING = 40            # A photo of 10 MB at a quarter of the usual speed.
+PHOTOS = 16             # MTA_SEND_FILES in send_ipc.h
 
 
 def shown_name(name):
@@ -67,11 +69,11 @@ def run(args):
             return request(camera, STATUS)
     token = secrets.randbelow(0xffffffff) + 1
     receiver = crc32(shown_name(args.to)) if args.kind == 'send' else 0
-    seconds = 0 if args.kind == 'send' else args.seconds
+    amount = args.photos if args.kind == 'send' else args.seconds
     with Camera() as camera:
         if request(camera, STATUS)['phase'] != DONE:
             raise RuntimeError('A transfer is running on the camera.')
-        request(camera, RUN, KINDS[args.kind] | args.channel << 8, seconds, receiver, token)
+        request(camera, RUN, KINDS[args.kind] | args.channel << 8, amount, receiver, token)
     print(f'Started. Checking in {args.wait} s.', file=sys.stderr, flush=True)
     time.sleep(args.wait)
     with Camera() as camera:
@@ -86,19 +88,22 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('kind', choices=('status', *KINDS),
-                        help='listen and announce only test the radio. send transfers one photo.')
+                        help='listen and announce only test the radio. send transfers photos.')
     parser.add_argument('--channel', type=int, choices=(6, 44, 149), default=0, help='Default: the camera chooses.')
     parser.add_argument('--seconds', type=int, default=3, help='Radio time for listen and announce (1-60).')
+    parser.add_argument('--photos', type=int, default=1, help=f'How many to send, the newest first (1-{PHOTOS}).')
     parser.add_argument('--to', help="Receiver's name for send. Default: this Mac's name.")
     parser.add_argument('--wait', type=int, help='Seconds before reading the results. This ends a running test.')
     args = parser.parse_args()
     if not 1 <= args.seconds <= 60:
         parser.error('--seconds must be 1 to 60.')
+    if not 1 <= args.photos <= PHOTOS:
+        parser.error(f'--photos must be 1 to {PHOTOS}.')
     if args.kind == 'send' and not args.to:
         args.to = subprocess.run(['scutil', '--get', 'ComputerName'], check=True, capture_output=True,
                                  text=True).stdout.rstrip('\n')
     if args.wait is None:
-        args.wait = SENDING if args.kind == 'send' else args.seconds + STARTUP
+        args.wait = ACCEPTING + SENDING * args.photos if args.kind == 'send' else args.seconds + STARTUP
     try:
         with usb_operation(f'AirDrop {args.kind}'):
             result = run(args)

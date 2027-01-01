@@ -8,25 +8,31 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 
 ### 已测试的范围
 
-一台搭配 `C 1.70` 的 Z 7 II，一台 macOS 27.3.1 的 Mac，一张 10,642,100 字节的 JPEG 原图。除 iPhone 外，测试均由 USB 启动。
+一台搭配 `C 1.70` 的 Z 7 II，一台 macOS 27.3.1 的 Mac，一部 iPhone，均发送 JPEG 原图。除 iPhone 外，测试均由 USB 启动。
 
 当前版本：
 
 | 测试 | 结果 |
 | --- | --- |
-| 发送到 Mac 上的测试接收程序，由相机选择信道（149），ChaCha20 加密 | 两次分别用时 7.4 秒和 7.3 秒，约 1.4 MB/s。收到的文件与卡上原图 SHA‑256 一致。 |
-| 同上，AES 加密 | 12.8 秒，831 kB/s。SHA‑256 一致。 |
+| 发送一张照片（10.6 MB）到 Mac 上的测试接收程序，由相机选择信道（149），ChaCha20 加密 | 两次分别用时 10.3 秒和 9.5 秒，1.0–1.1 MB/s |
+| 一次发送 5 张照片（49.7 MB） | 两次分别用时 45.8 秒和 49.0 秒，1.0–1.1 MB/s |
+| 一次发送 16 张照片（223 MB） | 205 秒，1.1 MB/s |
+| 在传输中途停止，以及在对方接受之前停止 | 测试接收程序在 0.4 秒内得知连接已结束。Mac 自带的隔空投送在 20 毫秒内自行取消了请求。 |
+| 在回放中用相机菜单发送一张照片到 iPhone | 文件已送达，未记录用时 |
 | 查找 Mac 自带的隔空投送，不发送文件 | 4 次都找到，其中一次是相机刚重启之后 |
 
-较早的版本，发送速度约为 90 kB/s：
+全部 16 张照片的 SHA‑256 都与卡上原图一致。由 USB 启动的测试期间，实时取景一直在运行，占用了主处理器约一半的时间。
+
+较早的版本：
 
 | 测试 | 结果 |
 | --- | --- |
 | 相机在信道 44 发送 AWDL 广播，用 ESP32‑C5 计数 | 发送 95 帧，收到 95 帧 |
 | 发送到 Mac 自带的隔空投送，信道 149 | 117.8 秒。Mac 弹出接收提示，接受后系统报告传输成功。 |
 | 从相机菜单发送到一部 iPhone | 文件已送达，未记录用时。 |
+| 以较高的优先级加密，发送一张照片到 Mac 上的测试接收程序 | ChaCha20 用时 7.4 秒和 7.3 秒，AES 用时 12.8 秒。但在实时取景运行时用 AES 连续加密 5 张照片，相机崩溃，因此降低了优先级。 |
 
-尚未测试：用当前版本发送到 iPhone 或 Mac 自带的隔空投送、iPad、在信道 44 或 6 上完成整个传输、一次发送多个文件、NEF 和视频。加入隔空投送后，安卓互传、FTP 上传和浏览器相册也没有重新进行实机测试。
+尚未测试：降低优先级之后的 AES 加密、一次向 iPhone 发送多张照片、用当前版本把文件完整发送到 Mac 自带的隔空投送、iPad、在信道 44 或 6 上完成整个传输、NEF 和视频。加入隔空投送后，安卓互传、FTP 上传和浏览器相册也没有重新进行实机测试。
 
 ### 发送步骤
 
@@ -39,8 +45,8 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 1. **唤醒接收端。** Mac 只在听到发送方的蓝牙消息时才提供隔空投送服务，消息停止约 30 秒后就会关闭。相机启动尼康自带的蓝牙，在整个任务期间重复发送这条消息。其他设备无法通过它连接相机。
 2. **AWDL。** 苹果设备之间使用 AWDL 通信，相机的 Wi‑Fi 芯片（CYW43455）本身不支持。尼康每次启动 Wi‑Fi 时，都会从内存把固件上传到芯片。扩展在上传前修改内存中的这份固件，上传后立即还原。修改后的芯片会把收到的 AWDL 帧交给驱动，并能发送扩展生成的帧。芯片断电后修改即失效，不写入闪存。
 3. **查找接收设备。** 相机以 AWDL 设备的身份广播自己，通过 Bonjour 查找隔空投送服务，并向每台设备询问名称。
-4. **发送。** 连接使用 IPv6、TCP 和 TLS 1.2。相机先请求对方同意，再把原文件打包成一个归档发送。主处理器负责读取和加密，无线处理器负责发送。相机优先提供 ChaCha20，因为它的加密速度是 AES 的三倍以上。
-5. **恢复。** 任务结束后，相机恢复并核对信道、芯片接收模式和驱动回调，然后关闭 Wi‑Fi 和蓝牙。如果恢复失败，重启相机之前不再接受新任务。
+4. **发送。** 连接使用 IPv6、TCP 和 TLS 1.2。相机先请求对方同意，再把原文件打包成一个归档发送。主处理器负责读取和加密，无线处理器负责发送。相机优先提供 ChaCha20，因为它的加密速度是 AES 的三倍以上。密钥所用的随机数来自相机的蓝牙控制器，与安卓互传相同。
+5. **结束。** 任务取消或失败时，相机先通知接收设备连接已结束，对方因此不会一直等待剩余的文件。然后相机恢复并核对信道、芯片接收模式和驱动回调，再关闭 Wi‑Fi 和蓝牙。如果恢复失败，重启相机之前不再接受新任务。
 
 ### macOS 27.3.1 的要求
 
@@ -53,8 +59,9 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 ### 对其他功能的影响
 
 - 隔空投送有自己的线程，只在发送时运行。安卓互传的流程与原来相同，仍只发送 JPEG。
+- 在主处理器上，隔空投送线程的优先级低于尼康自己的所有线程，因此加密不会抢占实时取景和菜单。实时取景运行时，发送速度会相应降低。
 - 无线处理器默认不缓存扩展的代码，隔空投送因此会太慢。扩展为隔空投送、lwIP 和 BearSSL 增加了一个带缓存的地址窗口。FTP 上传、浏览器相册和 Wi‑Fi 设置不使用这个窗口，运行方式与原来相同。安卓互传与隔空投送共用 BearSSL，因此它的部分加密代码也会从这个窗口运行。
-- 无线模块占用的共享内存从 1.10 MB 增加到 1.71 MB，在开机时分配。主功能镜像增大约 97 KB。
+- 无线模块占用的共享内存从 1.10 MB 增加到 1.71 MB，在开机时分配。主功能镜像增大约 98 KB。
 
 ### 限制
 
@@ -94,7 +101,7 @@ python3 -B tools/z72_dev.py usb-run --task airdrop --expect PACKAGE_ID -- python
 python3 -B tools/z72_dev.py restart
 ```
 
-`send` 默认发送到运行命令的这台 Mac，照片为回放中显示的 JPEG，没有时使用卡上最后一张。`listen` 和 `announce` 只测试无线收发。任务在工具关闭 USB 会话后开始，任何程序打开新会话都会中止任务。请先退出「预览」「照片」「图像捕捉」等会访问相机的程序。[试用包的部署和回退](developer-mode.md)
+`send` 默认发送到运行命令的这台 Mac，照片为回放中显示的 JPEG，没有时使用卡上最后一张。`--photos 5` 一次发送 5 张，依次补上卡上最新的 JPEG，最多 16 张。`listen` 和 `announce` 只测试无线收发。任务在工具关闭 USB 会话后开始，任何程序打开新会话都会中止任务。请先退出「预览」「照片」「图像捕捉」等会访问相机的程序。[试用包的部署和回退](developer-mode.md)
 
 结果中 `outcome` 为 0 表示成功，`radio_restored` 为 1 表示无线设置已全部恢复。
 
@@ -103,6 +110,7 @@ python3 -B tools/z72_dev.py restart
 - **原厂芯片固件的事件、计数器和驱动回调。** 未开启监听模式时，射频硬件直接丢弃 AWDL 帧，芯片固件也看不到。
 - **仅开启监听模式。** 帧能到达驱动，但驱动把前面的接收状态当作以太网头，因无法识别而丢弃。
 - **用尼康的配对模式启动蓝牙。** 连接 USB 时会被拒绝。
+- **只使用 Wi‑Fi 芯片的随机数。** 它的数值与前面的数值关联过强。在 16,384 个 32 位数中，有 94 个与之前的重复，真正的随机数几乎不会重复。现在这些数值只混入蓝牙控制器的随机数中。
 
 协议资料来自 [Owly](https://github.com/t4t5/owly/blob/main/docs/SPEC.md)、[Samara](https://github.com/TurcanS/samara/blob/main/docs/PROTOCOL.md)、[OpenDrop](https://github.com/seemoo-lab/opendrop) 和 [OWL](https://github.com/seemoo-lab/owl)，没有使用它们的代码。
 
@@ -112,25 +120,31 @@ The Z 7II can send original files straight to AirDrop on a nearby Apple device, 
 
 ### What has been tested
 
-One Z 7II with `C 1.70`, one Mac with macOS 27.3.1 and one original JPEG of 10,642,100 bytes. All tests except the one with an iPhone were started over USB.
+One Z 7II with `C 1.70`, one Mac with macOS 27.3.1 and one iPhone, always with original JPEGs. All tests except those with the iPhone were started over USB.
 
 The current version:
 
 | Test | Result |
 | --- | --- |
-| Send to a test receiver on the Mac, channel chosen by the camera (149), encrypted with ChaCha20 | 7.4 s and 7.3 s in two runs, about 1.4 MB/s. The received file had the same SHA‑256 as the original on the card. |
-| The same with AES | 12.8 s, 831 kB/s. Same SHA‑256. |
+| Send one photo (10.6 MB) to a test receiver on the Mac, channel chosen by the camera (149), encrypted with ChaCha20 | 10.3 s and 9.5 s in two runs, 1.0–1.1 MB/s |
+| Send five photos at once (49.7 MB) | 45.8 s and 49.0 s in two runs, 1.0–1.1 MB/s |
+| Send 16 photos at once (223 MB) | 205 s, 1.1 MB/s |
+| Stop in the middle of a transfer, and before the other device has accepted | The test receiver learned within 0.4 s that the connection was over. The Mac’s own AirDrop cancelled its request by itself within 20 ms. |
+| Send one photo to an iPhone from the camera’s menu in playback | The file arrived. The time was not recorded. |
 | Search for the Mac’s own AirDrop without sending a file | Found in all 4 searches, one of them right after a restart of the camera |
 
-An earlier version, which sent at about 90 kB/s:
+All 16 photos had the same SHA‑256 as the originals on the card. During tests started over USB, live view keeps running and takes about half of the main processor’s time.
+
+Earlier versions:
 
 | Test | Result |
 | --- | --- |
 | Announce the camera on channel 44 and count with an ESP32‑C5 | 95 frames sent, 95 received |
 | Send to the Mac’s own AirDrop, channel 149 | 117.8 s. The Mac asked for consent and, once accepted, reported a successful transfer. |
 | Send to an iPhone from the camera’s menu | The file arrived. The time was not recorded. |
+| Encrypt at a higher priority, one photo to the test receiver on the Mac | 7.4 s and 7.3 s with ChaCha20, 12.8 s with AES. With live view running, encrypting five photos with AES crashed the camera, so the priority was lowered. |
 
-Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop, iPad, a complete transfer on channel 44 or 6, several files at once, NEF and video. Android transfer, FTP upload and the browser gallery have not been tested again on a camera since AirDrop was added.
+Not tested yet: AES at the lower priority, several photos at once to an iPhone, a complete transfer to a Mac’s own AirDrop with the current version, iPad, a complete transfer on channel 44 or 6, NEF and video. Android transfer, FTP upload and the browser gallery have not been tested again on a camera since AirDrop was added.
 
 ### How to send
 
@@ -143,8 +157,8 @@ Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop
 1. **Wake the receiver.** A Mac only offers its AirDrop service while it hears a sender’s Bluetooth message, and for about 30 seconds after the last one. The camera starts Nikon’s own Bluetooth and repeats that message for the whole job. Nobody can connect to the camera through it.
 2. **AWDL.** Apple devices talk to each other over AWDL, which the camera’s Wi‑Fi chip (CYW43455) does not support by itself. Nikon uploads the chip’s firmware from RAM each time Wi‑Fi starts. The extension changes that copy just before the upload and restores it right afterwards. The changed chip hands received AWDL frames to the driver and can send frames that the extension builds. The change is gone once the chip loses power. Nothing is written to flash.
 3. **Find receivers.** The camera announces itself as an AWDL device, looks for AirDrop services through Bonjour and asks each device for its name.
-4. **Send.** The connection uses IPv6, TCP and TLS 1.2. The camera asks for consent first, then sends the original files as one archive. The main processor reads and encrypts them, and the wireless processor sends them. The camera offers ChaCha20 first, which it encrypts more than three times as fast as AES.
-5. **Clean up.** The camera restores and checks the channel, the chip’s receive mode and the driver callback, then turns Wi‑Fi and Bluetooth off. If that fails, it refuses further jobs until it is restarted.
+4. **Send.** The connection uses IPv6, TCP and TLS 1.2. The camera asks for consent first, then sends the original files as one archive. The main processor reads and encrypts them, and the wireless processor sends them. The camera offers ChaCha20 first, which it encrypts more than three times as fast as AES. The random numbers for the keys come from the camera’s Bluetooth controller, as in Android transfer.
+5. **Finish.** If a transfer is cancelled or fails, the camera first tells the receiver that the connection is over, so that the other device does not keep waiting for the rest. It then restores and checks the channel, the chip’s receive mode and the driver callback, and turns Wi‑Fi and Bluetooth off. If that fails, it refuses further jobs until it is restarted.
 
 ### What macOS 27.3.1 expects
 
@@ -157,8 +171,9 @@ Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop
 ### Effect on other features
 
 - AirDrop has its own thread, which only runs while it sends. Android transfer works as before and still sends JPEG files only.
+- On the main processor, the AirDrop thread has a lower priority than all of Nikon’s own threads, so encryption takes no time away from live view or the menus. Transfers are slower while live view is running.
 - The wireless processor does not cache the extension’s code by default, which would make AirDrop too slow. AirDrop, lwIP and BearSSL therefore run from an extra address window that is cached. FTP upload, the browser gallery and the Wi‑Fi settings do not use this window and run as before. Android transfer shares BearSSL with AirDrop, so part of its encryption code runs from this window too.
-- The wireless module takes 1.71 MB of shared memory instead of 1.10 MB, allocated when the camera starts. The main feature image is about 97 KB larger.
+- The wireless module takes 1.71 MB of shared memory instead of 1.10 MB, allocated when the camera starts. The main feature image is about 98 KB larger.
 
 ### Limits
 
@@ -198,7 +213,7 @@ python3 -B tools/z72_dev.py usb-run --task airdrop --expect PACKAGE_ID -- python
 python3 -B tools/z72_dev.py restart
 ```
 
-By default, `send` goes to the Mac that runs the command. It sends the JPEG shown in playback, or else the last one on the card. `listen` and `announce` only test the radio. A job starts once the tool has closed its USB session, and stops when any program opens a new one. Quit programs that access the camera first, such as Preview, Photos or Image Capture. [Deploying and leaving a trial](developer-mode.md)
+By default, `send` goes to the Mac that runs the command. It sends the JPEG shown in playback, or else the last one on the card. `--photos 5` sends five at once, adding the newest JPEGs on the card, and 16 is the maximum. `listen` and `announce` only test the radio. A job starts once the tool has closed its USB session, and stops when any program opens a new one. Quit programs that access the camera first, such as Preview, Photos or Image Capture. [Deploying and leaving a trial](developer-mode.md)
 
 In the results, `outcome` 0 means success and `radio_restored` 1 means that every radio setting was restored.
 
@@ -207,5 +222,6 @@ In the results, `outcome` 0 means success and `radio_restored` 1 means that ever
 - **Events, counters and driver callbacks with the original chip firmware.** Without monitor mode the radio hardware discards AWDL frames before the chip’s firmware sees them.
 - **Monitor mode alone.** The frames reach the driver, but it takes the receive status in front of them for an Ethernet header and discards them.
 - **Nikon’s pairing mode as a way to start Bluetooth.** The camera refuses it while a USB cable is connected.
+- **Random numbers from the Wi‑Fi chip alone.** Each value depends too much on the ones before it. Of 16,384 numbers with 32 bits, 94 repeated an earlier one, which truly random numbers almost never do. They are now only mixed in with those of the Bluetooth controller.
 
 The protocol work builds on [Owly](https://github.com/t4t5/owly/blob/main/docs/SPEC.md), [Samara](https://github.com/TurcanS/samara/blob/main/docs/PROTOCOL.md), [OpenDrop](https://github.com/seemoo-lab/opendrop) and [OWL](https://github.com/seemoo-lab/owl). None of their code is used here.

@@ -16,7 +16,7 @@ u32 mta_sender_outcome(void);
 u32 mta_sender_peers(struct mta_send_peer out[MTA_SEND_PEERS]);
 int mta_sender_holds_wifi(void);
 #ifdef Z72_AIRDROP_CONSOLE
-struct mta_airdrop_test { u32 kind,channel,seconds,receiver,token; };
+struct mta_airdrop_test { u32 kind,channel,seconds,photos,receiver,token; };
 int mta_airdrop_test(const struct mta_airdrop_test *test);
 u32 mta_airdrop_token(void);
 #endif

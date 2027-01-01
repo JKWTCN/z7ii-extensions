@@ -353,18 +353,22 @@ static u32 run_airdrop(volatile struct mta_send_request *request,volatile struct
 }
 
 #ifdef Z72_AIRDROP_CONSOLE
-/* The picture in playback, or else the newest JPEG. */
-static u32 test_photo(void)
+/* The picture in playback, then the newest JPEGs. All names in a batch must
+ * differ, but a RAW+JPEG pair has two IDs and both cards can have a number. */
+static u32 test_photos(u32 wanted)
 {
-    u32 id=mta_playback_id();
-    if (mta_photo_selectable(id)) return id;
+    u32 found=0,id=mta_playback_id();
+    if (mta_photo_selectable(id)) job_ids[found++]=id;
     struct dcim_folder folder={DCIM_SD,DCIM_FOLDER_START};
-    while (dcim_previous_card_folder(&folder)) {
+    while (found<wanted && dcim_previous_card_folder(&folder)) {
         id=0;
-        while ((id=dcim_find_media(folder.card,folder.number,id,1,0,1)))
-            if (mta_photo_selectable(id)) return id;
+        while (found<wanted && (id=dcim_find_media(folder.card,folder.number,id,1,0,1))) {
+            u32 i=0;
+            while (i<found && (((job_ids[i]^id)>>4)&0x7fffu)) ++i;
+            if (i==found && mta_photo_selectable(id)) job_ids[found++]=id;
+        }
     }
-    return 0;
+    return found;
 }
 #endif
 
@@ -423,8 +427,7 @@ static u32 run_send(void)
         return load(&request_stop) ? MTA_SEND_CANCELLED : SEND_ERR_RADIO;
 #ifdef Z72_AIRDROP_CONSOLE
     if (airdrop && airdrop_usb) {
-        job_ids[0]=airdrop==AIRDROP_SEND ? test_photo() : 0;
-        job_count=job_ids[0] ? 1 : 0;
+        job_count=airdrop==AIRDROP_SEND ? test_photos(job_count) : 0;
         if (airdrop==AIRDROP_SEND && !job_count) return SEND_ERR_PHOTO;
     }
 #endif
@@ -595,8 +598,8 @@ int mta_airdrop_test(const struct mta_airdrop_test *test)
     airdrop_seconds=test->seconds;
     airdrop_receiver=test->receiver;
     store(&airdrop_token,test->token);
-    const u32 unset=0; /* The worker selects the photo. */
-    return start_batch(test->kind,&unset,1);
+    static const u32 unset[MTA_SEND_FILES]; /* The worker selects the photos. */
+    return start_batch(test->kind,unset,test->photos);
 }
 
 u32 mta_airdrop_token(void) { return load(&airdrop_token); }
