@@ -36,9 +36,10 @@ static void map_stick(u32 address)
             u32 stick_id=*(volatile u32 *)0xb2029d2cu;
             group_key=context==2 && LOAD(grouping) && LOAD(seek_hook)==Z72_INLINE_READY &&
                 (key==UP || key==DOWN || key==LEFT || key==RIGHT);
-            u32 g=photo_group(stick_id);
-            blocked=group_key && g && (key==UP || key==DOWN) &&
-                (stick_id&~31u)==(key==UP ? LOAD(groups[g].cover) : LOAD(groups[g].last));
+            struct photo_snap snap;
+            int has_snap=photo_snapshot(stick_id,&snap);
+            blocked=group_key && has_snap && (key==UP || key==DOWN) &&
+                (stick_id&~31u)==(key==UP ? snap.cover : snap.last);
             STORE(pending,0);
             STORE(handled,0);
         }
@@ -107,22 +108,24 @@ static u32 move_picture(u32 op,u32 size,const struct move_request *request,u32 *
     STORE(handled,1);
     if (!LOAD(projected)) STORE(pending,0);
     struct move_request move=*request;
-    u32 g=photo_group(move.id);
+    struct photo_snap snap;
+    int has_snap=photo_snapshot(move.id,&snap);
     if (key==UP || key==DOWN) {
-        move.id=adjacent(move.id,g,key==DOWN);
+        move.id=adjacent(move.id,has_snap ? snap.group : 0,key==DOWN);
         move.direction=2;
         move.distance=0;
     } else {
-        if (g) move.id=(key==RIGHT ? LOAD(groups[g].last) : LOAD(groups[g].cover))|(move.id&15);
+        if (has_snap) move.id=(key==RIGHT ? snap.last : snap.cover)|(move.id&15);
         move.direction=key==RIGHT;
         move.distance=1;
     }
     u32 ok=send(op,size,&move,bytes,out);
     if (!ok || *bytes<4) return ok;
     u32 result_id=out[0];
-    u32 dest=photo_group(result_id);
-    if ((key==LEFT || key==RIGHT) && dest && (result_id&~31u)!=LOAD(groups[dest].cover)) {
-        move.id=LOAD(groups[dest].cover)|(result_id&15);
+    struct photo_snap dest_snap;
+    if ((key==LEFT || key==RIGHT) && photo_snapshot(result_id,&dest_snap) &&
+        (result_id&~31u)!=dest_snap.cover) {
+        move.id=dest_snap.cover|(result_id&15);
         move.direction=2;
         move.distance=0;
         ok=send(op,size,&move,bytes,out);

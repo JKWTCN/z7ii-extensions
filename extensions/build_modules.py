@@ -237,6 +237,37 @@ SLAVE_MODELS = (
     ("PET", "pet_af/head.c", "z72_pet_af_infer"),
 )
 
+# Hot compute TUs compiled for race-to-sleep throughput (-mcpu=cortex-a7 + -O3).
+# Verified against -Wall -Wextra -Werror, inline_hooks.check, size limits, and -fstack-usage.
+MAIN_HOT_SOURCE_FLAGS = (
+    (EXTENSIONS / "plugins/unified_af/unified_af.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/bird_af/bird_af.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/people_af/people.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/aircraft_af/detector.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/vehicle_af/detect.c", ("-mcpu=cortex-a7", "-O3")),
+    (SDK / "core/subject_af.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/core/ps_merge.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/core/ps_align.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/core/ps_dng.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/output.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/live_lut/master_grain.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/skin_softening/filter.c", ("-mcpu=cortex-a7", "-O3")),
+    # The Open Gate saturation loop uses r7 in its register list.
+    (EXTENSIONS / "plugins/movie_open_gate/movie_open_gate.c", ("-mcpu=cortex-a7", "-O3", "-fomit-frame-pointer")),
+)
+
+SLAVE_HOT_SOURCE_FLAGS = (
+    (EXTENSIONS / "plugins/bird_af/slave.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/aircraft_af/detector.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/vehicle_af/detect.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/people_af/slave.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pet_af/head.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/post_slave.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/live_lut/still_jpeg.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/core/ps_merge.c", ("-mcpu=cortex-a7", "-O3")),
+    (EXTENSIONS / "plugins/pixel_merge/core/ps_align.c", ("-mcpu=cortex-a7", "-O3")),
+)
+
 
 def favorite_key(name):
     return zlib.crc32(name.encode("ascii")) | 0x80000000
@@ -286,7 +317,7 @@ def build_wireless(directory):
                       for _, _, names in units for name in names)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, stack_usage=False):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
     if "z72_pixel_merge" in FEATURES:
@@ -336,14 +367,13 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
                             f'{{{entries}}};\n', encoding="ascii")
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=includes,
                             defines=defines, check_sources=inline_hooks.check, max_memory=MAIN_CARD_MEMORY,
+                            stack_usage=stack_usage,
                             source_flags=((record_source, ("-mcpu=cortex-a7", "-O3")),
                                           # The full-size playback copy of a merge encodes 45 MP.
                                           *((unit, ("-O3",)) for unit in sources
                                             if Path(unit).name in ("proxy.c", "dcf_jpeg.c")),
                                           (EXTENSIONS / "plugins/c_series/burst.c", ("-mcpu=cortex-a7", "-O2")),
-                                          # The Open Gate saturation loop uses r7 in its register list.
-                                          (EXTENSIONS / "plugins/movie_open_gate/movie_open_gate.c",
-                                           ("-fomit-frame-pointer",))))
+                                          *MAIN_HOT_SOURCE_FLAGS))
 
 
 def main():
@@ -373,7 +403,7 @@ def main():
         print(f"{args.slave_output} ({len(slave)} bytes, BSS {slave_report['bss_bytes']} bytes)")
 
 
-def build_slave(*, defines=("Z72_BIRD_S4",)):
+def build_slave(*, defines=("Z72_BIRD_S4",), stack_usage=False):
     plugins = EXTENSIONS / "plugins"
     with tempfile.TemporaryDirectory(prefix="z72-slave-models-") as temp:
         registry = Path(temp) / "slave_models.c"
@@ -411,7 +441,8 @@ def build_slave(*, defines=("Z72_BIRD_S4",)):
         defines = (*defines, "Z72_MTA_TLS_SLAVE")
         return module.build(SDK / "core/subject_af_slave.c", *(plugins / path for _, path, _ in SLAVE_MODELS),
                             registry, *isp_sources, slave=True, sdk_dir=SDK, include_dirs=includes,
-                            defines=("Z72_SUBJECT_AF_SLAVE", *defines), source_flags=((record_source, ("-O3",)),))
+                            defines=("Z72_SUBJECT_AF_SLAVE", *defines), stack_usage=stack_usage,
+                            source_flags=((record_source, ("-O3",)), *SLAVE_HOT_SOURCE_FLAGS))
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ u32 z72_stock_delete(u32 id,u32 mode,u32 cascade)
         tokens[count++]=observer->before(id,mode,cascade);
     }
     u32 result=DELETE_HOOKS_CALL(z72_playback_translate(0x1063f28bu),u32,u32,u32)(id,mode);
+    if (!result) z72_catalog_invalidate_counts();
     while (count) {
         --count;
         observers[count]->after(tokens[count],result);

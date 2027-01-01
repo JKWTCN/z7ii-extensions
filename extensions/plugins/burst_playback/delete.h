@@ -83,8 +83,9 @@ static int inspect_member(u32 index,u32 allowed,u32 *mask)
 
 static u32 paired_notice(u32 index,u32 peer)
 {
-    if (peer<=BURST_PEER_CONFLICT || !photo_group(peer)) return 0;
-    u32 other=photos[slot(peer&~31u)].notice;
+    struct photo_snap snap;
+    if (peer<=BURST_PEER_CONFLICT || !photo_snapshot(peer,&snap)) return 0;
+    u32 other=snap.notice;
     u32 own=LOAD(notices[index].key)|((peer&1u)^1u);
     return LOAD(capture_peer[other])==own && notices[index].press==notices[other].press ? other+1 : 0;
 }
@@ -111,32 +112,37 @@ static void retire_member(u32 index,u32 g)
 {
     u32 key=LOAD(notices[index].key);
     u32 first=LOAD(groups[g].cover),last=LOAD(groups[g].last),count=LOAD(groups[g].count);
-    STORE(confirmed[index],BURST_REMOVED);
+    u32 new_first=first,new_last=last;
     if (count==1) {
-        STORE(groups[g].cover,0);
-        STORE(groups[g].last,0);
+        new_first=0;
+        new_last=0;
     } else if (key==first || key==last) {
-        first=last=0;
+        new_first=new_last=0;
         u32 n=LOAD(used);
         for (u32 i=0;i<n && i<LIMIT;++i) {
+            if (i==index) continue;
             u32 item=LOAD(notices[i].key);
-            if (photo_group(item)!=g || photos[slot(item)].notice!=i) continue;
-            if (!first || item<first) first=item;
-            if (item>last) last=item;
+            if (!item || photo_group_unlocked(item)!=g || photos[slot(item)].notice!=i) continue;
+            if (!new_first || item<new_first) new_first=item;
+            if (item>new_last) new_last=item;
         }
-        STORE(groups[g].cover,first);
-        STORE(groups[g].last,last);
     }
-    STORE(groups[g].count,count-1);
+    index_write_begin();
+    __atomic_store_n(&confirmed[index],BURST_REMOVED,__ATOMIC_RELAXED);
+    __atomic_store_n(&groups[g].cover,new_first,__ATOMIC_RELAXED);
+    __atomic_store_n(&groups[g].last,new_last,__ATOMIC_RELAXED);
+    __atomic_store_n(&groups[g].count,count-1,__ATOMIC_RELAXED);
+    index_write_end();
     if (count==2) __atomic_sub_fetch(&bursts,1,__ATOMIC_RELEASE);
 }
 
 static void remove_member(u32 index,u32 g)
 {
+    int was_burst=LOAD(groups[g].count)>=2;
     u32 peer=paired_notice(index,LOAD(capture_peer[index]));
     if (peer) STORE(capture_peer[peer-1],0);
     retire_member(index,g);
-    __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
+    if (was_burst) mark_index_dirty();
 }
 
 static u32 delete_stock(u32 id,u32 mode,u32 cascade)
@@ -306,8 +312,10 @@ static int prepare_delete_popup(int protected_only)
     /* The grid and property 3B10 can describe different photos. Use the
      * same highlighted tile as the thumbnail renderer. */
     const u32 *tile=DEL_CALL(0x1070f3b5u,const u32 *,void)();
-    u32 image=tile ? *tile : 0,g=photo_group(image);
-    if (!g || !burst_visible(image) || LOAD(groups[g].count)<2) return 0;
+    struct photo_snap cover_snap;
+    u32 image=tile ? *tile : 0;
+    if (!photo_snapshot(image,&cover_snap) || cover_snap.cover!=(image&~31u) || cover_snap.count<2) return 0;
+    u32 g=cover_snap.group;
     if (protected_only && !(((const unsigned char *)tile)[8]&1u)) return 0;
     deletion.group=g;
     u32 card=dcim_id_card(image);
@@ -321,7 +329,8 @@ static int prepare_delete_popup(int protected_only)
     int verified=delete_medium_current(card);
     for (u32 i=0;i<n && i<LIMIT && verified;++i) {
         u32 key=LOAD(notices[i].key);
-        if (!key || photo_group(key)!=g || photos[slot(key)].notice!=i) continue;
+        struct photo_snap item_snap;
+        if (!key || !photo_snapshot(key,&item_snap) || item_snap.group!=g || item_snap.notice!=i) continue;
         struct delete_exposure shot;
         int locked=inspect_exposure(i,&shot);
         if (shot.peer) deletion.cards|=1u<<(card^1u);
@@ -428,13 +437,18 @@ static void install_group_delete(void)
     if (watch!=Z72_INLINE_READY) { STORE(delete_hook,watch); return; }
     if (delete_send_hook==Z72_INLINE_BUSY)
         delete_send_hook=z72_inline_call_install(&send,(u32)send_group_delete);
-    if (delete_send_hook!=Z72_INLINE_READY) return;
+    if (delete_send_hook==Z72_INLINE_BUSY) return;
+    if (delete_send_hook!=Z72_INLINE_READY) { STORE(delete_hook,delete_send_hook); return; }
     if (LOAD(delete_query_hook)==Z72_INLINE_BUSY)
         STORE(delete_query_hook,z72_inline_call_install(&query,(u32)query_delete));
-    if (LOAD(delete_query_hook)==Z72_INLINE_BUSY) return;
+    u32 query_state=LOAD(delete_query_hook);
+    if (query_state==Z72_INLINE_BUSY) return;
+    if (query_state!=Z72_INLINE_READY) { STORE(delete_hook,query_state); return; }
     if (LOAD(delete_check_hook)==Z72_INLINE_BUSY)
         STORE(delete_check_hook,z72_inline_call_install(&check,(u32)check_delete));
-    if (LOAD(delete_check_hook)==Z72_INLINE_BUSY) return;
+    u32 check_state=LOAD(delete_check_hook);
+    if (check_state==Z72_INLINE_BUSY) return;
+    if (check_state!=Z72_INLINE_READY) { STORE(delete_hook,check_state); return; }
     STORE(delete_hook,z72_inline_call_install(&site,(u32)open_delete));
 }
 

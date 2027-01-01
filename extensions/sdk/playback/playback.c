@@ -51,7 +51,8 @@ static void playback_dispatch(const z72_u32 *message)
 int z72_playback_prepare(void)
 {
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
-        has_playback |= z72_feature_registry[i]->playback!=0 || z72_feature_registry[i]->deletes!=0;
+        has_playback |= z72_feature_registry[i]->playback!=0 || z72_feature_registry[i]->deletes!=0 ||
+            z72_feature_registry[i]->before_playback!=0;
     has_catalog=z72_services->filter_value || z72_services->burst_snapshot;
     has_playback |= has_catalog;
     if (!has_playback) return 1;

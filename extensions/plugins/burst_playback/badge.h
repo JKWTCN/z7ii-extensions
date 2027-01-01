@@ -45,10 +45,10 @@ static u32 badge(u32 count)
 static u32 cover_count(u32 tile)
 {
     const u32 *image=CALL(0x1070b7b1u,const u32 *,u32)(tile);
+    struct photo_snap snap;
     if (!LOAD(grouping) || !image || (*image&15)>3) return 0;
-    u32 g=photo_group(*image);
-    if (!g || LOAD(groups[g].cover)!=(*image&~31u)) return 0;
-    return LOAD(groups[g].count);
+    if (!photo_snapshot(*image,&snap) || snap.cover!=(*image&~31u)) return 0;
+    return snap.count;
 }
 
 /* C 1.70 tile number callback. The stock helper places a dynamic string

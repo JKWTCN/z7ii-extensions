@@ -13,6 +13,7 @@
 #include "photo_capture_state.h"
 #include "delete_hooks.h"
 #include "dcim_identity.h"
+#include "task_wake.h"
 
 typedef z72_u32 u32;
 #define LOAD(x) __atomic_load_n(&(x),__ATOMIC_ACQUIRE)
@@ -24,11 +25,37 @@ static u32 press,used,restored;
 static u32 down,bursts,grouping;
 static u32 enabled=1;
 static struct burst_record { u32 key,press; } notices[LIMIT];
-static u32 confirmed[LIMIT],revision;
+static u32 confirmed[LIMIT],revision,index_loaded;
+static struct z72_task_wake index_wake;
 static u32 capture_generation[LIMIT];
 static u32 capture_peer[LIMIT];
 static struct z72_file_identity capture_files[LIMIT][2];
 static int capture_identity(u32 index,u32 type);
+static void load_index(void);
+static void start_index_worker(void);
+
+static void mark_index_dirty(void)
+{
+    __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
+    z72_task_wake_signal(&index_wake);
+}
+
+static int notice_in_burst(u32 index)
+{
+    u32 key=LOAD(notices[index].key);
+    if (!key || LOAD(confirmed[index])==BURST_REMOVED) return 0;
+    u32 batch=notices[index].press,dir=key>>19;
+    u32 n=LOAD(used);
+    if (n>LIMIT) n=LIMIT;
+    for (u32 j=0;j<n;++j) {
+        if (j==index || notices[j].press!=batch) continue;
+        u32 other=LOAD(notices[j].key);
+        if (other && other!=key && (other>>19)==dir &&
+            LOAD(confirmed[j])!=BURST_REMOVED)
+            return 1;
+    }
+    return 0;
+}
 
 static int valid(u32 value) { return value<=1; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("BURSTDEV",0x31435342u,valid);
@@ -39,7 +66,9 @@ int burst_playback_set_enabled(u32 value)
 {
     if (value==(u32)burst_playback_enabled()) return 1;
     if (!extension_settings_save(&config,value)) return 0;
+    if (value && !LOAD(index_loaded)) load_index();
     STORE(enabled,value);
+    if (value) start_index_worker();
     return 1;
 }
 
@@ -59,7 +88,7 @@ static int ram(u32 address,u32 bytes)
 
 static u32 record(u32 id,u32 batch)
 {
-    if (!batch || !dcim_card_id(id) || (id&15)>1 || !((id>>5)&0x3fff)) return 0;
+    if (!LOAD(enabled) || !batch || !dcim_card_id(id) || (id&15)>1 || !((id>>5)&0x3fff)) return 0;
     u32 key=id&~31u;
     u32 n=LOAD(used);
     for (u32 j=0;j<8 && j<n && n<=LIMIT;++j)
@@ -108,7 +137,9 @@ static u32 file_before(u32 event,u32 arg)
         int changed=0;
         for (u32 j=0;j<2;++j)
             if (token[j]) changed|=record_peer(token[j]-1,token[j^1u] ? group[2+3*(j^1u)] : BURST_PEER_CONFLICT);
-        if (changed) __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
+        if (changed && ((token[0] && notice_in_burst(token[0]-1)) ||
+                        (token[1] && notice_in_burst(token[1]-1))))
+            mark_index_dirty();
     }
     return 0;
 }
@@ -127,18 +158,36 @@ static void image_after(u32 token)
     u32 i=(token>>1)-1;
     int saved=capture_identity(i,token&1u);
     u32 empty=0;
-    if (__atomic_compare_exchange_n(&confirmed[i],&empty,BURST_CONFIRMED,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED) || saved)
-        __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
+    if ((__atomic_compare_exchange_n(&confirmed[i],&empty,BURST_CONFIRMED,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED) || saved) &&
+        notice_in_burst(i))
+        mark_index_dirty();
 }
 
-/* Only image control touches the index. Keep each card and folder independent. */
+/* Only image control writes the index. A seqlock prevents concurrent GUI and
+ * input readers from observing torn (group, notice, cover, last, count) state. */
 static struct { u32 key,group,notice; } photos[SLOTS];
 static struct { u32 batch,cover,last,count; } groups[LIMIT+1];
-static u32 indexed,group_count;
+static u32 indexed,group_count,index_seq;
+static inline void index_write_begin(void)
+{
+    u32 s=__atomic_load_n(&index_seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&index_seq,s+1u,__ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_ACQ_REL);
+}
+static inline void index_write_end(void)
+{
+    u32 s=__atomic_load_n(&index_seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&index_seq,s+1u,__ATOMIC_RELEASE);
+}
+
 static u32 slot(u32 key)
 {
     u32 i=((key>>5)*2654435761u)>>19;
-    while (LOAD(photos[i].key) && LOAD(photos[i].key)!=key) i=(i+1)&(SLOTS-1);
+    for (u32 step=0;step<SLOTS;++step) {
+        u32 k=__atomic_load_n(&photos[i].key,__ATOMIC_RELAXED);
+        if (!k || k==key) return i;
+        i=(i+1)&(SLOTS-1);
+    }
     return i;
 }
 
@@ -162,22 +211,32 @@ int burst_snapshot(int allow)
                     if (notice<retry) retry=notice;
                     continue;
                 }
-                retire_member(old,photos[i].group);
+                u32 old_group=photos[i].group;
+                int was_burst=LOAD(groups[old_group].count)>=2;
+                retire_member(old,old_group);
+                if (was_burst) mark_index_dirty();
             }
         }
         u32 g=group_count;
         while (g && (groups[g].batch!=batch || groups[g].cover>>19!=key>>19)) --g;
-        if (!g) {
-            g=++group_count;
+        int created=!g;
+        if (created) g=++group_count;
+        u32 next_count=created ? 1u : groups[g].count+1u;
+        index_write_begin();
+        if (created) {
             groups[g].batch=batch;
-            STORE(groups[g].cover,key);
-        } else if (key<groups[g].cover) STORE(groups[g].cover,key);
-        if (key>groups[g].last) STORE(groups[g].last,key);
-        STORE(groups[g].count,groups[g].count+1);
-        if (groups[g].count==2) __atomic_add_fetch(&bursts,1,__ATOMIC_RELEASE);
-        photos[i].group=g;
-        photos[i].notice=notice;
-        STORE(photos[i].key,key);
+            __atomic_store_n(&groups[g].cover,key,__ATOMIC_RELAXED);
+            __atomic_store_n(&groups[g].last,key,__ATOMIC_RELAXED);
+        } else {
+            if (key<groups[g].cover) __atomic_store_n(&groups[g].cover,key,__ATOMIC_RELAXED);
+            if (key>groups[g].last) __atomic_store_n(&groups[g].last,key,__ATOMIC_RELAXED);
+        }
+        __atomic_store_n(&groups[g].count,next_count,__ATOMIC_RELAXED);
+        __atomic_store_n(&photos[i].group,g,__ATOMIC_RELAXED);
+        __atomic_store_n(&photos[i].notice,notice,__ATOMIC_RELAXED);
+        __atomic_store_n(&photos[i].key,key,__ATOMIC_RELAXED);
+        index_write_end();
+        if (next_count==2) __atomic_add_fetch(&bursts,1,__ATOMIC_RELEASE);
     }
     if (retry<indexed) indexed=retry;
     STORE(grouping,allow && burst_playback_enabled() && LOAD(bursts));
@@ -201,17 +260,59 @@ int burst_browsing(u32 mode)
     return (mode==4 || mode==13) && player_active();
 }
 
-static u32 photo_group(u32 id)
+struct photo_snap { u32 group,notice,cover,last,count; };
+
+/* Writer-only lookup used by retire_member on the image-control task. */
+static u32 photo_group_unlocked(u32 id)
 {
     if (!id || (id&15)>3) return 0;
     u32 key=id&~31u,i=slot(key);
-    return LOAD(photos[i].key)==key && LOAD(confirmed[photos[i].notice])!=BURST_REMOVED ? photos[i].group : 0;
+    return photos[i].key==key && LOAD(confirmed[photos[i].notice])!=BURST_REMOVED ? photos[i].group : 0;
+}
+
+static int photo_snapshot(u32 id,struct photo_snap *out)
+{
+    if (!id || (id&15)>3) return 0;
+    u32 key=id&~31u;
+    for (u32 tries=0;tries<64;++tries) {
+        u32 s1=__atomic_load_n(&index_seq,__ATOMIC_ACQUIRE);
+        if (s1&1u) continue;
+        u32 i=slot(key);
+        u32 k=__atomic_load_n(&photos[i].key,__ATOMIC_RELAXED);
+        u32 g=0,notice=0,cover=0,last=0,count=0;
+        int ok=0;
+        if (k==key) {
+            notice=__atomic_load_n(&photos[i].notice,__ATOMIC_RELAXED);
+            g=__atomic_load_n(&photos[i].group,__ATOMIC_RELAXED);
+            if (notice<LIMIT && g>0 && g<=LIMIT &&
+                __atomic_load_n(&confirmed[notice],__ATOMIC_RELAXED)!=BURST_REMOVED) {
+                cover=__atomic_load_n(&groups[g].cover,__ATOMIC_RELAXED);
+                last=__atomic_load_n(&groups[g].last,__ATOMIC_RELAXED);
+                count=__atomic_load_n(&groups[g].count,__ATOMIC_RELAXED);
+                ok=1;
+            }
+        }
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        u32 s2=__atomic_load_n(&index_seq,__ATOMIC_RELAXED);
+        if (s1==s2) {
+            if (!ok) return 0;
+            if (out) *out=(struct photo_snap){g,notice,cover,last,count};
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static u32 photo_group(u32 id)
+{
+    struct photo_snap snap;
+    return photo_snapshot(id,&snap) ? snap.group : 0;
 }
 
 int burst_visible(u32 id)
 {
-    u32 g=photo_group(id);
-    return !g || LOAD(groups[g].cover)==(id&~31u);
+    struct photo_snap snap;
+    return !photo_snapshot(id,&snap) || snap.cover==(id&~31u);
 }
 
 /* Use the de-duplicated image-control index. Each key represents one DCF
@@ -299,7 +400,7 @@ static u32 burst_target(u32 site,u32 target)
 static void load_settings(void)
 {
     STORE(enabled,extension_settings_select(&config)!=0);
-    load_index();
+    if (LOAD(enabled)) load_index();
 }
 
 static void bind(u32 text,u32 icon)
@@ -313,7 +414,7 @@ static void update(void)
 {
     install_navigation();
     install_group_delete();
-    start_index_worker();
+    if (LOAD(enabled)) start_index_worker();
 }
 static const struct z72_playback_client client={burst_target,burst_configure};
 static const struct z72_menu_resources resources={.bind=bind,.icons=BADGES,.images=images,.dynamic=&delete_text};
