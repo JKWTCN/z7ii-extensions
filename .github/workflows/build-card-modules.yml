@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-2025
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -22,23 +22,65 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20'
+          directory: ${{ runner.temp }}/llvm
+      - name: Verify LLVM toolchain
+        run: |
+          clang --version
+          for tool in clang ld.lld; do
+            command -v "$tool" >/dev/null || { echo "Missing required LLVM tool: $tool" >&2; exit 1; }
+          done
       - name: Build main and companion modules
         run: |
-          $env:Path = "$env:ProgramFiles\LLVM\bin;$env:Path"
-          python -B extensions/build_modules.py --output artifacts/ci/Z72APP.BIN --slave-output artifacts/ci/Z72SLV.BIN
+          python3 -B extensions/build_modules.py --output artifacts/ci/Z72APP.BIN --slave-output artifacts/ci/Z72SLV.BIN
       - name: Verify both card modules
         run: |
-          foreach ($file in 'Z72APP.BIN', 'Z72SLV.BIN') {
-            if ((Get-Item "artifacts/ci/$file").Length -eq 0) { throw "$file is empty" }
-          }
+          for file in Z72APP.BIN Z72SLV.BIN; do
+            test -s "artifacts/ci/$file" || { echo "$file is empty" >&2; exit 1; }
+          done
       - name: Package main and companion modules for independent memory
-        if: ${{ !inputs.compile-only }}
         run: |
-          $env:Path = "$env:ProgramFiles\LLVM\bin;$env:Path"
-          python -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir artifacts/ci --output-dir artifacts/ci-release
+          python3 -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir artifacts/ci --output-dir artifacts/ci-release
+      - name: Verify packaged card modules
+        run: |
+          for file in Z72APP.BIN Z72MAIN.BIN Z72SLV.BIN Z72SMAIN.BIN; do
+            test -s "artifacts/ci-release/$file" || { echo "$file is empty" >&2; exit 1; }
+          done
+          (cd artifacts/ci-release && sha256sum --strict -c SHA256SUMS)
       - uses: actions/upload-artifact@v7
         if: ${{ !inputs.compile-only }}
         with:
           name: z72-card-package
           path: artifacts/ci-release/
           if-no-files-found: error
+
+  test:
+    name: Automated tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20'
+          directory: ${{ runner.temp }}/llvm
+      - name: Install 32-bit C runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+      - name: Run automated tests
+        run: |
+          clang --version
+          for tool in clang ld.lld llvm-objdump llvm-nm; do
+            command -v "$tool" >/dev/null || { echo "Missing required LLVM tool: $tool" >&2; exit 1; }
+          done
+          python3 -B tests/run_tests.py --show-toolchain

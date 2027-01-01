@@ -7,6 +7,7 @@ import argparse
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import platform
 import re
 import shlex
 import shutil
@@ -610,7 +611,7 @@ class HostToolchain:
                 f"llvm-ucrt (clang={self.cc}, lld-link={self.lld_link}, "
                 f"default_arch={self.default_arch} ILP32 via Windows ucrtbase.dll+ntdll.dll+kernel32.dll)"
             )
-        return f"native-cc (cc={self.cc})"
+        return f"native-cc (cc={self.cc}, default_arch={self.default_arch})"
 
 
 def detect_host_toolchain(default_arch: str = "i686") -> HostToolchain:
@@ -661,6 +662,7 @@ class WindowsUcrtShimCache:
             *target_flags,
             "-std=gnu11",
             "-ffreestanding",
+            "-nostdlibinc",
             "-fno-stack-protector",
             "-O2",
             "-isystem",
@@ -768,12 +770,24 @@ def compile_c_native(
     test_file: Path,
     directives: CDirectives,
     out_dir: Path,
+    arch_override: str | None = None,
 ) -> tuple[Path | None, str]:
+    arch = arch_override or directives.arch or toolchain.default_arch
+    arch_flags: list[str] = []
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64", "i386", "i686"):
+        if arch == "i686":
+            arch_flags = ["-m32", "-malign-double", "-msse2", "-mfpmath=sse"]
+        elif arch == "x86_64":
+            arch_flags = ["-m64"]
     includes = [test_file.parent, TESTS_DIR, *directives.includes, *DEFAULT_SDK_INCLUDES]
     sources = [test_file, *directives.extra_srcs]
     exe = out_dir / (test_file.stem + (".exe" if os.name == "nt" else ""))
+    # Use -iquote for project/SDK include dirs so project headers like
+    # extensions/sdk/core/features.h do not shadow glibc's <features.h>.
     cmd = [
         str(toolchain.cc),
+        *arch_flags,
         "-std=gnu11",
         "-O2",
         "-Wall",
@@ -781,7 +795,7 @@ def compile_c_native(
         "-Werror",
         "-Wno-unused-function",
         "-DZ72_HOST_TEST=1",
-        *[f"-I{inc}" for inc in includes],
+        *[f"-iquote{inc}" for inc in includes],
         *[f"-D{d}" for d in directives.defines],
         *directives.flags,
         *[str(s) for s in sources],
@@ -826,7 +840,7 @@ def run_c_test(
         assert shim_cache is not None
         exe, build_log = shim_cache.compile_and_link(test_file, directives, case_dir, arch_override)
     else:
-        exe, build_log = compile_c_native(toolchain, test_file, directives, case_dir)
+        exe, build_log = compile_c_native(toolchain, test_file, directives, case_dir, arch_override)
     if exe is None:
         return False, time.monotonic() - t0, build_log
 

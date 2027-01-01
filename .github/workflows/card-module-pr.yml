@@ -33,9 +33,10 @@ jobs:
       - id: paths
         name: Compare the proposed merge with its base
         run: |
-          # Check the entire PR, including files moved out of extensions/.
+          # Check the entire PR, including files moved out of extensions/, host/, or tests/.
           paths=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
-            extensions ':(exclude,glob)extensions/**/*.md' .gitattributes \
+            extensions ':(exclude,glob)extensions/**/*.md' \
+            host tests tools/build_ad_card_host.py .gitattributes \
             .github/workflows/{build-card-modules,card-module-pr}.yml)
           if [[ -n "$paths" ]]; then
             echo 'build=true' >> "$GITHUB_OUTPUT"

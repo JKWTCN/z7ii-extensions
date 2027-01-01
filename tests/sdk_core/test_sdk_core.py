@@ -22,7 +22,7 @@ HOST = ROOT / "host"
 
 def find_llvm_bin():
     candidates = []
-    for env_var in ("LLVM_BIN",):
+    for env_var in ("Z72_LLVM_BIN", "LLVM_BIN"):
         val = os.environ.get(env_var)
         if val:
             candidates.append(Path(val))
@@ -80,6 +80,7 @@ def compile_host_dll(c_source, folder, name="harness", include_dirs=(), defines=
             CLANG,
             "--target=x86_64-pc-windows-msvc",
             "-ffreestanding",
+            "-nostdlibinc",
             "-fno-builtin",
             "-O2",
             "-Wall",
@@ -104,11 +105,12 @@ def compile_host_dll(c_source, folder, name="harness", include_dirs=(), defines=
             "-fPIC",
             "-shared",
             "-nostdlib",
+            "-D__declspec(x)=__attribute__((visibility(\"default\")))",
             "-Wall",
             "-Wextra",
             "-Werror",
             "-Wno-unused-function",
-            *[f"-I{d}" for d in include_dirs],
+            *[f"-iquote{d}" for d in include_dirs],
             *[f"-D{d}" for d in defines],
             str(src),
             "-o",

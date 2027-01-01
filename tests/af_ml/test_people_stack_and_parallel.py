@@ -35,7 +35,7 @@ def _compile_host_dll(c_source: str, work: Path, name: str,
     if os.name == "nt":
         cmd = [
             clang, "--target=x86_64-pc-windows-msvc",
-            "-ffreestanding", "-fno-builtin", "-O2",
+            "-ffreestanding", "-nostdlibinc", "-fno-builtin", "-O2",
             "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
             "-fuse-ld=lld", "-nostdlib", "-Wl,/dll,/noentry",
             *[f"-I{d}" for d in include_dirs],
@@ -45,8 +45,9 @@ def _compile_host_dll(c_source: str, work: Path, name: str,
         cmd = [
             clang, "-ffreestanding", "-fno-builtin", "-O2",
             "-fPIC", "-shared", "-nostdlib",
+            "-D__declspec(x)=__attribute__((visibility(\"default\")))",
             "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
-            *[f"-I{d}" for d in include_dirs],
+            *[f"-iquote{d}" for d in include_dirs],
             str(src), "-o", str(dll),
         ]
     proc = subprocess.run(cmd, capture_output=True, text=True)

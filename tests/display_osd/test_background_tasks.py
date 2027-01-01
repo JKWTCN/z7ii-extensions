@@ -590,7 +590,6 @@ int z72_photo_capture_owned(z72_u32 a) { (void)a; return 0; }
 z72_u32 screenshots_buttons(void) { return 1u; }
 z72_u32 screenshots_formats(void) { return 1u; /* JPEG */ }
 int screenshots_button_active(z72_u32 b) { return b == 0; }
-void screenshots_notice(int r) { (void)r; }
 void screenshots_storage_collect(struct z72_diagnostic_log *l) { (void)l; }
 void screenshots_jpeg_collect(struct z72_diagnostic_log *l) { (void)l; }
 int screenshots_save(unsigned char *d, z72_u32 w, z72_u32 h, int g) { (void)d; (void)w; (void)h; (void)g; return 1; }
@@ -673,6 +672,8 @@ enum { RAW_SHOOTING_MODE = 0xb25519b8u, RAW_MOVIE_PHASE = 0xb1868b03u, RAW_ENCOD
 #define Z72_ZOOM_PLAN_H
 
 #include "screenshots.h"
+
+void screenshots_notice(enum shot_result r) { (void)r; }
 
 /* Intercept screenshots_snapshot & screenshots_compose so we can observe which task calls them. */
 int screenshots_snapshot(z72_u32 output, enum shot_screen screen, struct shot_display *display, const struct shot_buffers *bufs)

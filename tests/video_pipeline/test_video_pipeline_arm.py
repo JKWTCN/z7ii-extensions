@@ -23,12 +23,12 @@ if str(TESTS_DIR) not in sys.path:
 import z72_test_arm  # noqa: E402
 
 
-def _compile_plugin(source_rel: str) -> z72_test_arm.ArmCompileResult:
+def _compile_plugin(source_rel: str, *, extra_flags: tuple[str, ...] = ()) -> z72_test_arm.ArmCompileResult:
     with tempfile.TemporaryDirectory(prefix="z72-vp-arm-") as tmp:
         inc = Path(tmp)
         (inc / "feature_registry.h").write_text("#define Z72_FEATURE_COUNT 1\n", encoding="utf-8")
         return z72_test_arm.compile_arm_object(
-            source_rel, target="main", include_dirs=(inc,)
+            source_rel, target="main", include_dirs=(inc,), extra_flags=extra_flags
         )
 
 
@@ -79,7 +79,10 @@ class TestVideoPipelineArm(unittest.TestCase):
 
     def test_10_open_gate_full_preview_stack_and_ops(self) -> None:
         """Item 10: og_full_publish must eliminate 1 KiB line[256] stack frame, memcpy, and pre-overwrite invalidate."""
-        res = _compile_plugin("extensions/plugins/movie_open_gate/movie_open_gate.c")
+        res = _compile_plugin(
+            "extensions/plugins/movie_open_gate/movie_open_gate.c",
+            extra_flags=("-fomit-frame-pointer",),
+        )
         target_fn = (
             "og_full_publish"
             if "og_full_publish" in res.functions
