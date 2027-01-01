@@ -237,6 +237,8 @@ python -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir a
 
 第一条命令构建主、副功能镜像。第二条生成两个卡载入口，并将四个 BIN、配套资源及校验文件写入标准卡载包目录。 [包内文件说明](docs/card-installation.md)
 
+第一条命令加上 `--airdrop`，可构建实验性的隔空投送功能，把照片原文件直接发送到附近的苹果设备。正式版本不包含这项功能。 [隔空投送（实验）](docs/airdrop.md)
+
 ### 宿主固件
 
 [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe)（[SHA-256 校验](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe.sha256)）现在生成 `1.70-r5.1` 双 E6 宿主。程序按 Windows 显示语言自动选择中文或英文，生成完整升级包和 JSON 校验报告。副模块启动已通过 SD 卡实机验证，鸟类和车辆识别的副侧推理已分别在 CFexpress 上通过实机验证。Rust 源码位于 `tools/build-master`。

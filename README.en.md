@@ -235,6 +235,8 @@ Feature implementations are in `extensions/plugins/`. The module SDK, shared int
 
 The first command builds the two feature images. The second generates both card entry points and writes the four BIN files, resources, and checksums to the standard card package directory. [Package layout](docs/card-installation.md#english)
 
+Add `--airdrop` to the first command to build the experimental AirDrop sender, which sends original photos straight to a nearby Apple device. Releases do not include it. [AirDrop (experimental)](docs/airdrop.md#english)
+
 ### Host firmware
 
 Download [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe) for the standalone Windows GUI ([SHA-256](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe.sha256)). It builds the `1.70-r5.1` dual EXPEED 6 host and writes the complete update and a JSON verification report. It selects Chinese or English from the Windows display language. On-camera tests verified companion-module startup from SD and separately verified offload for Bird and Vehicle AF on CFexpress. Its Rust source is in `tools/build-master`.
