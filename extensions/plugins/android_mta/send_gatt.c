@@ -230,6 +230,8 @@ int mta_send_gatt_close(volatile struct mta_send_gatt_report *report)
     owns_link=0;
     expected=0;
     NATIVE(0xb101dee7u,void,void)();
+    /* Restore GATT client read callback only once GATT is confirmed closed. */
+    if (closed) mta_send_read_restore();
     /* The stock radio teardown owns any timed-out write. Its buffer is static. */
     if (closed) mta_wipe(write_data,sizeof(write_data));
     return closed;

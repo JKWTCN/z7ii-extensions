@@ -2,6 +2,7 @@
 #include "ftp.h"
 #include "dcim_index.h"
 #include "photo_capture_hooks.h"
+#include "task_wake.h"
 #include "tcp_send_storage.h"
 #include "wireless.h"
 #include "wireless_offsets.h"
@@ -11,7 +12,12 @@ static struct ftp_request *FTP_REQ;
 static const struct ftp_result *FTP_RES;
 static unsigned char *FTP_DATA;
 
-enum { FTP_AUTO_CAPACITY=128, FTP_NOTICE_CAPACITY=8, FTP_IMAGE_CLOSED=0x041f0002u };
+enum {
+    FTP_AUTO_CAPACITY=128, FTP_NOTICE_CAPACITY=8, FTP_IMAGE_CLOSED=0x041f0002u,
+    FTP_LARGE_IDLE_MS=30000u, FTP_AUTO_WIFI_IDLE_MS=180000u,
+    FTP_AUTO_MAX_RETRIES=5u, FTP_AUTO_RETRY_BASE_MS=5000u,
+    FTP_NET_PROBE_MS=20000u
+};
 struct ftp_photo { u32 id; char path[DCIM_PATH_BYTES]; };
 static struct ftp_photo ftp_batch[FTP_BATCH];
 static struct dcim_folder ftp_folder_send;
@@ -20,11 +26,14 @@ static u32 ftp_queued_profile,ftp_edit_state;
 static u32 ftp_task_control[8],ftp_job,ftp_cancel,ftp_local,ftp_generation,ftp_total;
 static u32 ftp_first,ftp_last,ftp_completed,ftp_queue_full,ftp_discard;
 static struct { u32 id,profile; } ftp_auto[FTP_AUTO_CAPACITY];
-static u32 ftp_auto_read,ftp_auto_write,ftp_auto_epoch,ftp_auto_dropped,ftp_auto_guard,ftp_auto_retry;
+static u32 ftp_auto_read,ftp_auto_write,ftp_auto_epoch,ftp_auto_dropped,ftp_auto_guard;
 static u32 ftp_auto_error,ftp_auto_profile,ftp_auto_lookup_tries;
+static u32 ftp_auto_consec_fails,ftp_auto_retry_pending,ftp_auto_retry_until;
+static u32 ftp_last_shot_tick,ftp_has_shot_tick,ftp_probe_until,ftp_seen_hint;
 static struct { u32 busy,id,epoch,profile; } ftp_notices[FTP_NOTICE_CAPACITY];
 static _Alignas(4) unsigned char ftp_descriptor[28];
 static int ftp_worker_alive,ftp_worker_supported;
+static struct z72_task_wake ftp_wake;
 
 static u32 ftp_main_tick(void) { return FTP_CALL(0x1062e59du,u32,void)(); }
 static u32 ftp_load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
@@ -96,6 +105,9 @@ static void ftp_image_after(u32 token)
         ftp_auto[write%FTP_AUTO_CAPACITY].id=id;
         ftp_auto[write%FTP_AUTO_CAPACITY].profile=profile;
         ftp_store(&ftp_auto_write,write+1u);
+        ftp_store(&ftp_last_shot_tick,ftp_main_tick());
+        ftp_store(&ftp_has_shot_tick,1u);
+        z72_task_wake_signal(&ftp_wake);
     }
     ftp_store(&ftp_auto_guard,0);
 }
@@ -110,7 +122,24 @@ static void copy_field(char *out,const char *in)
 }
 
 static struct z72_buffer ftp_large;
-static u32 ftp_large_state,ftp_large_link,ftp_large_attempt;
+static u32 ftp_large_state,ftp_large_link,ftp_large_attempt,ftp_large_last_used;
+
+static u32 ftp_auto_pending(void)
+{
+    u32 read=ftp_load(&ftp_auto_read);
+    return ftp_load(&ftp_auto_write)-read;
+}
+
+static void ftp_publish_enabled(void)
+{
+    if (!FTP_REQ) return;
+    u32 active=ftp_auto_enabled() || ftp_pending() || ftp_auto_pending() ||
+        ftp_transferring(ftp_current_job());
+    if (FTP_REQ->enabled!=active) {
+        FTP_REQ->enabled=active;
+        publish(FTP_REQ,sizeof(*FTP_REQ));
+    }
+}
 
 static z72_u32 ftp_prepare_large_send(z72_u32 total)
 {
@@ -124,19 +153,14 @@ static z72_u32 ftp_wifi_link(void)
     return mode ? (FTP_RES->wifi_stop<<2)|mode : 0;
 }
 
-/* The main FTP worker owns the allocation. It calls this only between
- * requests, after the auxiliary task has acknowledged the previous one. */
-static void ftp_large_update(z72_u32 retry_now)
+/* Acquire the 4 MiB buffer lazily ONLY when an actual FTP transfer starts. */
+static void ftp_large_acquire(void)
 {
-    int enabled=(ftp_options()&FTP_LARGE)!=0;
-    if (!FTP_RES || (!ftp_large.data && !enabled && !ftp_large_link)) return;
+    if (!FTP_RES || !(ftp_options()&FTP_LARGE)) return;
     invalidate(FTP_RES,sizeof(*FTP_RES));
-    z72_u32 link=enabled ? ftp_wifi_link() : 0;
-    if (link==ftp_large_link && ftp_load(&ftp_large_state)!=FTP_BUFFER_RELEASING) {
-        if (!link || ftp_large.data) return;
-        if (!retry_now && ftp_main_tick()-ftp_large_attempt<2000u) return;
-    }
-    if (ftp_large.data) {
+    z72_u32 link=ftp_wifi_link();
+    if (!link) return;
+    if (ftp_large.data && link!=ftp_large_link) {
         if (FTP_RES->large_in_use) {
             ftp_store(&ftp_large_state,FTP_BUFFER_RELEASING);
             return;
@@ -144,12 +168,40 @@ static void ftp_large_update(z72_u32 retry_now)
         tcp_free_send_buffer(&ftp_large);
     }
     ftp_large_link=link;
-    z72_u32 state=FTP_BUFFER_OFF;
-    if (link) {
-        ftp_large_attempt=ftp_main_tick();
-        state=ftp_prepare_large_send(FTP_LARGE_SEND_BYTES) ? FTP_BUFFER_READY : FTP_BUFFER_NO_MEMORY;
+    ftp_large_last_used=ftp_main_tick();
+    if (ftp_large.data) {
+        ftp_store(&ftp_large_state,FTP_BUFFER_READY);
+        return;
     }
+    ftp_large_attempt=ftp_large_last_used;
+    z72_u32 state=ftp_prepare_large_send(FTP_LARGE_SEND_BYTES) ? FTP_BUFFER_READY : FTP_BUFFER_NO_MEMORY;
     ftp_store(&ftp_large_state,state);
+}
+
+/* Release the 4 MiB buffer when FTP_LARGE is disabled, Wi-Fi disconnects, or
+ * the idle cooldown expires after the last transfer. Never allocate while idle. */
+static void ftp_large_release_idle(void)
+{
+    int enabled=(ftp_options()&FTP_LARGE)!=0;
+    if (!ftp_large.data) {
+        if (!enabled || !FTP_RES) {
+            ftp_large_link=0;
+            ftp_store(&ftp_large_state,FTP_BUFFER_OFF);
+        }
+        return;
+    }
+    if (!FTP_RES) return;
+    invalidate(FTP_RES,sizeof(*FTP_RES));
+    z72_u32 link=enabled ? ftp_wifi_link() : 0;
+    int expired=(u32)(ftp_main_tick()-ftp_large_last_used)>=FTP_LARGE_IDLE_MS;
+    if (enabled && link==ftp_large_link && !expired) return;
+    if (FTP_RES->large_in_use) {
+        ftp_store(&ftp_large_state,FTP_BUFFER_RELEASING);
+        return;
+    }
+    tcp_free_send_buffer(&ftp_large);
+    ftp_large_link=0;
+    ftp_store(&ftp_large_state,FTP_BUFFER_OFF);
 }
 
 static const char *ftp_basename(const char *path)
@@ -300,6 +352,8 @@ static void ftp_upload_file(const char *path,z72_u32 profile,z72_u32 wait_for_ne
     /* FTP_IDLE prevents the auxiliary worker from claiming a partial request. */
     FTP_REQ->state=FTP_IDLE;
     FTP_REQ->sequence=FTP_REQ->size=0;
+    FTP_REQ->enabled=1u;
+    publish(FTP_REQ,sizeof(*FTP_REQ));
     if (!ftp_read_profile(&config,profile) || !ftp_config_request(FTP_REQ,&config)) {
         ftp_store(&ftp_local,FTP_LOCAL_CONFIG);
         return;
@@ -327,7 +381,7 @@ static void ftp_upload_file(const char *path,z72_u32 profile,z72_u32 wait_for_ne
         else if (!FTP_RES->network || !FTP_RES->worker_ready)
             ftp_store(&ftp_local,FTP_RES->network ? FTP_LOCAL_TASK : FTP_LOCAL_TIMEOUT);
         else {
-            ftp_large_update(1);
+            ftp_large_acquire();
             FTP_REQ->large_send_address=(ftp_options()&FTP_LARGE) &&
                 ftp_load(&ftp_large_state)==FTP_BUFFER_READY && ftp_wifi_link()==ftp_large_link ?
                 (z72_u32)ftp_large.data : 0;
@@ -341,6 +395,7 @@ static void ftp_upload_file(const char *path,z72_u32 profile,z72_u32 wait_for_ne
             publish(FTP_REQ,64);
             ftp_store(&ftp_generation,generation);
             ftp_send_file(file,generation);
+            if (ftp_large.data) ftp_large_last_used=ftp_main_tick();
         }
     }
     if (!card_close(file) && ftp_load(&ftp_local)==FTP_LOCAL_COMPLETE)
@@ -394,16 +449,21 @@ static void ftp_discard_pending(void)
     ftp_store(&ftp_auto_read,ftp_load(&ftp_auto_write));
     ftp_store(&ftp_queue_full,0);
     ftp_store(&ftp_auto_dropped,0);
-    ftp_auto_lookup_tries=ftp_auto_retry=0;
+    ftp_auto_lookup_tries=ftp_auto_consec_fails=ftp_auto_retry_pending=0;
     ftp_store(&ftp_discard,0);
+    ftp_publish_enabled();
 }
 
 static int ftp_try_auto(void)
 {
     z72_u32 read=ftp_load(&ftp_auto_read);
     if (!FTP_RES || read==ftp_load(&ftp_auto_write)) return 0;
+    if (ftp_auto_retry_pending) {
+        if ((int)(ftp_auto_retry_until-ftp_main_tick())>0) return 0;
+        ftp_auto_retry_pending=0;
+    }
     invalidate(FTP_RES,sizeof(*FTP_RES));
-    if (!FTP_RES->network || !FTP_RES->worker_ready || ftp_auto_retry) return 0;
+    if (!FTP_RES->network || !FTP_RES->worker_ready) return 0;
     if (!ftp_claim_job()) return 0;
     ftp_store(&ftp_cancel,0);
     if (ftp_load(&ftp_discard)) {
@@ -419,7 +479,8 @@ static int ftp_try_auto(void)
     int selected=type_selected(expected,ftp_types());
     int found=selected && dcim_file_path(id,path)==expected;
     if (selected && !found && !ftp_load(&ftp_cancel) && ++ftp_auto_lookup_tries<4) {
-        ftp_auto_retry=2;
+        ftp_auto_retry_until=ftp_main_tick()+500u;
+        ftp_auto_retry_pending=1;
         ftp_store(&ftp_job,FTP_JOB_NONE);
         return 0;
     }
@@ -427,22 +488,85 @@ static int ftp_try_auto(void)
         ftp_upload_file(path,profile,0);
         ftp_wipe_transfer_password();
         z72_u32 state=ftp_load(&ftp_local);
-        if (state==FTP_LOCAL_COMPLETE) ftp_store(&ftp_completed,ftp_load(&ftp_completed)+1u);
-        else if (state==FTP_LOCAL_NETWORK || state==FTP_LOCAL_TIMEOUT || state==FTP_LOCAL_CONFIG) {
-            ftp_auto_retry=20;
+        if (state==FTP_LOCAL_COMPLETE) {
+            ftp_auto_consec_fails=0;
+            ftp_store(&ftp_completed,ftp_load(&ftp_completed)+1u);
+        } else if (state==FTP_LOCAL_NETWORK || state==FTP_LOCAL_TIMEOUT || state==FTP_LOCAL_CONFIG) {
+            if (++ftp_auto_consec_fails<FTP_AUTO_MAX_RETRIES) {
+                u32 shift=ftp_auto_consec_fails-1u;
+                if (shift>4u) shift=4u;
+                ftp_auto_retry_until=ftp_main_tick()+(FTP_AUTO_RETRY_BASE_MS<<shift);
+                ftp_auto_retry_pending=1;
+                ftp_store(&ftp_job,FTP_JOB_NONE);
+                return 0;
+            }
+            /* Retry cap reached: drop pending auto-send items to halt retry storm. */
+            u32 write=ftp_load(&ftp_auto_write);
+            u32 dropped=write-read;
+            if (dropped) __atomic_add_fetch(&ftp_auto_dropped,dropped,__ATOMIC_RELAXED);
+            ftp_store(&ftp_auto_read,write);
+            ftp_auto_lookup_tries=0;
+            ftp_auto_consec_fails=0;
             ftp_store(&ftp_job,FTP_JOB_NONE);
+            ftp_publish_enabled();
             return 0;
         }
     } else ftp_store(&ftp_local,selected ? FTP_LOCAL_OPEN : FTP_LOCAL_IDLE);
     ftp_auto_lookup_tries=0;
     ftp_store(&ftp_auto_read,read+1u);
     ftp_store(&ftp_job,FTP_JOB_NONE);
+    ftp_publish_enabled();
     return 1;
+}
+
+static z72_u32 ftp_idle_wait_ms(void)
+{
+    z72_u32 wait=Z72_WAKE_FOREVER;
+    if (ftp_large.data) {
+        if (FTP_RES) {
+            invalidate(FTP_RES,sizeof(*FTP_RES));
+            if (FTP_RES->large_in_use) return 250u;
+        }
+        u32 elapsed=ftp_main_tick()-ftp_large_last_used;
+        u32 rem=elapsed<FTP_LARGE_IDLE_MS ? FTP_LARGE_IDLE_MS-elapsed : 1u;
+        if (rem<wait) wait=rem;
+    }
+    if (ftp_auto_pending()) {
+        if (ftp_auto_retry_pending) {
+            int diff=(int)(ftp_auto_retry_until-ftp_main_tick());
+            u32 rem=diff>0 ? (u32)diff : 1u;
+            if (rem<wait) wait=rem;
+        } else if (FTP_RES) {
+            invalidate(FTP_RES,sizeof(*FTP_RES));
+            if (!FTP_RES->network || !FTP_RES->worker_ready) {
+                const u32 hint=z72_wireless_network_hint();
+                const u32 now=ftp_main_tick();
+                if (hint!=ftp_seen_hint) {
+                    ftp_seen_hint=hint;
+                    ftp_probe_until=now+FTP_NET_PROBE_MS;
+                    if (!ftp_probe_until) ftp_probe_until=1u;
+                }
+                u32 net_wait;
+                if (ftp_probe_until && (int)(ftp_probe_until-now)>0) net_wait=250u;
+                else {
+                    ftp_probe_until=0;
+                    net_wait=z72_wireless_network_wakeup_armed() ? Z72_WAKE_FOREVER : 2000u;
+                }
+                if (net_wait<wait) wait=net_wait;
+            } else {
+                ftp_probe_until=0;
+                wait=1u;
+            }
+        }
+    }
+    return wait;
 }
 
 static void ftp_worker(void *ignored)
 {
     (void)ignored;
+    z72_task_wake_init(&ftp_wake);
+    z72_wireless_register_wake(&ftp_wake);
     for (;;) {
         z72_u32 job=ftp_load(&ftp_job);
         if (job==FTP_JOB_CONFIG_SAVE) {
@@ -454,7 +578,7 @@ static void ftp_worker(void *ignored)
         else if (job==FTP_JOB_FOLDER_SEND) ftp_send_folder();
         else {
             if (job==FTP_JOB_NONE) {
-                ftp_large_update(0);
+                ftp_large_release_idle();
                 if (ftp_load(&ftp_discard) && ftp_claim_job()) {
                     ftp_discard_pending();
                     ftp_store(&ftp_job,FTP_JOB_NONE);
@@ -462,11 +586,11 @@ static void ftp_worker(void *ignored)
                 }
                 if (ftp_try_auto()) continue;
             }
-            if (ftp_auto_retry) --ftp_auto_retry;
-            ftp_delay(250);
+            z72_task_wake_wait(&ftp_wake,ftp_idle_wait_ms());
             continue;
         }
         ftp_store(&ftp_job,FTP_JOB_NONE);
+        ftp_publish_enabled();
     }
 }
 
@@ -493,6 +617,8 @@ static int start_worker(void)
 {
     if (ftp_worker_alive) return 1;
     if (!ftp_worker_supported) return 0;
+    z72_task_wake_init(&ftp_wake);
+    z72_wireless_register_wake(&ftp_wake);
     if (!(int)ftp_task_control[0])
         FTP_CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(ftp_task_control,ftp_worker,ftp_descriptor);
     if ((int)ftp_task_control[0]<=0 || FTP_CALL(0x103606dfu,int,void *)(ftp_task_control)) return 0;
@@ -517,6 +643,8 @@ static int submit_upload(u32 job,const struct dcim_folder *folder)
     ftp_store(&ftp_cancel,0);
     ftp_begin_transfer();
     ftp_store(&ftp_job,job);
+    ftp_publish_enabled();
+    z72_task_wake_signal(&ftp_wake);
     return 1;
 }
 
@@ -525,6 +653,7 @@ int ftp_start_job(u32 job)
     if (job==FTP_JOB_UPLOAD) return submit_upload(job,0);
     if (job!=FTP_JOB_NONE || !reserve_job()) return 0;
     ftp_store(&ftp_job,FTP_JOB_NONE);
+    z72_task_wake_signal(&ftp_wake);
     return 1;
 }
 
@@ -540,6 +669,7 @@ int ftp_save_draft(const struct ftp_config *config)
     ftp_queued_profile=ftp_options()&FTP_PROFILE_MASK;
     ftp_store(&ftp_edit_state,FTP_EDIT_SAVING);
     ftp_store(&ftp_job,FTP_JOB_CONFIG_SAVE);
+    z72_task_wake_signal(&ftp_wake);
     return 1;
 }
 
@@ -558,8 +688,9 @@ static int set_flags(u32 bit,int enabled)
 
 int ftp_set_large(int enabled)
 {
-    if (enabled && !ftp_worker_alive && !ftp_start_job(FTP_JOB_NONE)) return 0;
-    return set_flags(FTP_LARGE,enabled);
+    int saved=set_flags(FTP_LARGE,enabled);
+    if (saved && !enabled && ftp_worker_alive) z72_task_wake_signal(&ftp_wake);
+    return saved;
 }
 
 int ftp_set_types(u32 types)
@@ -573,6 +704,7 @@ int ftp_set_types(u32 types)
         ftp_store(&ftp_queue_full,0);
     }
     ftp_store(&ftp_job,FTP_JOB_NONE);
+    ftp_publish_enabled();
     return saved;
 }
 
@@ -582,6 +714,9 @@ int ftp_set_auto(int enabled)
     if (!enabled) {
         if (epoch&1u) ftp_store(&ftp_auto_epoch,epoch+1u);
         ftp_store(&ftp_auto_error,0);
+        ftp_auto_consec_fails=ftp_auto_retry_pending=0;
+        ftp_publish_enabled();
+        if (ftp_worker_alive) z72_task_wake_signal(&ftp_wake);
         return 1;
     }
     if (epoch&1u) return 1;
@@ -591,11 +726,25 @@ int ftp_set_auto(int enabled)
     }
     ftp_store(&ftp_auto_profile,ftp_options()&FTP_PROFILE_MASK);
     ftp_store(&ftp_auto_error,0);
+    ftp_auto_consec_fails=ftp_auto_retry_pending=0;
+    ftp_store(&ftp_last_shot_tick,ftp_main_tick());
+    ftp_store(&ftp_has_shot_tick,1u);
     ftp_store(&ftp_auto_epoch,epoch+1u);
+    ftp_publish_enabled();
+    z72_task_wake_signal(&ftp_wake);
     return 1;
 }
 
 int ftp_auto_enabled(void) { return ftp_load(&ftp_auto_epoch)&1u; }
+
+int ftp_holds_wifi(void)
+{
+    if (ftp_transferring(ftp_current_job())) return 1;
+    if (ftp_pending() || ftp_auto_pending()) return 1;
+    if (ftp_auto_enabled() && ftp_load(&ftp_has_shot_tick))
+        return (u32)(ftp_main_tick()-ftp_load(&ftp_last_shot_tick))<FTP_AUTO_WIFI_IDLE_MS;
+    return 0;
+}
 
 int ftp_toggle_photo(u32 id)
 {
@@ -609,6 +758,7 @@ int ftp_toggle_photo(u32 id)
         else accepted=ftp_mark(&photo);
     }
     ftp_store(&ftp_job,FTP_JOB_NONE);
+    ftp_publish_enabled();
     return accepted;
 }
 
@@ -625,6 +775,7 @@ int ftp_apply_marks(const struct z72_photo_grid_edit *marks,u32 count)
         if (ftp_photo_path(photo.id,photo.path) && !ftp_mark(&photo)) break;
     }
     ftp_store(&ftp_job,FTP_JOB_NONE);
+    ftp_publish_enabled();
     return !ftp_load(&ftp_queue_full);
 }
 
@@ -632,9 +783,15 @@ void ftp_cancel_upload(void) { ftp_store(&ftp_cancel,1); }
 
 void ftp_clear_uploads(void)
 {
+    if (!ftp_worker_alive && ftp_claim_job()) {
+        ftp_discard_pending();
+        ftp_store(&ftp_job,FTP_JOB_NONE);
+        return;
+    }
     if (ftp_current_job()!=FTP_JOB_NONE || ftp_start_job(FTP_JOB_NONE)) {
         ftp_store(&ftp_discard,1);
         ftp_cancel_upload();
+        z72_task_wake_signal(&ftp_wake);
     }
 }
 
@@ -643,7 +800,6 @@ void ftp_service_install(void)
     FTP_REQ=z72_wireless_shared(Z72_AUX_FTP_REQUEST);
     FTP_RES=z72_wireless_shared(Z72_AUX_FTP_RESULT);
     FTP_DATA=z72_wireless_shared(Z72_AUX_FTP_PAYLOAD);
-    if (FTP_REQ && (ftp_options()&FTP_LARGE)) ftp_start_job(FTP_JOB_NONE);
 }
 
 static int ftp_snapshot(struct ftp_result *out)

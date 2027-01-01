@@ -2,6 +2,7 @@
 #include "wireless.h"
 #include "features.h"
 #include "services.h"
+#include "task_wake.h"
 #include "wifi_regions.h"
 #include "modules.h"
 #include "wireless_offsets.h"
@@ -25,6 +26,55 @@ static const struct { u32 address,command,original,offset; } routes[]={
 enum { WIFI_AUX_BYTES=(WIFI_AUX_IMAGE_BYTES+WIFI_AUX_BSS_BYTES+63u)&~63u };
 static unsigned char *wifi_aux;
 static u32 installed;
+enum { WIRELESS_WAKE_SLOTS=4 };
+static struct z72_task_wake *wireless_wakes[WIRELESS_WAKE_SLOTS];
+static u32 wireless_network_hint,wireless_pc_init_hooked,wireless_wakeup_armed;
+
+void z72_wireless_register_wake(struct z72_task_wake *wake)
+{
+    if (!wake) return;
+    for (u32 i=0;i<WIRELESS_WAKE_SLOTS;++i) {
+        struct z72_task_wake *slot=__atomic_load_n(&wireless_wakes[i],__ATOMIC_ACQUIRE);
+        if (slot==wake) return;
+        if (!slot && __atomic_compare_exchange_n(&wireless_wakes[i],&slot,wake,0,
+                                                 __ATOMIC_RELEASE,__ATOMIC_RELAXED))
+            return;
+    }
+}
+
+void z72_wireless_notify_network(void)
+{
+    __atomic_add_fetch(&wireless_network_hint,1u,__ATOMIC_RELEASE);
+    for (u32 i=0;i<WIRELESS_WAKE_SLOTS;++i) {
+        struct z72_task_wake *wake=__atomic_load_n(&wireless_wakes[i],__ATOMIC_ACQUIRE);
+        if (wake) z72_task_wake_signal(wake);
+    }
+}
+
+void z72_wireless_mark_pc_init_hooked(void)
+{
+    __atomic_store_n(&wireless_pc_init_hooked,1u,__ATOMIC_RELEASE);
+}
+
+int z72_wireless_pc_init_hooked(void)
+{
+    return __atomic_load_n(&wireless_pc_init_hooked,__ATOMIC_ACQUIRE)!=0;
+}
+
+void z72_wireless_mark_wakeup_armed(void)
+{
+    __atomic_store_n(&wireless_wakeup_armed,1u,__ATOMIC_RELEASE);
+}
+
+int z72_wireless_network_wakeup_armed(void)
+{
+    return __atomic_load_n(&wireless_wakeup_armed,__ATOMIC_ACQUIRE)!=0;
+}
+
+z72_u32 z72_wireless_network_hint(void)
+{
+    return __atomic_load_n(&wireless_network_hint,__ATOMIC_ACQUIRE);
+}
 
 int z72_wireless_available(void)
 {

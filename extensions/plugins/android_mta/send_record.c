@@ -143,11 +143,12 @@ int mta_tls_process_record(struct mta_tls_mailbox *mailbox,unsigned int *last)
         RECORD_CLEAN(mailbox->data,span);
     }
 #ifdef Z72_MTA_TLS_SLAVE
-    /* The master cannot reuse the request line before this acknowledgement. */
+    /* The master cannot reuse the request line before this acknowledgement.
+     * Keep record_cipher cached across records within the same TLS session;
+     * send_slave.c wipes it on session change or close. */
     volatile struct mta_tls_record_request *owned=&mailbox->request;
     for (size_t i=0;i<sizeof(owned->key);++i) owned->key[i]=0;
     for (size_t i=0;i<sizeof(owned->iv);++i) owned->iv[i]=0;
-    mta_tls_clear_records();
     RECORD_CLEAN(&mailbox->request,64);
 #endif
     mta_tls_reply(mailbox,generation,(unsigned int)bytes,integrity);

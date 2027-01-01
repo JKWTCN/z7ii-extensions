@@ -36,7 +36,7 @@ static int listen_on(u32 port)
     const _Alignas(4) unsigned char address[16]={16,2,port>>8,port&255u,192,168,49,1};
     const int fd=NATIVE(0xb10930cfu,int,int,int,int)(2,1,0);
     if (fd<1) return -1;
-    if (fd<=32 && !NATIVE(0xb10931c7u,int,int,const void *,u32)(fd,address,sizeof(address)) &&
+    if (fd<=31 && !NATIVE(0xb10931c7u,int,int,const void *,u32)(fd,address,sizeof(address)) &&
         !NATIVE(0xb1093245u,int,int,int)(fd,2)) return fd;
     close_socket(fd);
     return -1;
@@ -44,6 +44,7 @@ static int listen_on(u32 port)
 
 static int accept_peer(int listener,struct send_connection *connection,const unsigned char *peer,u32 wait_ms)
 {
+    if (listener<1 || listener>31) return 0;
     const u32 mask=1u<<((u32)listener-1u),start=tick();
     const u32 receive_wait[4]={8,0,0,0}, poll[4]={1,0,0,0};
     while (connection->job->active(connection->job->context) && tick()-start<wait_ms) {

@@ -13,6 +13,7 @@ static const u32 revisions[Z72_WIFI_REGION_BODY]=Z72_WIFI_COUNTRY_REVISIONS;
 
 static u32 wifi_init(void)
 {
+    z72_wireless_notify_network();
     u32 region=wifi_settings_options()&Z72_WIFI_REGION_MASK;
     if (region==Z72_WIFI_REGION_BODY || BYTE(0xb29a198du))
         return CALL(INIT_NATIVE,u32,void)();
@@ -39,6 +40,7 @@ static void wifi_install(void)
         !z72_wireless_available()) return;
     __atomic_store_n(&WORD(INIT_SLOT_0),(u32)wifi_init,__ATOMIC_RELEASE);
     __atomic_store_n(&WORD(INIT_SLOT_1),(u32)wifi_init,__ATOMIC_RELEASE);
+    z72_wireless_mark_pc_init_hooked();
 }
 
 static void register_services(struct z72_services *services)

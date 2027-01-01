@@ -9,7 +9,8 @@ _Alignas(64) volatile struct mta_send_request mta_sender_request;
 _Alignas(64) volatile struct mta_send_report mta_sender_report;
 struct mta_send_data mta_sender_data;
 static _Alignas(8) unsigned char stack[16384];
-static u32 stream_start;
+static u32 stream_start,scan_start;
+static volatile u32 worker_started,worker_busy,worker_trigger;
 
 static u32 tick(void) { return *(const volatile u32 *)0xb1201de0u; }
 static void delay(void) { CALL(0xb10a5f68u,u32,u32)(10u); }
@@ -97,7 +98,7 @@ static u32 send_selected(void)
 
 static u32 scan_and_send(void)
 {
-    const u32 start=tick();
+    const u32 start=scan_start;
     while (mta_sender_request.command==SEND_SCAN && tick()-start<12000u) delay();
     struct mta_send_peer peers[MTA_SEND_PEERS];
     const u32 count=mta_send_scan_peers(peers);
@@ -118,16 +119,26 @@ static u32 scan_and_send(void)
 static void worker(void *argument)
 {
     (void)argument;
-    mta_sender_report.outcome=scan_and_send();
-    progress(SEND_DONE);
-    CALL(0xb10a74c4u,void,void)();
-    for (;;) delay();
+    u32 seen=0;
+    for (;;) {
+        const u32 trigger=worker_trigger;
+        if (trigger==seen) {
+            CALL(0xb10a5f68u,u32,u32)(1000u);
+            continue;
+        }
+        seen=trigger;
+        mta_sender_report.outcome=scan_and_send();
+        publish_barrier();
+        worker_busy=0;
+        progress(SEND_DONE);
+    }
 }
 
 u32 mta_sender_scan_start(u32 event,const u32 *request)
 {
-    if (mta_sender_request.command!=SEND_SCAN || mta_sender_report.phase!=SEND_STARTING ||
-        request[0]==MTA_PENDING)
+    const u32 command=mta_sender_request.command;
+    if (mta_sender_report.phase!=SEND_STARTING || request[0]==MTA_PENDING ||
+        (command!=SEND_SCAN && command!=SEND_STOP))
         return CALL(0xb1070b81u,u32,u32,const u32 *)(event,request);
 
     const struct {
@@ -137,11 +148,26 @@ u32 mta_sender_scan_start(u32 event,const u32 *request)
         u32 stack_bytes,stack;
     } task={2,0,0,(u32)worker,10,0,sizeof(stack),(u32)stack};
     u32 status=1;
-    u32 failure=SEND_ERR_BLE;
-    if (mta_send_scan_start()) {
-        progress(SEND_SCANNING);
-        if (CALL(0xb10a6d40u,int,const void *)(&task)>0) status=0;
-        else failure=mta_send_scan_stop() ? SEND_ERR_RADIO : MTA_SEND_STOP_FAILED;
+    u32 failure=command==SEND_STOP ? MTA_SEND_CANCELLED : SEND_ERR_BLE;
+    if (command==SEND_SCAN) {
+        if (worker_busy) {
+            failure=SEND_ERR_RADIO;
+        } else if (mta_send_scan_start()) {
+            scan_start=tick();
+            worker_busy=1;
+            progress(SEND_SCANNING);
+            publish_barrier();
+            ++worker_trigger;
+            if (worker_started) {
+                status=0;
+            } else if (CALL(0xb10a6d40u,int,const void *)(&task)>0) {
+                worker_started=1;
+                status=0;
+            } else {
+                worker_busy=0;
+                failure=mta_send_scan_stop() ? SEND_ERR_RADIO : MTA_SEND_STOP_FAILED;
+            }
+        }
     }
     if (status) {
         mta_sender_report.outcome=failure;
