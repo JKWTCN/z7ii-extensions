@@ -114,8 +114,6 @@ extensions/plugins/android_mta/third_party/LICENSE-Menu-Font.txt.
 AirDrop sender third-party material
 -----------------------------------
 
-Only builds made with --airdrop contain this code.
-
 lwIP 2.2.1 (BSD 3-clause), Copyright (c) 2001, 2002 Swedish Institute of
 Computer Science. The bundled archive contains source code used to build
 the AirDrop sender. See

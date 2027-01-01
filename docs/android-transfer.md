@@ -15,7 +15,7 @@ v0.45.0 起，Z 7 II 可以通过互传联盟协议向兼容的安卓手机发�
 ### 发送步骤
 
 1. 在手机上打开 WLAN、蓝牙和系统互传，并允许附近设备发现手机。小米手机可选择「所有人（10 分钟）」。
-2. 单张发送时，在相机回放中打开 JPEG，按 **i** 并选择「发送到手机」。多张发送时，打开「设定菜单 → 安卓互传 → 选照片」，最多勾选 16 张 JPEG，确认后选择手机。
+2. 单张发送时，在相机回放中打开 JPEG，按 **i** 并选择「发送到手机」。多张发送时，打开「设定菜单 → 手机传输 → 安卓互传」，最多勾选 16 张 JPEG，确认后选择手机。
 3. 在手机互传通知中点「接收」，等待保存完成。
 
 | 查找附近的手机 | 选择手机（图中为 4F12） | 发送完成 |
@@ -54,7 +54,7 @@ Compatibility depends on the phone model, OS version, and regional firmware. Wit
 ### How to send
 
 1. Enable Wi‑Fi, Bluetooth, and system sharing on your phone. Allow nearby devices to discover the phone. On a Xiaomi phone, select **Everyone (10 minutes)**.
-2. For one photo, open a JPEG in camera playback, press **i**, and select **Send to phone**. For a batch, open **Setup Menu → Android transfer → Select photos**, select up to 16 JPEGs, confirm, and choose the phone.
+2. For one photo, open a JPEG in camera playback, press **i**, and select **Send to phone**. For a batch, open **Setup Menu → Phone transfer → Android transfer**, select up to 16 JPEGs, confirm, and choose the phone.
 3. Tap **Receive** on the phone and wait for the photos to be saved.
 
 | Find nearby phones | Select the phone (4F12 here) | Transfer complete |

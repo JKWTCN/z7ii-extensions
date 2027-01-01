@@ -1,10 +1,10 @@
-# 隔空投送（实验） / AirDrop (experimental)
+# 隔空投送 / AirDrop
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送，无需手机应用，也无需加入同一个 Wi‑Fi。这是实验功能，只存在于使用 `--airdrop` 构建的版本中，正式版本不包含。
+Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送，无需手机应用，也无需加入同一个 Wi‑Fi。
 
 ### 已测试的范围
 
@@ -14,8 +14,8 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 
 | 测试 | 结果 |
 | --- | --- |
-| 发送到 Mac 上的测试接收程序，由相机选择信道（149），ChaCha20 加密 | 两次分别用时 7.4 秒和 8.0 秒，约 1.4 MB/s。收到的文件与卡上原图 SHA‑256 一致。 |
-| 同上，AES 加密 | 13.0 秒，816 kB/s。SHA‑256 一致。 |
+| 发送到 Mac 上的测试接收程序，由相机选择信道（149），ChaCha20 加密 | 两次分别用时 7.4 秒和 7.3 秒，约 1.4 MB/s。收到的文件与卡上原图 SHA‑256 一致。 |
+| 同上，AES 加密 | 12.8 秒，831 kB/s。SHA‑256 一致。 |
 
 较早的版本，发送速度约为 90 kB/s：
 
@@ -25,12 +25,12 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 | 发送到 Mac 自带的隔空投送，信道 149 | 117.8 秒。Mac 弹出接收提示，接受后系统报告传输成功。 |
 | 从相机菜单发送到一部 iPhone | 文件已送达，未记录用时。 |
 
-尚未测试：用当前版本发送到 iPhone 或 Mac 自带的隔空投送、iPad、在信道 44 或 6 上完成整个传输、一次发送多个文件、NEF 和视频。安卓互传也没有在 `--airdrop` 版本中重新测试。
+尚未测试：用当前版本发送到 iPhone 或 Mac 自带的隔空投送、iPad、在信道 44 或 6 上完成整个传输、一次发送多个文件、NEF 和视频。加入隔空投送后，安卓互传、FTP 上传和浏览器相册也没有重新进行实机测试。
 
 ### 发送步骤
 
 1. 在 Mac 上解锁屏幕，打开 Wi‑Fi 和蓝牙，将隔空投送的接收范围设为「所有人」。iPhone 和 iPad 选择「所有人（10 分钟）」。
-2. 拔下相机的 USB 线。在回放中打开照片或视频，按 **i** 并选择「AirDrop（测试）」。多选时打开「设定菜单 → 手机传输 → AirDrop（测试）」，最多选择 16 个文件。发送 RAW＋JPEG 照片或多选之前，相机会询问使用 JPEG 还是 RAW（NEF）。
+2. 拔下相机的 USB 线。在回放中打开照片或视频，按 **i** 并选择「AirDrop」。多选时打开「设定菜单 → 手机传输 → AirDrop」，最多选择 16 个文件。发送 RAW＋JPEG 照片或多选之前，相机会询问使用 JPEG 还是 RAW（NEF）。
 3. 在相机上选择接收设备，并在 60 秒内在对方设备上点「接受」。
 
 ### 工作原理
@@ -49,6 +49,12 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 - AWDL 数据头的序号中，最高四位是流量类别，其余部分由这台 Mac 的所有 Wi‑Fi 流量共用，不能用来识别重复帧。
 - Mac 听到蓝牙消息后才启动隔空投送服务，因此它声明的服务常在相机查找期间发生变化。只要对方仍在范围内，相机就会保留已找到的接收设备。
 
+### 对其他功能的影响
+
+- 隔空投送有自己的线程，只在发送时运行。安卓互传的流程与原来相同，仍只发送 JPEG。
+- 无线处理器默认不缓存扩展的代码，隔空投送因此会太慢。扩展为隔空投送、lwIP 和 BearSSL 增加了一个带缓存的地址窗口。FTP 上传、浏览器相册和 Wi‑Fi 设置仍从原来的地址运行。安卓互传与隔空投送共用 BearSSL，因此它的部分加密代码也会从这个窗口运行。
+- 无线模块占用的共享内存从 1.10 MB 增加到 1.71 MB，在开机时分配。主功能镜像增大约 97 KB。
+
 ### 限制
 
 - 相机只能在对方停留在同一信道时发送。测试用的 Mac 每 16 个时隙中只有 7 个停留在信道 149，因此速度也取决于接收设备自身的 Wi‑Fi 连接。
@@ -64,28 +70,24 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 | 文件 | 用途 |
 | --- | --- |
 | `send_menu.c`、`send_photo.c`、`send_main.c`、`send_aux.c` | 菜单、读取文件和任务流程，与安卓互传共用 |
+| `airdrop_job.c` | 无线处理器（ARM926）：隔空投送任务的线程 |
 | `airdrop_wlan.c` | 主处理器：为一次任务启动和关闭供电、蓝牙和 Wi‑Fi |
 | `airdrop_chip_r4.S`、`extensions/sdk/network/airdrop_chip.h`、`extensions/sdk/network/wireless_aux.c`、`extensions/tools/airdrop_chip.py` | 对 Wi‑Fi 芯片固件的修改，以及上传和还原的方法 |
 | `airdrop_records.c` | 主处理器：加密照片，供无线处理器直接发送 |
-| `airdrop_radio.c` | 无线处理器（ARM926）：信道、收发帧和蓝牙消息 |
-| `private_data.h`、`extensions/sdk/network/wireless.c` | 让无线处理器缓存发送程序自己的代码和数据 |
+| `airdrop_radio.c` | 无线处理器：信道、收发帧和蓝牙消息 |
+| `extensions/sdk/network/wireless.c`、`extensions/sdk/module.ld` | 带缓存的地址窗口 |
 | `awdl_sync.c`、`awdl_session.c`、`awdl_frame.c`、`awdl_data.c`、`awdl_link.c` | AWDL：广播、时间表和数据帧 |
 | `airdrop_mdns.c`、`awdl_tcp.c`、`airdrop_tcp.c`、`airdrop_tls.c`、`airdrop_http.c`、`airdrop_plist.c`、`airdrop_wire.c` | Bonjour、TCP/IP（lwIP）、TLS（BearSSL）、HTTP、消息和归档格式 |
 | `lwip_port/`、`third_party/`、`extensions/tools/airdrop_lwip.py` | lwIP 的设置、原始源码和解包 |
 | `airdrop_sender.c` | 一次传输的完整流程 |
 | `airdrop_usb.c`、`tools/airdrop_console.py` | 通过 USB 启动测试 |
 
-### 构建
+### 通过 USB 测试
+
+普通构建已包含隔空投送。要从电脑启动测试，构建时需加上 `--airdrop-console`。这样的版本只应连接到可信的电脑。
 
 ```sh
-python3 -B extensions/build_modules.py --airdrop --output artifacts/airdrop/Z72APP.BIN --slave-output artifacts/airdrop/Z72SLV.BIN
-```
-
-不加 `--airdrop` 时，生成的两个文件与没有这项功能时逐字节相同。加上以后，安卓互传也可以选择发送 NEF。USB 测试还需要加上 `--airdrop-console`，这样的版本只应连接到可信的电脑。
-
-### 相机测试
-
-```sh
+python3 -B extensions/build_modules.py --airdrop-console --output artifacts/airdrop/Z72APP.BIN --slave-output artifacts/airdrop/Z72SLV.BIN
 python3 -B tools/z72_dev.py deploy artifacts/airdrop
 python3 -B tools/z72_dev.py usb-run --task airdrop --expect PACKAGE_ID -- python3 -B tools/airdrop_console.py send
 python3 -B tools/z72_dev.py restart
@@ -105,7 +107,7 @@ python3 -B tools/z72_dev.py restart
 
 ## English
 
-The Z 7II can send original files straight to AirDrop on a nearby Apple device, without a phone app or a shared Wi‑Fi network. This is an experiment. It only exists in builds made with `--airdrop`. Releases do not contain it.
+The Z 7II can send original files straight to AirDrop on a nearby Apple device, without a phone app or a shared Wi‑Fi network.
 
 ### What has been tested
 
@@ -115,8 +117,8 @@ The current version:
 
 | Test | Result |
 | --- | --- |
-| Send to a test receiver on the Mac, channel chosen by the camera (149), encrypted with ChaCha20 | 7.4 s and 8.0 s in two runs, about 1.4 MB/s. The received file had the same SHA‑256 as the original on the card. |
-| The same with AES | 13.0 s, 816 kB/s. Same SHA‑256. |
+| Send to a test receiver on the Mac, channel chosen by the camera (149), encrypted with ChaCha20 | 7.4 s and 7.3 s in two runs, about 1.4 MB/s. The received file had the same SHA‑256 as the original on the card. |
+| The same with AES | 12.8 s, 831 kB/s. Same SHA‑256. |
 
 An earlier version, which sent at about 90 kB/s:
 
@@ -126,12 +128,12 @@ An earlier version, which sent at about 90 kB/s:
 | Send to the Mac’s own AirDrop, channel 149 | 117.8 s. The Mac asked for consent and, once accepted, reported a successful transfer. |
 | Send to an iPhone from the camera’s menu | The file arrived. The time was not recorded. |
 
-Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop, iPad, a complete transfer on channel 44 or 6, several files at once, NEF and video. Android transfer has not been tested again in an `--airdrop` build either.
+Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop, iPad, a complete transfer on channel 44 or 6, several files at once, NEF and video. Android transfer, FTP upload and the browser gallery have not been tested again on a camera since AirDrop was added.
 
 ### How to send
 
 1. On the Mac, unlock the screen, turn on Wi‑Fi and Bluetooth, and let AirDrop receive from **Everyone**. On an iPhone or iPad, choose **Everyone for 10 Minutes**.
-2. Unplug the camera’s USB cable. Open a photo or movie in playback, press **i** and select **AirDrop (test)**. To send up to 16 files, open **Setup Menu → Phone transfer → AirDrop (test)**. For a RAW + JPEG photo, and before you select several files, the camera asks whether to use JPEG or RAW (NEF).
+2. Unplug the camera’s USB cable. Open a photo or movie in playback, press **i** and select **AirDrop**. To send up to 16 files, open **Setup Menu → Phone transfer → AirDrop**. For a RAW + JPEG photo, and before you select several files, the camera asks whether to use JPEG or RAW (NEF).
 3. Choose the receiver on the camera, then accept on the other device within 60 seconds.
 
 ### How it works
@@ -150,6 +152,12 @@ Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop
 - In the sequence number of the AWDL data header, the top four bits are the traffic class. All Wi‑Fi traffic of that Mac shares the rest, so it cannot identify repeated frames.
 - A Mac starts its AirDrop service because of the Bluetooth message, so its list of services often changes while the camera is searching. The camera keeps a receiver it has found for as long as the device is in range.
 
+### Effect on other features
+
+- AirDrop has its own thread, which only runs while it sends. Android transfer works as before and still sends JPEG files only.
+- The wireless processor does not cache the extension’s code by default, which would make AirDrop too slow. AirDrop, lwIP and BearSSL therefore run from an extra address window that is cached. FTP upload, the browser gallery and the Wi‑Fi settings still run from their old addresses. Android transfer shares BearSSL with AirDrop, so part of its encryption code runs from this window too.
+- The wireless module takes 1.71 MB of shared memory instead of 1.10 MB, allocated when the camera starts. The main feature image is about 97 KB larger.
+
 ### Limits
 
 - The camera can only send while the receiver is on the same channel. The Mac in these tests visits channel 149 for 7 of every 16 time slots, so the speed also depends on the receiver’s own Wi‑Fi connection.
@@ -165,28 +173,24 @@ In `extensions/plugins/android_mta/` unless noted.
 | Files | Purpose |
 | --- | --- |
 | `send_menu.c`, `send_photo.c`, `send_main.c`, `send_aux.c` | Menus, reading files and running the job, shared with Android transfer |
+| `airdrop_job.c` | Wireless processor (ARM926): the thread of an AirDrop job |
 | `airdrop_wlan.c` | Main processor: turn power, Bluetooth and Wi‑Fi on and off for one job |
 | `airdrop_chip_r4.S`, `extensions/sdk/network/airdrop_chip.h`, `extensions/sdk/network/wireless_aux.c`, `extensions/tools/airdrop_chip.py` | The changes to the Wi‑Fi chip’s firmware, and how they are uploaded and restored |
 | `airdrop_records.c` | Main processor: encrypt the photos where the wireless processor sends them from |
-| `airdrop_radio.c` | Wireless processor (ARM926): channel, frames and the Bluetooth message |
-| `private_data.h`, `extensions/sdk/network/wireless.c` | Let the wireless processor cache the sender’s own code and data |
+| `airdrop_radio.c` | Wireless processor: channel, frames and the Bluetooth message |
+| `extensions/sdk/network/wireless.c`, `extensions/sdk/module.ld` | The cached address window |
 | `awdl_sync.c`, `awdl_session.c`, `awdl_frame.c`, `awdl_data.c`, `awdl_link.c` | AWDL: announcements, schedule and data frames |
 | `airdrop_mdns.c`, `awdl_tcp.c`, `airdrop_tcp.c`, `airdrop_tls.c`, `airdrop_http.c`, `airdrop_plist.c`, `airdrop_wire.c` | Bonjour, TCP/IP (lwIP), TLS (BearSSL), HTTP, messages and the archive format |
 | `lwip_port/`, `third_party/`, `extensions/tools/airdrop_lwip.py` | lwIP’s settings, its original source and how it is unpacked |
 | `airdrop_sender.c` | The steps of one transfer |
 | `airdrop_usb.c`, `tools/airdrop_console.py` | Tests started over USB |
 
-### Build
+### Tests over USB
+
+Normal builds already contain AirDrop. To start tests from a computer, build with `--airdrop-console`. Connect such a build only to a computer you trust.
 
 ```sh
-python3 -B extensions/build_modules.py --airdrop --output artifacts/airdrop/Z72APP.BIN --slave-output artifacts/airdrop/Z72SLV.BIN
-```
-
-Without `--airdrop`, both files are byte-identical to a build that never had this feature. With it, Android transfer can also send NEF files. Tests over USB also need `--airdrop-console`. Connect such a build only to a computer you trust.
-
-### Camera tests
-
-```sh
+python3 -B extensions/build_modules.py --airdrop-console --output artifacts/airdrop/Z72APP.BIN --slave-output artifacts/airdrop/Z72SLV.BIN
 python3 -B tools/z72_dev.py deploy artifacts/airdrop
 python3 -B tools/z72_dev.py usb-run --task airdrop --expect PACKAGE_ID -- python3 -B tools/airdrop_console.py send
 python3 -B tools/z72_dev.py restart

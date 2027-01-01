@@ -163,6 +163,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | [Filtered playback](docs/filtered-playback.md)          | Filter full-frame and thumbnail playback by protection, image type, rating, and date                                               |
 | [Browser gallery](docs/browser-gallery.md#english)      | Browse CFexpress/XQD and SD photos, filter by card, rating, protection, or date, and download original JPG and NEF files           |
 | [Android transfer](docs/android-transfer.md#english) | Send original JPEGs from the playback i menu or select a batch in the Setup Menu, then accept with system sharing on the phone |
+| [AirDrop](docs/airdrop.md#english) | Send an original JPG, NEF or video from the playback i menu, or select a batch in the Setup Menu, straight to a nearby Apple device |
 | [FTP upload](docs/ftp-upload.md#english)                | Select photos and videos from both cards in one grid and batch upload with an optional 4 MiB send buffer                           |
 | [Wi-Fi settings](docs/wifi-settings.md)                 | Select the operating region, toggle 80 MHz hotspot mode, connect to 5 GHz networks, or create a Wi-Fi 5 hotspot                    |
 
@@ -234,8 +235,6 @@ python -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir a
 Feature implementations are in `extensions/plugins/`. The module SDK, shared interfaces, and linker script are in `extensions/sdk/`. The loader source is in `host/`. [Build manifest](extensions/build_modules.py)
 
 The first command builds the two feature images. The second generates both card entry points and writes the four BIN files, resources, and checksums to the standard card package directory. [Package layout](docs/card-installation.md#english)
-
-Add `--airdrop` to the first command to build the experimental AirDrop sender, which sends original photos straight to a nearby Apple device. Releases do not include it. [AirDrop (experimental)](docs/airdrop.md#english)
 
 ### Host firmware
 

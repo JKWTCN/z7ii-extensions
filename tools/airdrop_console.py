@@ -1,6 +1,6 @@
 """Start one AirDrop test on a Z 7II and print its results.
 
-Needs a pair built with --airdrop --airdrop-console, on a trusted computer.
+Needs a pair built with --airdrop-console, on a trusted computer.
 The camera waits for this tool to close its USB session, runs the test, and
 stops when any program opens a new session. Close other camera software."""
 import argparse
