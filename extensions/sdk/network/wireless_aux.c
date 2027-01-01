@@ -8,7 +8,6 @@
 
 volatile u32 wifi_aux_services_enabled;
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
 #include "airdrop_shared.h"
 #include "airdrop_chip.h"
 _Alignas(64) volatile struct airdrop_radio_state airdrop_radio_state;
@@ -22,9 +21,6 @@ static void radio_event(u32 event)
     if (state>6u || STA_CONTEXT || WORD(0xb1200844u)) state=AIRDROP_RADIO_FOREIGN;
     airdrop_radio_state.stamp=((airdrop_radio_state.stamp+256u)&~255u)|event|state;
 }
-#else
-#define radio_event(event) ((void)0)
-#endif
 
 static int ap_active(void)
 {
@@ -70,18 +66,14 @@ u32 wifi_aux_sta(u32 event,volatile u32 *request)
 u32 wifi_aux_init(u32 event,volatile u32 *request)
 {
     int start=request[0]!=0xffffffffu;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     /* Word 1 selects the access point image, the only one we can change. */
     const int fresh=start && request[1]==1u && radio_idle();
     airdrop_radio_state.image=fresh && airdrop_radio_state.request==AIRDROP_IMAGE_REQUEST ?
         chip_patch() : AIRDROP_IMAGE_STOCK;
-#endif
     /* The stock start uploads the radio image. */
     u32 result=CALL(0xb107149du,u32,u32,volatile u32 *)(event,request);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     if (airdrop_radio_state.image==AIRDROP_IMAGE_PATCHED && !chip_restore())
         airdrop_radio_state.image=AIRDROP_IMAGE_LOST;
-#endif
     radio_event(fresh ? AIRDROP_RADIO_STARTED : AIRDROP_RADIO_OTHER);
     notify(0,start);
     return result;

@@ -6,18 +6,15 @@
 #include "send_photo.h"
 #include "send_scan.h"
 #include "send_record.h"
+#include "airdrop_radio.h"
+#include "airdrop_records.h"
 
 enum { SEND_IDLE, SEND_SCAN, SEND_SELECTED, SEND_STOP };
 enum { SEND_STARTING, SEND_SCANNING, SEND_PICK, SEND_LINKING, SEND_WAIT_PHONE,
        SEND_STREAMING, SEND_RESTORING, SEND_DONE };
-enum { SEND_ERR_RADIO=20, SEND_ERR_PHOTO, SEND_ERR_EMPTY, SEND_ERR_BLE, SEND_ERR_EXPIRED };
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-#include "airdrop_radio.h"
-#include "airdrop_records.h"
-enum { SEND_ERR_AWDL=25 };
-/* LISTEN and ANNOUNCE only run the radio, for tests. */
+enum { SEND_ERR_RADIO=20, SEND_ERR_PHOTO, SEND_ERR_EMPTY, SEND_ERR_BLE, SEND_ERR_EXPIRED, SEND_ERR_AWDL };
+/* The kind of a job, NONE for Android. LISTEN and ANNOUNCE only run the radio, for tests. */
 enum { AIRDROP_NONE, AIRDROP_SEND, AIRDROP_LISTEN, AIRDROP_ANNOUNCE };
-#endif
 enum { SEND_STREAM_POLL_MS=2u };
 enum { MTA_CHUNK_RECORDS=MTA_SEND_CHUNK/MTA_TLS_RECORD_BYTES };
 
@@ -33,9 +30,7 @@ struct mta_send_job_report {
  * reading the JPEG, and reuses it only after TLS has consumed it. */
 struct mta_send_request {
     u32 command,file_count,produced,pairing_ap,read_failed,parallel_tls;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     u32 airdrop,channel,seconds;
-#endif
     unsigned char address[7];
     struct mta_send_file files[MTA_SEND_FILES];
 };
@@ -46,18 +41,14 @@ struct mta_send_report {
     u32 scan_params,stream_ms;
     struct mta_send_gatt_report gatt;
     struct mta_send_job_report job;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     struct airdrop_radio_report radio;
-#endif
 };
 
 struct mta_send_data {
     _Alignas(64) unsigned char jpeg[MTA_SEND_SLOTS][MTA_SEND_SLOT_BYTES];
     struct mta_tls_mailbox tls[MTA_TLS_SLOTS];
     _Alignas(64) u32 jpeg_crc[MTA_SEND_SLOTS][MTA_CHUNK_RECORDS];
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     struct airdrop_records records;
-#endif
 };
 
 #endif

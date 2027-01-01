@@ -17,14 +17,8 @@
 #define WORD Z72_SWITCH_WORD
 enum { ROW=0x3090, I_ROW=0x2eec, ROWS=7, CHOICE_EVENTS=27 };
 enum { SETUP_TITLE, TITLE, SCANNING, LINKING, WAITING, SENDING, RESTORING, OK, CANCELLED, NO_PHONE, NO_JPEG,
-       RADIO_ERROR, BLE_ERROR, GROUP_ERROR, TRANSFER_ERROR, NO_CONFIRMATION, CANCEL, BACK, CHOOSE, ANDROID_LABELS,
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-       PHONE_TITLE=ANDROID_LABELS, AIRDROP, CHOOSE_FILES, SEARCHING, ACCEPT, NO_DEVICE, FILE_ERROR, JPEG, RAW,
-       RESTART, LABELS
-#else
-       LABELS=ANDROID_LABELS
-#endif
-};
+       RADIO_ERROR, BLE_ERROR, GROUP_ERROR, TRANSFER_ERROR, NO_CONFIRMATION, CANCEL, BACK, CHOOSE,
+       ANDROID, AIRDROP, CHOOSE_FILES, SEARCHING, ACCEPT, NO_DEVICE, FILE_ERROR, JPEG, RAW, RESTART, LABELS };
 
 static u32 labels,shown=SEND_DONE,shown_count,visible_page;
 static u32 displayed_phase=SEND_DONE,timer_callbacks;
@@ -41,14 +35,15 @@ static u32 setup_titles[2][24];
 static struct z72_photo_grid_edit batch_marks[MTA_SEND_FILES];
 static u32 batch_ids[MTA_SEND_FILES],batch_count;
 static u32 finish_grid(int confirmed,int full);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-static int airdrop;
-static u32 media_flags,playback_id;
-static enum { MEDIA_STATUS, MEDIA_FORMAT, MEDIA_MISSING } media_page;
+static int airdrop,airdrop_raw;
+static u32 playback_id;
+static enum { MEDIA_STATUS, MEDIA_FORMAT, MEDIA_MISSING } media_page; /* AirDrop only */
 enum { JPEG_FORMAT=1u, NEF_FORMAT=2u, MOVIE_FORMATS=(1u<<5)|(1u<<6) };
 
-static int grid_selectable(u32 id) { return mta_media_selectable(id,media_flags); }
-#endif
+static int grid_selectable(u32 id)
+{
+    return airdrop ? mta_media_selectable(id,airdrop_raw) : mta_photo_selectable(id);
+}
 
 static int select_batch(const struct z72_photo_grid_edit *marks,u32 count)
 {
@@ -59,57 +54,45 @@ static int select_batch(const struct z72_photo_grid_edit *marks,u32 count)
 }
 
 static struct z72_photo_grid_client batch_grid={
-    .marks=batch_marks,.limit=MTA_SEND_FILES,
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    .selectable=grid_selectable,
-#else
-    .selectable=mta_photo_selectable,
-#endif
-    .apply=select_batch,.done=finish_grid
+    .marks=batch_marks,.limit=MTA_SEND_FILES,.selectable=grid_selectable,.apply=select_batch,.done=finish_grid
 };
 
 static const unsigned short *label(u32 language,u32 index)
 {
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    static const unsigned short *const extra[][LABELS-ANDROID_LABELS]={
-        {u"Phone transfer",u"AirDrop (test)",u"Select files",u"Looking for devices...",
-         u"Accept on the other device",u"No device found",u"File unavailable",u"JPEG",u"RAW (NEF)",u"Restart camera"},
-        {u"手机传输",u"AirDrop（测试）",u"选择文件",u"正在查找设备",
-         u"请在对方设备上接受",u"未找到设备",u"文件不可用",u"JPEG",u"RAW (NEF)",u"请重启相机"},
-        {u"手機傳輸",u"AirDrop（測試）",u"選擇檔案",u"正在尋找裝置",
-         u"請在對方裝置上接受",u"找不到裝置",u"檔案無法使用",u"JPEG",u"RAW (NEF)",u"請重新啟動相機"}
-    };
-    if (index>=ANDROID_LABELS) return extra[language][index-ANDROID_LABELS];
-#endif
-    static const unsigned short *const text[][ANDROID_LABELS]={
-        {u"Android transfer",u"Send to phone",u"Looking for phones...",u"Connecting...",u"Confirm on your phone",
+    /* The Setup Menu row shows the first label. */
+    static const unsigned short *const text[][LABELS]={
+        {u"Phone transfer",u"Send to phone",u"Looking for phones...",u"Connecting...",u"Confirm on your phone",
          u"Sending originals...",u"Closing connection...",u"Send complete",u"Cancelled",u"No phone found",u"No JPEG available",
          u"Wireless unavailable",u"Bluetooth connection failed",u"Wi-Fi Direct failed",u"Transfer failed",
-         u"Receipt not confirmed",u"Cancel",u"Back",u"Select photos"},
-        {u"安卓互传",u"发送到手机",u"正在查找手机",u"正在连接",u"请在手机上确认",u"正在发送原图",
+         u"Receipt not confirmed",u"Cancel",u"Back",u"Select photos",
+         u"Android transfer",u"AirDrop",u"Select files",u"Looking for devices...",u"Accept on the other device",
+         u"No device found",u"File unavailable",u"JPEG",u"RAW (NEF)",u"Restart camera"},
+        {u"手机传输",u"发送到手机",u"正在查找手机",u"正在连接",u"请在手机上确认",u"正在发送原图",
          u"正在断开连接",u"发送完成",u"已取消",u"未找到手机",u"没有可用的 JPEG",
          u"无线功能不可用",u"连接失败",u"无线直连失败",u"传输失败",
-         u"未收到接收确认",u"取消",u"返回",u"选照片"},
-        {u"安卓互傳",u"傳送到手機",u"正在尋找手機",u"正在連線",u"請在手機上確認",u"正在傳送原圖",
+         u"未收到接收确认",u"取消",u"返回",u"选照片",
+         u"安卓互传",u"AirDrop",u"选择文件",u"正在查找设备",u"请在对方设备上接受",
+         u"未找到设备",u"文件不可用",u"JPEG",u"RAW (NEF)",u"请重启相机"},
+        {u"手機傳輸",u"傳送到手機",u"正在尋找手機",u"正在連線",u"請在手機上確認",u"正在傳送原圖",
          u"正在中斷連線",u"傳送完成",u"已取消",u"找不到手機",u"沒有可用的 JPEG",
          u"無線功能無法使用",u"連線失敗",u"無線直連失敗",u"傳輸失敗",
-         u"未收到接收確認",u"取消",u"返回",u"選照片"}
+         u"未收到接收確認",u"取消",u"返回",u"選照片",
+         u"安卓互傳",u"AirDrop",u"選擇檔案",u"正在尋找裝置",u"請在對方裝置上接受",
+         u"找不到裝置",u"檔案無法使用",u"JPEG",u"RAW (NEF)",u"請重新啟動相機"}
     };
     return text[language][index];
 }
 
 static u32 completed_label(void)
 {
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    switch (mta_sender_outcome()) {
+    if (airdrop) switch (mta_sender_outcome()) {
     case SEND_ERR_PHOTO: return FILE_ERROR;
     case SEND_ERR_AWDL: return RADIO_ERROR;
-    case MTA_SEND_STOP_FAILED: if (airdrop) return RESTART; break;
-    case MTA_SEND_HANDSHAKE_FAILED: if (airdrop) return TRANSFER_ERROR; break;
+    case MTA_SEND_STOP_FAILED: return RESTART;
+    case MTA_SEND_HANDSHAKE_FAILED: return TRANSFER_ERROR;
     case SEND_ERR_EMPTY:
-    case SEND_ERR_EXPIRED: if (airdrop) return NO_DEVICE; break;
+    case SEND_ERR_EXPIRED: return NO_DEVICE;
     }
-#endif
     switch (mta_sender_outcome()) {
     case MTA_SEND_OK: return OK;
     case MTA_SEND_CANCELLED: return CANCELLED;
@@ -159,7 +142,10 @@ static void phone_text(unsigned short out[25],const struct mta_send_peer *p)
 
 static struct z72_menu_page prepare_rows(u32 phase)
 {
-    static const unsigned char status[]={SCANNING,SCANNING,0,LINKING,WAITING,SENDING,RESTORING};
+    static const unsigned char status[][SEND_DONE]={
+        {SCANNING,SCANNING,0,LINKING,WAITING,SENDING,RESTORING},
+        {SEARCHING,SEARCHING,0,LINKING,ACCEPT,SENDING,RESTORING}
+    };
     shown=setup_home ? SEND_DONE : closing && phase!=SEND_DONE ? SEND_RESTORING : phase;
     shown_count=shown==SEND_PICK ? mta_sender_peers(shown_peers) : 0;
     if (shown_count>=ROWS) shown_count=ROWS-1u;
@@ -175,29 +161,22 @@ static struct z72_menu_page prepare_rows(u32 phase)
             rows[i][0]=z72_menu_text_put(&edit,name);
         }
         z72_menu_text_end(&edit);
-    }
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    else if (setup_home) {
-        rows[count++][0]=labels+SETUP_TITLE;
+    } else if (setup_home) {
+        rows[count++][0]=labels+ANDROID;
         rows[count++][0]=labels+AIRDROP;
     } else if (media_page==MEDIA_FORMAT) {
         rows[count++][0]=labels+JPEG;
         rows[count++][0]=labels+RAW;
-    } else if (media_page==MEDIA_MISSING) rows[count++][0]=labels+FILE_ERROR;
-    else if (airdrop && (shown==SEND_STARTING || shown==SEND_SCANNING)) rows[count++][0]=labels+SEARCHING;
-    else if (airdrop && shown==SEND_WAIT_PHONE) rows[count++][0]=labels+ACCEPT;
-#endif
-    else {
-        rows[0][0]=labels+(setup_home ? CHOOSE : shown==SEND_DONE ? completed_label() : status[shown]);
+    } else {
+        rows[0][0]=labels+(media_page==MEDIA_MISSING ? FILE_ERROR :
+            shown==SEND_DONE ? completed_label() : status[airdrop][shown]);
         count=1;
     }
     rows[count++][0]=labels+(shown==SEND_DONE ? BACK : CANCEL);
     u32 *header=pages[visible_page].header;
     if (in_setup) {
         const u32 *stock=(const u32 *)Z72_SETUP_MENU;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-        setup_titles[visible_page][0]=labels+(setup_home ? PHONE_TITLE : airdrop ? AIRDROP : SETUP_TITLE);
-#endif
+        setup_titles[visible_page][0]=labels+(setup_home ? SETUP_TITLE : airdrop ? AIRDROP : ANDROID);
         header[0]=stock[0];
         header[1]=stock[1];
         header[2]=(u32)setup_titles[visible_page];
@@ -206,9 +185,7 @@ static struct z72_menu_page prepare_rows(u32 phase)
         return (struct z72_menu_page){header,setup_callbacks};
     }
     u32 (*widgets)[8]=pages[visible_page].widgets;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     widgets[2][0]=labels+(airdrop ? AIRDROP : TITLE);
-#endif
     header[0]=0x8808u;
     header[2]=(u32)widgets;
     header[4]=(u32)maps;
@@ -289,9 +266,7 @@ static u32 leave(u32 a,u32 b,u32 c,u32 d)
     else {
         setup_home=1;
         if (show(SEND_DONE,1)) setup_home=0;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
         else media_page=MEDIA_STATUS;
-#endif
     }
     return 0;
 }
@@ -303,35 +278,37 @@ static u32 close(u32 a,u32 b,u32 c,u32 d)
     return z72_playback_i_close(a,b,c,d);
 }
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-static u32 start_media(const u32 *ids,u32 count,int redraw)
+static u32 start(const u32 *ids,u32 count,int redraw)
 {
-    const int previous=media_page;
+    const int page=media_page,home=setup_home;
     media_page=MEDIA_STATUS;
+    setup_home=closing=0;
     const u32 result=show(SEND_STARTING,redraw);
     if (result) {
-        media_page=previous;
+        media_page=page;
+        setup_home=home;
         return result;
     }
     __atomic_store_n(&timer_callbacks,0,__ATOMIC_RELAXED);
-    if (!mta_media_start_batch(ids,count,airdrop,media_flags)) refresh();
+    if (!(airdrop ? mta_airdrop_start_batch(ids,count,airdrop_raw) : mta_sender_start_batch(ids,count))) refresh();
     if (shown!=SEND_DONE) z72_menu_timer_schedule(200,menu_tick);
     return 0;
 }
 
-static void want_format(int raw)
+static u32 open_grid(u32 formats,u32 title)
 {
-    media_flags=(airdrop ? MTA_ALLOW_MOVIES : 0)|(raw ? MTA_WANT_NEF : 0);
+    batch_grid.count=batch_count=0;
+    batch_grid.title=labels+title;
+    return !z72_photo_grid_open(&batch_grid,formats,1);
 }
-#endif
 
 static u32 pick(u32 index)
 {
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     if (setup_home) {
         if (index>=2u) return leave(0,0,0,0);
         const u32 phase=mta_sender_phase();
         airdrop=phase==SEND_DONE ? index==1u : mta_is_airdrop();
+        if (phase==SEND_DONE && !airdrop) return open_grid(JPEG_FORMAT,CHOOSE);
         media_page=phase==SEND_DONE ? MEDIA_FORMAT : MEDIA_STATUS;
         setup_home=closing=0;
         const u32 result=show(phase,1);
@@ -341,25 +318,10 @@ static u32 pick(u32 index)
     }
     if (media_page==MEDIA_FORMAT) {
         if (index>=2u) return leave(0,0,0,0);
-        want_format(index==1u);
-        if (!in_setup) return start_media(&playback_id,1,1);
-        batch_grid.count=batch_count=0;
-        batch_grid.title=labels+(airdrop ? CHOOSE_FILES : CHOOSE);
-        return !z72_photo_grid_open(&batch_grid,(index ? NEF_FORMAT : JPEG_FORMAT)|(airdrop ? MOVIE_FORMATS : 0),1);
+        airdrop_raw=index==1u;
+        if (!in_setup) return start(&playback_id,1,1);
+        return open_grid((index ? NEF_FORMAT : JPEG_FORMAT)|MOVIE_FORMATS,CHOOSE_FILES);
     }
-#else
-    if (setup_home && !index) {
-        if (mta_sender_phase()!=SEND_DONE) {
-            setup_home=closing=0;
-            const u32 result=show(mta_sender_phase(),1);
-            if (!result) z72_menu_timer_schedule(200,menu_tick);
-            else setup_home=1;
-            return result;
-        }
-        batch_grid.count=batch_count=0;
-        return !z72_photo_grid_open(&batch_grid,1,1);
-    }
-#endif
     if (index<shown_count && shown==SEND_PICK) mta_sender_select(index);
     else if (index==(shown_count ? shown_count : 1u)) {
         if (shown==SEND_DONE) return leave(0,0,0,0);
@@ -375,29 +337,30 @@ static u32 pick(u32 index)
 PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6)
 #undef PICK
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
 static u32 open_playback(int use_airdrop)
 {
     closing=0;
     in_setup=setup_home=0;
     media_page=MEDIA_STATUS;
     const u32 id=mta_playback_id(),phase=mta_sender_phase();
+    airdrop=phase==SEND_DONE ? use_airdrop : mta_is_airdrop();
     if (phase!=SEND_DONE) {
-        airdrop=mta_is_airdrop();
         const u32 result=show(phase,0);
         if (!result) z72_menu_timer_schedule(200,menu_tick);
         return result;
     }
-    airdrop=use_airdrop;
     playback_id=id;
-    const int formats=mta_still_formats(id);
-    want_format(formats==2);
-    if (formats==3) media_page=MEDIA_FORMAT;
-    else if (!mta_media_selectable(id,media_flags)) media_page=MEDIA_MISSING;
-    return media_page==MEDIA_STATUS ? start_media(&playback_id,1,0) : show(SEND_DONE,0);
+    if (airdrop) {
+        const int formats=mta_still_formats(id);
+        airdrop_raw=formats==2;
+        if (formats==3) media_page=MEDIA_FORMAT;
+        else if (!mta_media_selectable(id,airdrop_raw)) media_page=MEDIA_MISSING;
+        if (media_page!=MEDIA_STATUS) return show(SEND_DONE,0);
+    }
+    return start(&playback_id,1,0);
 }
 
-static u32 open(u32 a,u32 b,u32 c,u32 d)
+static u32 open_android(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
     return open_playback(0);
@@ -408,24 +371,6 @@ static u32 open_airdrop(u32 a,u32 b,u32 c,u32 d)
     (void)a; (void)b; (void)c; (void)d;
     return open_playback(1);
 }
-#else
-static u32 open(u32 a,u32 b,u32 c,u32 d)
-{
-    (void)a; (void)b; (void)c; (void)d;
-    closing=0;
-    in_setup=setup_home=0;
-    const u32 id=mta_playback_id(),phase=mta_sender_phase();
-    const u32 result=show(phase==SEND_DONE ? SEND_STARTING : phase,0);
-    if (!result) {
-        if (phase==SEND_DONE) {
-            __atomic_store_n(&timer_callbacks,0,__ATOMIC_RELAXED);
-            if (!mta_sender_start(id)) refresh();
-        }
-        if (shown!=SEND_DONE) z72_menu_timer_schedule(200,menu_tick);
-    }
-    return result;
-}
-#endif
 
 static u32 open_setup(u32 a,u32 b,u32 c,u32 d)
 {
@@ -434,10 +379,8 @@ static u32 open_setup(u32 a,u32 b,u32 c,u32 d)
     in_setup=1;
     setup_home=phase==SEND_DONE;
     closing=0;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     media_page=MEDIA_STATUS;
     if (!setup_home) airdrop=mta_is_airdrop();
-#endif
     const u32 result=show(phase,0);
     if (!result && !setup_home) z72_menu_timer_schedule(200,menu_tick);
     return result;
@@ -446,28 +389,12 @@ static u32 open_setup(u32 a,u32 b,u32 c,u32 d)
 static u32 finish_grid(int confirmed,int full)
 {
     if (!confirmed || full || !batch_count) return show(SEND_DONE,1);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    return start_media(batch_ids,batch_count,1);
-#else
-    setup_home=closing=0;
-    const u32 result=show(SEND_STARTING,1);
-    if (result) {
-        setup_home=1;
-        return result;
-    }
-    __atomic_store_n(&timer_callbacks,0,__ATOMIC_RELAXED);
-    if (!mta_sender_start_batch(batch_ids,batch_count)) refresh();
-    if (shown!=SEND_DONE) z72_menu_timer_schedule(200,menu_tick);
-    return 0;
-#endif
+    return start(batch_ids,batch_count,1);
 }
 
 static struct z72_menu_page first_page(void) { return (struct z72_menu_page){pages[0].header,callbacks}; }
 static struct z72_playback_i_row row[]={
-    {.id=I_ROW,.open=open},
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    {.id=I_ROW+1,.open=open_airdrop},
-#endif
+    {.id=I_ROW,.open=open_android},{.id=I_ROW+1,.open=open_airdrop}
 };
 static const struct z72_playback_i_menu playback_i={
     .rows=row,.count=sizeof(row)/sizeof(*row),.first_page=first_page
@@ -487,9 +414,7 @@ static void bind(u32 first,u32 first_icon)
     (void)first_icon;
     labels=first-LABELS;
     row[0].text=labels+TITLE;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     row[1].text=labels+AIRDROP;
-#endif
     const u32 *stock=(const u32 *)0xb18545fcu;
     const u32 *stock_row=(const u32 *)stock[3];
     const u32 *stock_events=(const u32 *)0x1189fce4u;
@@ -647,10 +572,8 @@ static const struct z72_menu_glyph glyphs[]={
 };
 static const unsigned short font_labels[]={
     SETUP_TITLE,TITLE,SCANNING,LINKING,WAITING,SENDING,RESTORING,OK,CANCELLED,NO_PHONE,NO_JPEG,
-    RADIO_ERROR,BLE_ERROR,GROUP_ERROR,TRANSFER_ERROR,NO_CONFIRMATION,CANCEL,BACK,CHOOSE
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    ,PHONE_TITLE /* The other new labels mix scripts and need the stock face. */
-#endif
+    RADIO_ERROR,BLE_ERROR,GROUP_ERROR,TRANSFER_ERROR,NO_CONFIRMATION,CANCEL,BACK,CHOOSE,
+    ANDROID /* AirDrop's other labels use the stock face. */
 };
 static const struct z72_menu_font font={
     glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,sizeof(font_labels)/sizeof(*font_labels)
@@ -662,15 +585,9 @@ static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.label_count=LABELS,.label=label,.open=open_setup,
     .value=setup_value,.bind_page=bind_setup,.menu_font=&font,
     .help_text={
-#ifdef Z72_EXPERIMENTAL_AIRDROP
         u"Choose files and send them to a\nnearby Android or Apple device.",
         u"选择文件并发送到附近的安卓或苹果\n设备。",
         u"選擇檔案並傳送到附近的 Android\n或 Apple 裝置。",
-#else
-        u"Choose photos and send them to a\nnearby Android device.",
-        u"选择照片并发送到附近的安卓设备。",
-        u"選擇相片並傳送到附近的 Android\n裝置。",
-#endif
     }
 };
 static void collect(struct z72_diagnostic_log *log)

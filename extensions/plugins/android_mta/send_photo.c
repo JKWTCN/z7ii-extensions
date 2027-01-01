@@ -20,8 +20,7 @@ int mta_photo_selectable(u32 id)
     return jpeg_path(id,path);
 }
 
-static int open_path(struct mta_photo_file *photo,const char *path,char name[MTA_SEND_NAME_BYTES+1],
-                     u32 minimum,u32 maximum)
+static int open_path(struct mta_photo_file *photo,const char *path,char name[MTA_SEND_NAME_BYTES+1],u32 limit)
 {
     const char *base=path;
     for (const char *p=path;*p;++p) if (*p=='\\') base=p+1;
@@ -30,7 +29,7 @@ static int open_path(struct mta_photo_file *photo,const char *path,char name[MTA
     if (length<5u || base[length] || !card_open(photo->file,path)) return 0;
 
     const u32 bytes=photo->file[6];
-    if (photo->file[7] || bytes<minimum || bytes>maximum) {
+    if (photo->file[7] || bytes<4u || bytes>limit) {
         card_close(photo->file);
         return 0;
     }
@@ -42,10 +41,9 @@ static int open_path(struct mta_photo_file *photo,const char *path,char name[MTA
 int mta_photo_open(struct mta_photo_file *photo,u32 id,char name[MTA_SEND_NAME_BYTES+1])
 {
     char path[DCIM_PATH_BYTES];
-    return jpeg_path(id,path) && open_path(photo,path,name,4u,MTA_SEND_MAX_BYTES);
+    return jpeg_path(id,path) && open_path(photo,path,name,MTA_SEND_MAX_BYTES);
 }
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
 /* The camera shows a RAW+JPEG pair as one picture, under the ID of either
  * file. Find the other one, and accept it only with the same card, folder
  * and name. */
@@ -69,14 +67,12 @@ int mta_still_formats(u32 id)
     return 0;
 }
 
-static int media_path(u32 id,char path[DCIM_PATH_BYTES],u32 flags)
+static int media_path(u32 id,char path[DCIM_PATH_BYTES],int raw)
 {
     char shown[DCIM_PATH_BYTES];
     const int format=dcim_photo_path(id,shown);
-    if (format==DCIM_MEDIA_MOV || format==DCIM_MEDIA_MP4) {
-        if (!(flags&MTA_ALLOW_MOVIES)) return 0;
-    } else {
-        const int wanted=flags&MTA_WANT_NEF ? DCIM_MEDIA_NEF : DCIM_MEDIA_JPEG;
+    if (format!=DCIM_MEDIA_MOV && format!=DCIM_MEDIA_MP4) {
+        const int wanted=raw ? DCIM_MEDIA_NEF : DCIM_MEDIA_JPEG;
         if (format!=DCIM_MEDIA_JPEG && format!=DCIM_MEDIA_NEF) return 0;
         if (format!=wanted) return companion(id,shown,wanted,path);
     }
@@ -84,19 +80,17 @@ static int media_path(u32 id,char path[DCIM_PATH_BYTES],u32 flags)
     return 1;
 }
 
-int mta_media_selectable(u32 id,u32 flags)
+int mta_media_selectable(u32 id,int raw)
 {
     char path[DCIM_PATH_BYTES];
-    return media_path(id,path,flags);
+    return media_path(id,path,raw);
 }
 
-int mta_media_open(struct mta_photo_file *photo,u32 id,char name[MTA_SEND_NAME_BYTES+1],u32 flags)
+int mta_media_open(struct mta_photo_file *photo,u32 id,char name[MTA_SEND_NAME_BYTES+1],int raw)
 {
     char path[DCIM_PATH_BYTES];
-    const u32 limit=flags&MTA_ALLOW_MOVIES ? 0x7fffffffu : MTA_SEND_MAX_BYTES;
-    return media_path(id,path,flags) && open_path(photo,path,name,4u,limit);
+    return media_path(id,path,raw) && open_path(photo,path,name,0x7fffffffu);
 }
-#endif
 
 int mta_photo_read_chunk(struct mta_photo_file *photo,void *buffer,u32 capacity,u32 bytes)
 {

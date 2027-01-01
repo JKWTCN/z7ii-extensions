@@ -241,15 +241,7 @@ int mta_send_invite(br_sslio_context *control,const struct mta_send_batch *batch
     p=append(append(p,"\",\"id\":\""),batch->task);
     p=append(append(p,"\",\"senderId\":\""),batch->sender);
     p=append(append(p,"\",\"senderName\":\"Nikon Z7II\",\"fileName\":\""),batch->files[0].name);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    /* Android sends one format per batch. The offer describes its first file. */
-    const char *name=batch->files[0].name;
-    const u32 n=(u32)strlen(name);
-    if (n>4u && equals_ci(name+n-4u,".nef"))
-        p=decimal(append(p,"\",\"mimeType\":\"image/x-nikon-nef\",\"fileCount\":"),batch->count);
-    else
-#endif
-        p=decimal(append(p,"\",\"mimeType\":\"image/jpeg\",\"fileCount\":"),batch->count);
+    p=decimal(append(p,"\",\"mimeType\":\"image/jpeg\",\"fileCount\":"),batch->count);
     p=decimal(append(p,",\"totalSize\":"),total);
     append(p,"}");
     return send_action(control,text) && read_text(control,text) && begins(text,ack_offer) &&

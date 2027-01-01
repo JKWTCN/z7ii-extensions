@@ -39,6 +39,9 @@ struct airdrop_link {
     u32 (*error)(void); /* Sticky sender outcome until stop, zero if healthy. */
 };
 
+/* Start the job that mta_sender_request describes in a task of its own. */
+int airdrop_job_start(void);
+
 /* Sender worker only. Called outside TLS I/O while waiting for another CPU. */
 int airdrop_service(void);
 

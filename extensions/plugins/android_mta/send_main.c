@@ -7,9 +7,7 @@
 #include "send_outcome.h"
 #include "send_peer.h"
 #include "send_check.h"
-#ifdef Z72_EXPERIMENTAL_AIRDROP
 #include "airdrop_wlan.h"
-#endif
 #ifdef Z72_AIRDROP_CONSOLE
 #include "dcim_catalog.h"
 #endif
@@ -36,13 +34,11 @@ static u32 slave_tls_records,slave_tls_fallbacks,slave_tls_integrity_fallbacks,s
 static _Alignas(4) unsigned char task_args[28];
 static struct mta_send_peer peers[MTA_SEND_PEERS];
 static u32 peer_count;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-/* The kind of the current job, zero for Android. usb is set for a test job.
- * seconds then limits a radio test, and receiver is the CRC of the name to
- * send to. */
-static u32 airdrop,media_flags,airdrop_usb,airdrop_channel,airdrop_seconds,airdrop_receiver,airdrop_token;
+/* The kind of the current or last job, zero for Android. raw asks for NEF files.
+ * usb is set for a test job. seconds then limits a radio test, and receiver is
+ * the CRC of the name to send to. */
+static u32 airdrop,airdrop_raw,airdrop_usb,airdrop_channel,airdrop_seconds,airdrop_receiver,airdrop_token;
 static struct airdrop_radio_report radio;
-#endif
 
 static u32 load(const u32 *word) { return __atomic_load_n(word,__ATOMIC_ACQUIRE); }
 static void store(u32 *word,u32 value) { __atomic_store_n(word,value,__ATOMIC_RELEASE); }
@@ -126,11 +122,7 @@ static int matches_file(const volatile struct mta_send_file *entry,const char *n
 
 static int open_file(struct mta_photo_file *photo,u32 id,char name[MTA_SEND_NAME_BYTES+1])
 {
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-    return mta_media_open(photo,id,name,media_flags);
-#else
-    return mta_photo_open(photo,id,name);
-#endif
+    return airdrop ? mta_media_open(photo,id,name,(int)airdrop_raw) : mta_photo_open(photo,id,name);
 }
 
 static int produce_jpeg(volatile struct mta_send_request *request,struct mta_send_data *data,
@@ -161,7 +153,6 @@ static int produce_jpeg(volatile struct mta_send_request *request,struct mta_sen
     return 1;
 }
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
 static void copy_radio(const volatile struct airdrop_radio_report *from)
 {
     const volatile u32 *in=(const volatile u32 *)from;
@@ -183,7 +174,6 @@ static void pick_receiver(u32 count)
     }
     store(&request_stop,1);
 }
-#endif
 
 static u32 transfer(volatile struct mta_send_request *request,
                     const volatile struct mta_send_report *report,struct mta_send_data *data,
@@ -227,18 +217,14 @@ static u32 transfer(volatile struct mta_send_request *request,
             store(&job.integrity,report->job.integrity);
             store(&job.integrity_offset,report->job.integrity_offset);
             store(&main_tls_crypto_ms,mta_tls_crypto_ms());
-#ifdef Z72_EXPERIMENTAL_AIRDROP
             if (airdrop) {
                 store(&main_tls_crypto_ms,airdrop_records_ms());
                 airdrop_records_reset(&data->records);
+                copy_radio(&report->radio);
             }
-#endif
             store(&slave_tls_records,peer.records);
             store(&slave_tls_fallbacks,peer.fallbacks);
             store(&slave_tls_integrity_fallbacks,peer.integrity_fallbacks);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-            if (airdrop) copy_radio(&report->radio);
-#endif
             result=report->outcome;
             store(&auxiliary_outcome,result);
             volatile unsigned char *tls=(volatile unsigned char *)&data->tls;
@@ -247,11 +233,8 @@ static u32 transfer(volatile struct mta_send_request *request,
             break;
         }
         int encrypted=0;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
         if (airdrop) encrypted=current==SEND_STREAMING && airdrop_records_run(&data->records);
-        else
-#endif
-        if (current==SEND_STREAMING) {
+        else if (current==SEND_STREAMING) {
             const u32 time=now();
             if (peer.state==MTA_PEER_UNCHECKED) mta_tls_peer_open(&peer,time);
             mta_tls_peer_poll(&peer,time);
@@ -269,9 +252,7 @@ static u32 transfer(volatile struct mta_send_request *request,
         const u32 consumed=report->consumed;
         if (current!=SEND_STREAMING || consumed!=last_consumed) activity=time;
         last_consumed=consumed;
-#ifdef Z72_EXPERIMENTAL_AIRDROP
         if (airdrop && !stopping && !airdrop_wlan_owned()) store(&request_stop,1);
-#endif
         if (!stopping && (load(&request_stop) || (reply!=0 && reply!=MTA_PENDING) ||
             (current==SEND_STARTING && time-start>=12000u) ||
             (current==SEND_STREAMING ? time-activity>=30000u : time-start>=240000u))) {
@@ -296,9 +277,7 @@ static u32 transfer(volatile struct mta_send_request *request,
                 const volatile unsigned char *in=(const volatile unsigned char *)report->peers;
                 for (u32 i=0;i<count*sizeof(*peers);++i) out[i]=in[i];
                 store(&peer_count,count);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
                 if (airdrop) pick_receiver(count);
-#endif
             }
             if (current==SEND_PICK && request->command==SEND_SCAN) {
                 const u32 index=load(&chosen);
@@ -329,7 +308,6 @@ static u32 transfer(volatile struct mta_send_request *request,
     return result;
 }
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
 void mta_sender_wait(u32 ms) { wait_during_send(ms); }
 int mta_sender_stopping(void) { return !!load(&request_stop); }
 
@@ -366,7 +344,6 @@ static u32 run_airdrop(volatile struct mta_send_request *request,volatile struct
     }
     return result;
 }
-#endif
 
 #ifdef Z72_AIRDROP_CONSOLE
 /* The picture in playback, or else the newest JPEG. */
@@ -426,10 +403,8 @@ static u32 run_send(void)
     store(&slave_tls_integrity_fallbacks,0);
     store(&slave_tls_state,MTA_PEER_UNCHECKED);
     store(&auxiliary_outcome,MTA_PENDING);
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     radio=(struct airdrop_radio_report){0};
     airdrop_wlan_reset();
-#endif
     volatile struct mta_send_request *request=z72_wireless_shared(Z72_AUX_MTA_SENDER_REQUEST);
     volatile struct mta_send_report *report=z72_wireless_shared(Z72_AUX_MTA_SENDER_REPORT);
     struct mta_send_data *data=z72_wireless_shared(Z72_AUX_MTA_SENDER_DATA);
@@ -438,7 +413,7 @@ static u32 run_send(void)
     if (load(&request_stop)) return MTA_SEND_CANCELLED;
     standby_refreshed_at=now()-STANDBY_REFRESH_MS;
 #ifdef Z72_AIRDROP_CONSOLE
-    if (airdrop_usb) {
+    if (airdrop && airdrop_usb) {
         if (!airdrop_wlan_usb_quiet()) return SEND_ERR_RADIO;
         job_ids[0]=airdrop==AIRDROP_SEND ? test_photo() : 0;
         job_count=job_ids[0] ? 1 : 0;
@@ -476,14 +451,12 @@ static u32 run_send(void)
             data->tls[i].reply.generation=0;
             clean(&data->tls[i],128);
         }
-#ifdef Z72_EXPERIMENTAL_AIRDROP
         if (airdrop) {
             airdrop_records_reset(&data->records);
             result=run_airdrop(request,report,data,&photo);
             if (photo.remaining) mta_photo_close(&photo);
             return result;
         }
-#endif
         store(&start_submit,CALL(0x1062d875u,u32,void (*)(u32))(stock_started));
         if (!load(&start_submit)) {
             const u32 start=now();
@@ -555,7 +528,7 @@ static void control(void *argument)
     }
 }
 
-int mta_sender_start_batch(const u32 *ids,u32 count)
+static int start_batch(u32 kind,const u32 *ids,u32 count)
 {
     if (!count || count>MTA_SEND_FILES || load(&phase)!=SEND_DONE) return 0;
     if (!worker_started) {
@@ -566,6 +539,7 @@ int mta_sender_start_batch(const u32 *ids,u32 count)
         }
         worker_started=1;
     }
+    store(&airdrop,kind);
     for (u32 i=0;i<count;++i) job_ids[i]=ids[i];
     job_count=count;
     store(&peer_count,0);
@@ -576,33 +550,32 @@ int mta_sender_start_batch(const u32 *ids,u32 count)
     return 1;
 }
 
-int mta_sender_start(u32 photo_id) { return mta_sender_start_batch(&photo_id,1); }
+int mta_sender_start_batch(const u32 *ids,u32 count) { return start_batch(AIRDROP_NONE,ids,count); }
 
-#ifdef Z72_EXPERIMENTAL_AIRDROP
-int mta_media_start_batch(const u32 *ids,u32 count,int use_airdrop,u32 flags)
+int mta_airdrop_start_batch(const u32 *ids,u32 count,int raw)
 {
     if (load(&phase)!=SEND_DONE) return 0;
-    store(&airdrop,use_airdrop ? AIRDROP_SEND : AIRDROP_NONE);
-    media_flags=flags;
+    airdrop_raw=!!raw;
     airdrop_usb=airdrop_channel=airdrop_seconds=airdrop_receiver=airdrop_token=0;
-    return mta_sender_start_batch(ids,count);
+    return start_batch(AIRDROP_SEND,ids,count);
 }
+
 int mta_is_airdrop(void) { return !!load(&airdrop); }
-#endif
+
 #ifdef Z72_AIRDROP_CONSOLE
 int mta_airdrop_test(const struct mta_airdrop_test *test)
 {
     if (load(&phase)!=SEND_DONE || restore_failed) return 0;
-    store(&airdrop,test->kind);
-    media_flags=0;
+    airdrop_raw=0;
     airdrop_usb=1;
     airdrop_channel=test->channel;
     airdrop_seconds=test->seconds;
     airdrop_receiver=test->receiver;
     store(&airdrop_token,test->token);
     const u32 unset=0; /* The worker selects the photo. */
-    return mta_sender_start_batch(&unset,1);
+    return start_batch(test->kind,&unset,1);
 }
+
 u32 mta_airdrop_token(void) { return load(&airdrop_token); }
 #endif
 
@@ -674,12 +647,11 @@ void mta_sender_diagnostics(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"integrity_record_offset",load(&job.integrity_offset));
     z72_diagnostics_u32(log,"ble_stop",load(&ble_stop));
     z72_diagnostics_u32(log,"cancel_requested",load(&request_stop));
-#ifdef Z72_EXPERIMENTAL_AIRDROP
     z72_diagnostics_u32(log,"airdrop",load(&airdrop));
+    if (!load(&airdrop)) return;
     z72_diagnostics_u32(log,"airdrop_token",load(&airdrop_token));
 #define X(name) z72_diagnostics_u32(log,"radio_" #name,load(&radio.name));
     AIRDROP_RADIO_FIELDS(X)
 #undef X
     airdrop_wlan_log(log);
-#endif
 }

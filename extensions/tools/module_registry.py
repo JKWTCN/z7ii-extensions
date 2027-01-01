@@ -67,7 +67,7 @@ MODULES = (
     (61, "menu_scroll", "Menu scrolling", "菜单滚动", "選單捲動"),
     (37, "wifi_settings", "Wi-Fi settings", "Wi-Fi 设定", "Wi-Fi 設定"),
     (62, "ftp_upload", "FTP upload", "FTP 上传", "FTP 上傳"),
-    (63, "android_mta_send", "Android transfer", "Android 传输", "Android 傳輸"),
+    (63, "android_mta_send", "Phone transfer", "手机传输", "手機傳輸"),
     (64, "browser_gallery", "Browser gallery", "浏览器相册", "瀏覽器相簿"),
 )
 
