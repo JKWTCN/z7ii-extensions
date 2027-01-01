@@ -3,14 +3,17 @@
 #include "work_buffer.h"
 #include "features.h"
 #include "menu_font.h"
+#include "native_code_images.h"
 #include "value_pictures.h"
 
 typedef z72_u32 u32;
 enum { LANGUAGES=36, STYLE_TEMPLATE=0x2cb, LATIN_STYLE=4 };
 enum {
     ICON_ATLAS_ROOT=0xb18107acu, ICON_ATLAS_CAPACITY=0xb181079cu,
-    /* C 1.70 live-view AF-area switching verified on camera at this total. */
-    LIVE_VIEW_ICON_LIMIT=5683u
+    /* Measured on C 1.70 with an AF-area change in the live view i menu:
+     * 5701 entries ran, 5733 froze the camera, whatever the pictures showed.
+     * Never register more than the total that ran. */
+    LIVE_VIEW_ICON_LIMIT=5701u
 };
 
 z72_u32 z72_feature_icon_limit(void)
@@ -82,7 +85,7 @@ int z72_feature_labels_install(void)
     u32 table_bytes=sizeof(struct menu_text_tables)+offset_bytes+(1u+LANGUAGES)*total;
     table_bytes=(table_bytes+1u)&~1u; /* UTF-16 text follows the attribute tables. */
     /* Share the menu service lifetime/allocation with the native icon atlas. */
-    u32 icons=0;
+    u32 icons=z72_code_images_plan();
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
         if (r) icons+=r->icons;
@@ -177,6 +180,7 @@ int z72_feature_labels_install(void)
         }
         if (z72_value_picture_resources.icons)
             copy(atlas+id,z72_value_picture_resources.images,z72_value_picture_resources.icons*sizeof(*atlas));
+        z72_code_images_install(atlas); /* Last: after the value pictures. */
         __atomic_store_n((volatile u32 *)ICON_ATLAS_ROOT,(u32)atlas,__ATOMIC_RELEASE);
     }
     if (font_bytes) z72_menu_fonts_install((unsigned char *)tables+font_offset,style);

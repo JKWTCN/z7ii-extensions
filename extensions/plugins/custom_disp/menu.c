@@ -419,6 +419,8 @@ static u32 open_mode(enum disp_mode m)
 static u32 photo_open(u32 a,u32 b,u32 c,u32 d) { (void)a;(void)b;(void)c;(void)d;return open_mode(DISP_PHOTO); }
 static u32 movie_open(u32 a,u32 b,u32 c,u32 d) { (void)a;(void)b;(void)c;(void)d;return open_mode(DISP_MOVIE); }
 static u32 status(void) { return 0xd7u; }
+static u32 photo_changed(void) { return disp_customized(DISP_PHOTO); }
+static u32 movie_changed(void) { return disp_customized(DISP_MOVIE); }
 
 static const struct setup_switch_menu *prepare(u32 title,u32 *parent,u32 row,z72_open_setup_choice entry)
 {
@@ -490,7 +492,7 @@ static const unsigned short font_labels[]={1+LEVEL};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,1};
 const struct z72_feature_setup disp_menu={
     .group=Z72_SETUP_GROUP,.label_count=1+LABEL_COUNT,.label=label,.open=photo_open,.value=status,
-    .prepare=prepare,.menu_font=&font,
+    .prepare=prepare,.menu_font=&font,.changed=photo_changed,
     .help_text={
         u"Set up the photo DISP pages for\nthe monitor and viewfinder. Choose\nwhich pages to cycle through and\nwhich information each one shows.",
         u"设置后屏和取景器的照片 DISP 页面。\n可选择参与循环的页面，以及每页\n显示的信息。",
@@ -499,11 +501,11 @@ const struct z72_feature_setup disp_menu={
 };
 static const struct z72_feature_setup movie_menu={
     .group=Z72_SETUP_GROUP,.labels={u"Custom movie DISP",u"自定义视频 DISP",u"自訂短片 DISP"},
-    .open=movie_open,.value=status,.prepare=prepare_movie,
+    .open=movie_open,.value=status,.prepare=prepare_movie,.changed=movie_changed,
     .help_text={
         u"Set up the movie DISP pages for\nthe monitor and viewfinder. Choose\nwhich pages to cycle through and\nwhich information each one shows.",
         u"设置后屏和取景器的视频 DISP 页面。\n可选择参与循环的页面，以及每页\n显示的信息。",
         u"設定背面螢幕與觀景器的短片 DISP\n頁面。可選擇參與循環的頁面，以及\n各頁顯示的資訊。",
     }
 };
-__attribute__((visibility("hidden"))) const struct z72_feature z72_custom_movie_disp={.setup=&movie_menu};
+__attribute__((visibility("hidden"))) const struct z72_feature z72_custom_movie_disp={.setup=&movie_menu,.reset_custom=disp_reset_movie};

@@ -43,4 +43,7 @@ extern const struct z72_feature_setup disp_menu;
 extern const struct z72_menu_input_client disp_input __attribute__((visibility("hidden")));
 int disp_load(enum disp_target target);
 int disp_save_page(enum disp_target target,z72_u32 page);
+z72_u32 disp_customized(enum disp_mode mode); /* A display of this mode differs from its default. */
+int disp_reset_photo(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
+int disp_reset_movie(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 #endif

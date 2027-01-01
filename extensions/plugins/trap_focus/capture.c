@@ -34,7 +34,7 @@ static const struct z72_menu_resources status_resources={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_trap_focus={
-    .setup=&trap_menu,.settings_profiles=trap_settings_profiles,.install_hooks=refresh,
+    .setup=&trap_menu,.settings_profiles=trap_settings_profiles,.reset_custom=trap_reset_custom,.install_hooks=refresh,
     .register_services=register_services,
     .resources=&status_resources,.photo_status_icon=status_icon
 };

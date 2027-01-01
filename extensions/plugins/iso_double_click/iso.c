@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "iso.h"
 #include "extension_settings.h"
-#include "features.h"
 
 #define ISO_WORD(a) (*(volatile z72_u32 *)(a))
 #define ISO_BYTE(a) (*(volatile unsigned char *)(a))
@@ -120,5 +119,7 @@ int iso_set_enabled(z72_u32 enabled) { return extension_settings_save(&iso_setti
 __attribute__((visibility("hidden"))) const struct z72_feature z72_iso_double_click={
     .observe_input=iso_double_click_input,
     .update_live=iso_double_click_update,
+    .setup=&iso_setup,
     .settings_profiles=iso_settings_profiles,
+    .reset_custom=iso_reset_custom,
 };

@@ -6,7 +6,7 @@ v0.46.0 · 已在 Z 7II 实机验证。照片和视频各有独立的后屏和�
 
 ## 设置与保存
 
-1. 打开 **设定菜单 → 自定义照片 DISP** 或 **自定义视频 DISP**，再选 **后屏 (LCD)** 或 **取景器 (EVF)**。预览上方显示当前设备、拍摄模式和 `CUSTOM ON/OFF`。
+1. 打开 **自定义设定菜单 → d18 自定义照片 DISP** 或 **d19 自定义视频 DISP**，再选 **后屏 (LCD)** 或 **取景器 (EVF)**。预览上方显示当前设备、拍摄模式和 `CUSTOM ON/OFF`。
 2. 向下滚过「显示 5」，勾选「自定义页面」。首次使用时仅照片后屏默认开启。关闭后使用原厂 DISP 循环，可在「原厂页面设置」中单独配置焦距、简易曝光补偿、后屏电量百分比、水平仪样式和曝光图表。
 3. 在页面列表按 **OK** 勾选参与循环的页面，至少保留一页。照片后屏另有原厂「参数信息页」，也可只保留这一页。按 **右键** 进入所选页面，按 **OK** 或 **右键** 更改组件。
 4. **按两次 MENU 保存组件修改**。第一次在组件页完成编辑，第二次在页面列表保存整套配置。若只改了页面勾选，在列表按一次 MENU 即可。左键或返回箭头取消当前层的改动。保存失败时可留在页面重试。
@@ -25,12 +25,12 @@ v0.46.0 · 已在 Z 7II 实机验证。照片和视频各有独立的后屏和�
 | --- | --- |
 | [水平仪 / Virtual horizon](virtual-horizon.md) | 关闭、A、B、C · Off, A, B, C |
 | [曝光图表 / Exposure graph](histogram-horizon.md) | 关闭、直方图、波形图，可与水平仪同显 · Off, histogram or waveform, with or without the horizon |
-| [取景网格 / Framing grid](framing-grid.md) | 关闭、跟随 d12、2×2、3×3、4×4、黄金分割 · Off, follow d12, 2×2, 3×3, 4×4 or golden ratio |
+| [取景网格 / Framing grid](framing-grid.md) | 关闭、跟随 d13、2×2、3×3、4×4、黄金分割 · Off, follow d13, 2×2, 3×3, 4×4 or golden ratio |
 | [电池电量 / Battery percentage](battery-percent.md) | 仅后屏 · Monitor only |
 | [照片加亮 / Photo highlights](photo-highlights.md) | 照片专用，沿用已有图案及阈值 · Photo only, using the saved pattern and threshold |
 | 音频电平 / Audio levels | 视频待机及录制 · Movie standby and recording |
 
-选定具体网格样式后，即使 d12 关闭，该页也可显示网格。选「跟随 d12」时使用机身的网格设置。列表底部的「恢复预设」只重置该页的组件，保留它是否加入循环的选择。
+选定具体网格样式后，即使 d13（原厂 d12「取景网格显示」，因上方新增「预拍摄」而顺延一位）关闭，该页也可显示网格。选「跟随 d13」时使用机身的网格设置。列表底部的「恢复预设」只重置该页的组件，保留它是否加入循环的选择。
 
 「显示 1」到「显示 5」的预设分别侧重完整信息、曝光参数、水平仪与直方图、曝光图表和简洁取景。视频的前四页默认显示音频电平，照片的第四页默认启用照片加亮。升级后以保留的设置为准。
 
@@ -52,7 +52,7 @@ In landscape view on the monitor, the compensation value and ± icon appear betw
 
 In v0.46.0 each combination of photo or movie mode and monitor or viewfinder has its own five pages. The editor and movie grid were verified on a Z 7II.
 
-1. Open **Setup Menu → Custom photo DISP** or **Custom movie DISP**, then select **Monitor (LCD)** or **Viewfinder (EVF)**. Check the mode and display above the preview.
+1. Open **Custom Settings Menu → d18 Custom photo DISP** or **d19 Custom movie DISP**, then select **Monitor (LCD)** or **Viewfinder (EVF)**. Check the mode and display above the preview.
 2. Scroll past Display 5 to **Custom pages**. Only the photo monitor starts with this enabled on a new installation. Turn it off to use Nikon’s page cycle. **Native display options** controls focal length, exposure compensation, monitor battery percentage, horizon style and graph type for that cycle.
 3. Press **OK** to include or exclude a page. Keep at least one enabled. The photo monitor also supports Nikon’s Information display. Press **Right** to edit the selected page. Choose shutter speed, aperture, ISO, shooting mode, release mode or movie information, focus information, other information, focal length and compensation individually. The [table above](#shooting-information--拍摄信息) lists the overlays.
 4. Press **MENU** once to finish editing a page and again in the page list to save. If you only changed which pages are enabled, press **MENU** once in the list. **Left** or the back arrow cancels changes at the current level. **Reset preset** restores a page’s items without changing its place in the cycle.
@@ -84,13 +84,13 @@ Back up the settings folder before upgrading. Existing profiles retain the first
 
 ## 实机截图 / On-camera screenshots
 
-以下截图来自 Z 7II 的编辑器。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
+以下截图来自 Z 7II 的编辑器。入口现已移到自定义设定的 d18 和 d19。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
 
-These Z 7II screenshots show the editor with sample readings. The check marks reflect the settings on this camera.
+These Z 7II screenshots show the editor with sample readings. The rows are now d18 and d19 in the Custom Settings Menu. The check marks reflect the settings on this camera.
 
 ### 照片 / Photo
 
-| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
+| 旧版设定菜单入口 · Earlier Setup Menu entry | 选择显示设备 · Select a display |
 | --- | --- |
 | ![设定菜单选中自定义照片 DISP](images/custom-disp/Z72S0248.png) | ![照片后屏和取景器分别显示 ON](images/custom-disp/Z72S0249.png) |
 
@@ -101,7 +101,7 @@ These Z 7II screenshots show the editor with sample readings. The check marks re
 
 ### 视频 / Movie
 
-| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
+| 旧版设定菜单入口 · Earlier Setup Menu entry | 选择显示设备 · Select a display |
 | --- | --- |
 | ![设定菜单选中自定义视频 DISP](images/custom-disp/Z72S0254.png) | ![视频后屏和取景器分别显示 ON](images/custom-disp/Z72S0255.png) |
 

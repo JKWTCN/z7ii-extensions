@@ -5,20 +5,19 @@
 #include "setup_switch.h"
 #include "value_images.h"
 #include "../burst_playback/burst.h"
-#include "../control_panel_battery/panel.h"
-#include "../iso_double_click/iso.h"
 #include "../lcd_hold/lcd_hold.h"
 #include "../menu_scroll/menu_scroll.h"
 #include "../menu_scroll/title_glyphs.h"
-#include "../portrait_display/portrait.h"
 #include "../release_mode/settings.h"
 
 typedef z72_u32 u32;
-enum { ANIMATION=LCD_OPTIONS, ISO_SHORTCUT, AUTO_ROTATE, RELEASE_AUTO, BURST_PLAYBACK, PANEL_BATTERY, ROWS };
+/* Double-press ISO, Auto rotate info and Control panel battery % have rows of
+ * their own beside Nikon's items (menu_placement.c), so they are not here. */
+enum { ANIMATION=LCD_OPTIONS, RELEASE_AUTO, BURST_PLAYBACK, ROWS };
 enum { ROOT_ID=0x3810u, CHOICE_ID=ROOT_ID+ROWS };
 enum { FIRST_TITLE=1, FIRST_HELP=FIRST_TITLE+ROWS, LABEL_COUNT=FIRST_HELP+ROWS };
 static struct {
-    u32 header[6],title[24],rows[ROWS][7],maps[ROWS];
+    u32 header[6],layout[4],title[24],rows[ROWS][7],maps[ROWS];
     u32 events[ROWS][ROTATION_EVENTS+1+Z72_HELP_EXTRA_EVENTS][4],callbacks[5];
 } root;
 static struct setup_switch_menu choice;
@@ -31,11 +30,8 @@ static int visible(void)
     if (z72_feature_active(lcd_hold))
         for (u32 i=0;i<LCD_OPTIONS;++i) options[option_count++]=i;
     if (z72_feature_active(menu_scroll)) options[option_count++]=ANIMATION;
-    if (z72_feature_active(iso_double_click)) options[option_count++]=ISO_SHORTCUT;
-    if (z72_feature_active(portrait_display)) options[option_count++]=AUTO_ROTATE;
     if (z72_feature_active(release_mode)) options[option_count++]=RELEASE_AUTO;
     if (z72_feature_active(burst_playback)) options[option_count++]=BURST_PLAYBACK;
-    if (z72_feature_active(control_panel_battery) && panel_supported()) options[option_count++]=PANEL_BATTERY;
     return option_count!=0;
 }
 
@@ -43,11 +39,8 @@ static u32 selected(u32 row)
 {
     switch (row) {
     case ANIMATION: return menu_scroll_enabled();
-    case ISO_SHORTCUT: return iso_enabled();
-    case AUTO_ROTATE: return rotation_enabled();
     case RELEASE_AUTO: return release_auto_apply_enabled();
     case BURST_PLAYBACK: return burst_playback_enabled();
-    case PANEL_BATTERY: return panel_enabled();
     default: return (lcd_hold_settings()>>row)&1u;
     }
 }
@@ -101,11 +94,8 @@ static u32 save(u32 enabled)
     int saved;
     switch (options[editing]) {
     case ANIMATION: saved=menu_scroll_save(enabled); break;
-    case ISO_SHORTCUT: saved=iso_set_enabled(enabled); break;
-    case AUTO_ROTATE: saved=rotation_set_enabled(enabled); break;
     case RELEASE_AUTO: saved=release_auto_apply_save(enabled); break;
     case BURST_PLAYBACK: saved=burst_playback_set_enabled(enabled); break;
-    case PANEL_BATTERY: saved=panel_set_enabled(enabled); break;
     default: saved=lcd_hold_save(options[editing],enabled); break;
     }
     return saved ? back(0,0,0,0) : 1;
@@ -124,15 +114,17 @@ static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
     open_page=opener;
     setup_switch_prepare(&choice,CHOICE_ID,actions,choice_init);
     choice.title[1]=1;
-    /* Keep Setup's eight visible rows and value column. The low half of
-     * header[5] holds the full list count for native scrolling. */
+    /* Setup's list with its value column, cut to this list's rows. The low
+     * half of header[5] holds the full list count for native scrolling. */
+    const u32 count=option_count,shown=count<8 ? count : 8;
+    for (u32 i=0;i<4;++i) root.layout[i]=((const u32 *)list[1])[i];
+    root.layout[0]=shown;
     root.header[0]=list[0];
-    root.header[1]=list[1];
+    root.header[1]=(u32)root.layout;
     root.header[2]=(u32)root.title;
     root.header[3]=(u32)root.rows;
     root.header[4]=(u32)root.maps;
-    const u32 count=option_count;
-    root.header[5]=(list[5]&0xffff0000u)|count;
+    root.header[5]=(shown<<16)|count;
     for (u32 i=0;i<24;++i) root.title[i]=choice.title[i];
     root.title[0]=text;
     root.callbacks[0]=(u32)root_init;
@@ -179,11 +171,8 @@ static const unsigned short *label(u32 language,u32 offset)
         [LCD_MENUS]={u"Keep menus on LCD",u"菜单中保持 LCD 显示",u"選單中保持 LCD 顯示"},
         [EVF_KEEP_ON]={u"Keep EVF on",u"保持取景器开启",u"保持觀景器開啟"},
         [ANIMATION]={u"Elegant animation",u"优雅动画",u"優雅動畫"},
-        [ISO_SHORTCUT]={u"Double-press ISO shortcut",u"按两次 ISO 切换",u"按兩次 ISO 切換"},
-        [AUTO_ROTATE]={u"Auto rotate info",u"自动旋转信息显示",u"自動旋轉資訊顯示"},
         [RELEASE_AUTO]={u"Auto apply release mode",u"释放模式自动确认",u"快門釋放模式自動確認"},
-        [BURST_PLAYBACK]={u"Burst playback",u"连拍分组回放",u"連拍分組重播"},
-        [PANEL_BATTERY]={u"Control panel battery %",u"控制面板电量显示",u"控制面板電量顯示"}
+        [BURST_PLAYBACK]={u"Burst playback",u"连拍分组回放",u"連拍分組重播"}
     };
     static const unsigned short *const help[ROWS][3]={
         [LCD_PLAYBACK]={
@@ -234,16 +223,6 @@ static const unsigned short *label(u32 language,u32 offset)
             u"在支持的菜单中使用平滑滚动动画。",
             u"在支援的選單中使用平滑捲動動畫。"
         },
-        [ISO_SHORTCUT]={
-            u"Press ISO twice quickly to toggle\nauto ISO sensitivity control. Works\nin photo mode and movie mode M.",
-            u"快速按两次 ISO 键，切换自动 ISO\n感光度控制。适用于照片模式和\n视频 M 档。",
-            u"快速按兩次 ISO 鍵，切換自動 ISO\n感光度控制。適用於相片模式和\n短片 M 模式。"
-        },
-        [AUTO_ROTATE]={
-            u"Rotate rear-monitor shooting\ninformation when the camera is\nheld vertically.",
-            u"竖持相机时，让后屏拍摄信息随\n机身方向旋转。",
-            u"垂直持握相機時，讓背面螢幕的拍\n攝資訊隨機身方向旋轉。"
-        },
         [RELEASE_AUTO]={
             u"Apply the selected release mode\nwithout pressing OK.",
             u"选择释放模式后自动确认，\n无需再按 OK。",
@@ -253,11 +232,6 @@ static const unsigned short *label(u32 language,u32 offset)
             u"Group photos from the same burst\nin camera playback.",
             u"机内回放时，将同一轮连拍的\n照片按组显示。",
             u"機內重播時，將同一輪連拍的\n相片按組顯示。"
-        },
-        [PANEL_BATTERY]={
-            u"Show the remaining battery level\nas a percentage on the top control\npanel.",
-            u"在机顶控制面板上，以百分比\n显示剩余电量。",
-            u"在機頂控制面板上，以百分比\n顯示剩餘電量。"
         }
     };
     return offset<FIRST_HELP ? titles[offset-FIRST_TITLE][language] : help[offset-FIRST_HELP][language];
@@ -269,11 +243,8 @@ static const unsigned char styles[LABEL_COUNT]={
     [FIRST_HELP+LCD_MENUS]=Z72_LABEL_STYLE_HELP,
     [FIRST_HELP+EVF_KEEP_ON]=Z72_LABEL_STYLE_HELP,
     [FIRST_HELP+ANIMATION]=Z72_LABEL_STYLE_HELP,
-    [FIRST_HELP+ISO_SHORTCUT]=Z72_LABEL_STYLE_HELP,
-    [FIRST_HELP+AUTO_ROTATE]=Z72_LABEL_STYLE_HELP,
     [FIRST_HELP+RELEASE_AUTO]=Z72_LABEL_STYLE_HELP,
-    [FIRST_HELP+BURST_PLAYBACK]=Z72_LABEL_STYLE_HELP,
-    [FIRST_HELP+PANEL_BATTERY]=Z72_LABEL_STYLE_HELP
+    [FIRST_HELP+BURST_PLAYBACK]=Z72_LABEL_STYLE_HELP
 };
 static const unsigned short font_labels[]={FIRST_TITLE+ANIMATION};
 static const struct z72_menu_font font={

@@ -4,6 +4,9 @@
 #include "setup_switch.h"
 #include "movie_options.h"
 #include "feature_labels.h"
+#include "menu_placement.h"
+#include "native_code_images.h"
+#include "menu_help.h"
 #include "value_pictures.h"
 
 int z72_features_prepare_hooks(void)
@@ -22,7 +25,12 @@ int z72_features_prepare_hooks(void)
         const struct z72_feature *feature=z72_feature_registry[z72_feature_start_order[i]];
         if (feature->prepare_hooks && !feature->prepare_hooks()) return 0;
     }
-    z72_value_pictures_bind(icon,z72_feature_icon_limit());
+    /* Value pictures follow every feature's icons, as feature_labels.c copies
+     * them; the code images come last and keep their share of the limit. */
+    z72_u32 limit=z72_feature_icon_limit(),reserve=z72_code_images_reserve(limit>icon ? limit-icon : 0);
+    z72_value_pictures_bind(icon,limit>reserve ? limit-reserve : 0);
+    z72_value_picture_id(Z72_PICTURE_32); /* Keeps a place: the N-Log page has no text for 32 GiB. */
+    z72_code_images_set_base(icon+z72_value_picture_resources.icons);
     return 1;
 }
 
@@ -101,62 +109,30 @@ const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72
     return setup->label(translation,offset);
 }
 
-static const struct z72_feature_setup *menu_entry(z72_u32 index,enum z72_menu_group group)
+struct z72_menu_page z72_feature_menu_bind_one(z72_u32 i,int movie,z72_u32 row[7],z72_u32 (*map)[4],
+                                              z72_u32 events,z72_u32 index,z72_open_setup_choice open)
 {
-    const struct z72_feature_setup *setup=z72_feature_visible_menu(index);
-    if (setup && group==Z72_MOVIE_AF_GROUP && setup->group==Z72_PHOTO_GROUP) return setup->movie;
-    return setup && setup->group==group ? setup : 0;
-}
-
-z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows)
-{
-    z72_u32 count=0;
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *setup=menu_entry(i,group);
-        if (setup) rows[count++]=(struct z72_menu_row){0,setup->open,setup->value()};
+    const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
+    z72_u32 label=Z72_FIRST_FEATURE_LABEL;
+    for (z72_u32 j=0;j<i;++j) label+=z72_feature_label_count(j);
+    struct z72_menu_page view={0};
+    if (movie) setup=setup->movie; /* The feature's own row binds the page that both rows open. */
+    else if (setup->bind_page) view=setup->bind_page(label,open);
+    else if (setup->options) view=z72_movie_options_bind(i,setup->options,label,&row[5],index);
+    else {
+        const struct setup_switch_menu *choice=setup->prepare(label,&row[5],index,open);
+        view=(struct z72_menu_page){choice->header,choice->callbacks};
     }
-    return count;
-}
-
-struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 rows[][7],const z72_u32 *maps,
-                                           z72_u32 events,z72_u32 first,z72_u32 text,z72_open_setup_choice open)
-{
-    struct z72_menu_page initial={0};
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *setup=menu_entry(i,group);
-        const z72_u32 label=text;
-        const z72_u32 labels=z72_feature_label_count(i);
-        text+=labels;
-        if (!setup) continue;
-        struct z72_menu_page view;
-        if (group==Z72_MOVIE_AF_GROUP) {
-            /* The photo root binds this child once before either root is published. */
-            view=(struct z72_menu_page){0};
-        } else if (setup->bind_page) {
-            view=setup->bind_page(label,open);
-        } else if (setup->options) {
-            view=z72_movie_options_bind(i,setup->options,label,&rows[first][5],first);
-        } else {
-            const struct setup_switch_menu *choice=setup->prepare(label,&rows[first][5],first,open);
-            view=(struct z72_menu_page){choice->header,choice->callbacks};
-        }
-        if (!initial.header) initial=view;
-        z72_u32 *row=rows[first];
-        row[0]=label;
-        row[4]=0x1001;
-        const z72_u32 help=z72_feature_help_offset(i);
-        if (help && help<labels && *z72_feature_setup_label(i,1,help))
-            z72_menu_root_help(row,(void *)maps[first],events,label+help,label);
-        ++first;
-        if (setup->value_text_slot) {
-            z72_u32 slot=setup->value_text_slot();
-            if (slot) {
-                row[4]=0x1009u;
-                row[5]=slot;
-            }
-        }
+    row[0]=label;
+    row[4]=0x1001;
+    const z72_u32 help=z72_feature_help_offset(i);
+    if (help && help<z72_feature_label_count(i) && *z72_feature_setup_label(i,1,help))
+        z72_menu_root_help(row,map,events,label+help,label);
+    if (setup->value_text_slot) {
+        z72_u32 slot=setup->value_text_slot();
+        if (slot) { row[4]=0x1009u; row[5]=slot; }
     }
-    return initial;
+    return view;
 }
 
 void z72_features_after_live(void)

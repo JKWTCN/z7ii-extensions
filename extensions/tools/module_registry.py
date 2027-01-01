@@ -83,8 +83,11 @@ SERVICES = {
     "af_subject_labels": ("f2_controls", "subject_tracking", "dynamic_area_af", "custom_wide_af",
                           "bird_af", "aircraft_af", "vehicle_af", "usb_af", "unified_af"),
     "wireless": ("wifi_settings", "ftp_upload", "android_mta_send", "browser_gallery"),
-    "operation_improvements": ("lcd_hold", "menu_scroll", "iso_double_click", "portrait_display",
-                               "release_mode", "burst_playback", "control_panel_battery"),
+    # Double-press ISO, Portrait display and Control panel battery have rows of their own.
+    "operation_improvements": ("lcd_hold", "menu_scroll", "release_mode", "burst_playback"),
+    # Extends Nikon's Reset custom settings to the Custom Settings rows and the f2 functions.
+    "custom_reset": ("trap_focus", "tracking_reacquire", "pre_capture", "photo_highlights", "composition_reference",
+                     "custom_disp", "custom_movie_disp", "iso_double_click", "f2_controls"),
 }
 # A missing prerequisite suspends the module without changing its saved preference.
 REQUIRES_ANY = {"afc_tracking": ("bird_af", "aircraft_af")}

@@ -17,7 +17,7 @@
 
 如果某项扩展出现卡死、异常退出或影响拍摄等严重问题，可以先取消勾选该功能，拔插电池后用相同操作复查。怀疑多个功能时，可以先「关闭全部」，再分批开启以缩小范围。「功能开关」「自定义固件版本」和「导出日志」在全部关闭后仍可使用。
 
-「功能列表」的勾选配置保存在实际加载模块的卡上。exFAT 使用 `EXTENSIONS/MODULES.CFG`，FAT32 使用 `Z72EXT/MODULES.CFG`。停用的扩展会保留自己的设置文件，重新开启时继续使用。追焦优化需要 Bird AF 或 Aircraft AF 至少开启一项。
+「功能列表」的勾选配置保存在实际加载模块的卡上。exFAT 使用 `EXTENSIONS/MODULES.CFG`，FAT32 使用 `Z72EXT/MODULES.CFG`。停用的扩展会保留自己的设置文件，重新开启时继续使用。停用的扩展在菜单中没有位置，自定义设定中排在其后的编号依次前移，见[菜单位置与编号](native-menus.md)。追焦优化需要 Bird AF 或 Aircraft AF 至少开启一项。
 
 ## English
 
@@ -34,7 +34,7 @@ When the Auto detection AF module is available, turn on **Auto subject detection
 
 If an extension causes a freeze, a crash, or another serious problem during shooting, uncheck that feature, reinsert the battery, and repeat the same operation. If several features could be involved, use **Disable all**, then re-enable them in groups to narrow down the cause. **Feature modules**, **Custom firmware version**, and **Export log** are available with all switches off.
 
-The feature list is saved on the card that loaded the module, in `EXTENSIONS/MODULES.CFG` on exFAT or `Z72EXT/MODULES.CFG` on FAT32. Disabled extensions keep their own settings and reuse them when enabled. AF-C tracking optimization requires Bird AF or Aircraft AF.
+The feature list is saved on the card that loaded the module, in `EXTENSIONS/MODULES.CFG` on exFAT or `Z72EXT/MODULES.CFG` on FAT32. Disabled extensions keep their own settings and reuse them when enabled. They have no menu row, and the codes after them in Custom Settings close up. [Menu locations and codes](native-menus.md#english) AF-C tracking optimization requires Bird AF or Aircraft AF.
 
 ## 实机截图 / On-camera screenshots
 

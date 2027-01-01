@@ -109,10 +109,19 @@ static inline void setup_switch_publish_slot(const z72_u32 *header,const z72_u32
     page[0]=2;
 }
 
+/* Module rows can sit in another menu or row than the caller knows. The card
+ * loader shares this file for Developer mode and has no placement table. */
+#ifndef Z72_CARD_LOADER
+void z72_placement_status_parent(z72_u32 *cell,z72_u32 *parent,z72_u32 *row);
+#endif
+
 static inline void setup_set_row_status(z72_u32 parent,z72_u32 *cell,z72_u32 row,z72_u32 value)
 {
+#ifndef Z72_CARD_LOADER
+    z72_placement_status_parent(cell,&parent,&row);
+#endif
     *cell=value;
-    z72_u32 widgets=Z72_SWITCH_WORD(parent+0x24);
+    z72_u32 widgets=parent ? Z72_SWITCH_WORD(parent+0x24) : 0;
     if (widgets && Z72_SWITCH_CALL(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,row,0)) {
         z72_u32 status=Z72_SWITCH_CALL(0x1063466du,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,row,0);
         if (status) Z72_SWITCH_CALL(0x106361cdu,void,z72_u32,z72_u32)(status,value);

@@ -58,6 +58,13 @@ static int valid(const u32 *w,u32 n) { return validate(w,n,1,0); }
 static int valid_evf(const u32 *w,u32 n) { return validate(w,n,0,0); }
 static int valid_movie(const u32 *w,u32 n) { return validate(w,n,0,1); }
 
+static void default_words(enum disp_target target,u32 words[DISP_WORDS])
+{
+    words[0]=15u|DISP_FIFTH|(target==DISP_LCD ? DISP_MASTER : 0u);
+    for (u32 i=0;i<DISP_LIVE_PAGES;++i) words[i+1]=disp_default_layout(target,i);
+    words[DISP_NATIVE]=DISP_FOCAL;
+}
+
 static struct {
     struct extension_settings_file layout,page;
     extension_record_valid validate;
@@ -86,8 +93,8 @@ static void publish(enum disp_target target,const u32 *words)
 
 int disp_load(enum disp_target target)
 {
-    u32 words[DISP_WORDS]={15u|DISP_FIFTH|(target==DISP_LCD ? DISP_MASTER : 0u)};
-    for (u32 i=0;i<DISP_LIVE_PAGES;++i) words[i+1]=disp_default_layout(target,i);
+    u32 words[DISP_WORDS];
+    default_words(target,words);
     u32 count=extension_settings_load_record(&files[target].layout,words,DISP_WORDS,files[target].validate);
     if (count!=DISP_WORDS) {
         u32 options=legacy|(disp_exposure_enabled(target) ? DISP_EV : 0u);
@@ -144,3 +151,35 @@ int disp_save_layout(enum disp_target target,const u32 *words)
     disp_settings_changed(target);
     return 1;
 }
+
+u32 disp_customized(enum disp_mode mode)
+{
+    for (enum disp_target t=2*mode;t<2*mode+2;++t) {
+        u32 words[DISP_WORDS];
+        default_words(t,words);
+        for (u32 i=0;i<DISP_WORDS;++i)
+            if (__atomic_load_n(&settings[t][i],__ATOMIC_ACQUIRE)!=words[i]) return 1;
+    }
+    return 0;
+}
+
+/* Nikon's Reset custom settings: both displays of a mode. */
+_Static_assert(2*DISP_WORDS<=Z72_RESET_WORDS,"reset snapshot must hold both displays");
+static int reset(enum disp_mode mode,enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    int saved=1;
+    for (u32 i=0;i<2;++i) {
+        enum disp_target t=2*mode+i;
+        u32 *kept=state+i*DISP_WORDS,words[DISP_WORDS];
+        if (phase==Z72_RESET_SNAPSHOT) {
+            for (u32 j=0;j<DISP_WORDS;++j) kept[j]=__atomic_load_n(&settings[t][j],__ATOMIC_ACQUIRE);
+            continue;
+        }
+        default_words(t,words);
+        if (!disp_save_layout(t,phase==Z72_RESET_RESTORE ? kept : words)) saved=0;
+    }
+    return saved;
+}
+int disp_reset_photo(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS]) { return reset(DISP_PHOTO,phase,state); }
+int disp_reset_movie(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS]) { return reset(DISP_MOVIE,phase,state); }

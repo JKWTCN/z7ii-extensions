@@ -8,13 +8,15 @@ v0.41.0 支持在 Z 7 II 原厂「我的菜单」中收藏扩展项。从收藏�
 2. 选中要收藏的项目，按 OK 进入位置选择。用方向键调整位置，再按 OK 保存。退出位置选择会取消这次添加。
 3. 已收藏的项目可以在 **为项目排序** 中移动，或在 **删除项目** 中勾选删除。也可以在收藏列表中选中一项，按删除键并确认。
 
+自定义设定菜单中的扩展项不能加入「我的菜单」。遮挡后找回主体在视频拍摄菜单中也有一行，但同样不能加入。之前收藏的此类项目不再显示，下次更改收藏时会从列表中移除。[菜单位置与编号](native-menus.md)
+
 ## 收藏保存位置
 
 收藏和顺序保存在实际加载 `Z72APP.BIN` 的卡上。exFAT 使用 `EXTENSIONS/MYMENU.CFG`，FAT32 使用 `Z72EXT/MYMENU.CFG`。首次使用时，从机身现有的「我的菜单」读入初始列表。确认添加、排序或删除后才写卡，写入失败时保留上次保存的列表。
 
 卡载模块在 RAM 中接入原厂菜单，收藏操作无需刷宿主或写入机身 Flash。关机后移除卡载模块，再开机会看到机身原有的收藏。模块运行期间，「选择标签」和「最近的设定」只记录在本次开机的 RAM 中。
 
-如果之前收藏了「播放时保持 LCD 显示」「菜单中保持 LCD 显示」「优雅动画」「按两次 ISO 切换」「自动旋转信息显示」「释放模式自动确认」或「控制面板电量显示」，升级后这些收藏会合并为一个[操作改进](lcd-hold.md)入口，保留最靠前的位置。
+如果之前收藏了「播放时保持 LCD 显示」「菜单中保持 LCD 显示」「优雅动画」或「释放模式自动确认」，升级后这些收藏会合并为一个[操作改进](lcd-hold.md)入口，保留最靠前的位置。
 
 ## 实机截图 / Camera screenshots
 
@@ -38,11 +40,13 @@ In v0.41.0, you can add extension entries to the Z 7 II’s Nikon **My Menu** an
 2. Press OK, move the new item to the desired position, then press OK again to save it. Leaving the position picker cancels the addition.
 3. Use **Rank items** to reorder favorites. Use **Remove items** to delete one or more favorites, or press the delete button on a highlighted favorite and confirm.
 
+Extension rows in the Custom Settings Menu cannot be added to My Menu. Reacquire after occlusion also has a row in the Movie Shooting Menu, but it cannot be added either. Earlier favorites of these rows no longer appear and are removed from the list the next time you change your favorites. [Menu locations and codes](native-menus.md#english)
+
 The card that loaded `Z72APP.BIN` stores the favorites and their order in `EXTENSIONS/MYMENU.CFG` on exFAT or `Z72EXT/MYMENU.CFG` on FAT32. The first session starts with the camera’s existing favorites. A failed save keeps the previous list.
 
 The module integrates the menu in RAM and saves favorite changes only to the card. The camera’s original favorites appear again after you power off, remove the module, and restart. While the module runs, **Choose tab** and **Recent Settings** are kept in RAM for the current session.
 
-If you previously saved **Keep playback on LCD**, **Keep menus on LCD**, **Elegant animation**, **Double-press ISO shortcut**, **Auto rotate info**, **Auto apply release mode**, or **Control panel battery %** as favorites, the upgrade replaces them with one [Operation improvements](lcd-hold.md#english) shortcut at the first of those positions.
+If you previously saved **Keep playback on LCD**, **Keep menus on LCD**, **Elegant animation**, or **Auto apply release mode** as favorites, the upgrade replaces them with one [Operation improvements](lcd-hold.md#english) shortcut at the first of those positions.
 
 See the [camera screenshots](#实机截图--camera-screenshots).
 

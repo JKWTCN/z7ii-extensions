@@ -742,7 +742,7 @@ static const struct z72_diagnostics_source disp_handoff_diagnostics={
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_disp={
     .setup=&disp_menu,.menu_input=&disp_input,.prepare_hooks=disp_ready,.install_hooks=disp_install,
-    .load_settings=disp_load_settings,.consume_live_key=disp_key,.update_live=disp_before_live,
+    .load_settings=disp_load_settings,.reset_custom=disp_reset_photo,.consume_live_key=disp_key,.update_live=disp_before_live,
     .after_live=disp_after_refresh,.before_live_idle=disp_before_live,.after_live_idle=disp_after_refresh,
     .diagnostics=&disp_handoff_diagnostics
 };

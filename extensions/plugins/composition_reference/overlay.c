@@ -153,6 +153,14 @@ void composition_load_selected(void)
     if (!composition_available()) load_asset(composition_options(),RELOAD);
 }
 
+/* Same state as after a start without the reference: the next use loads the picture again. */
+void composition_unload(void)
+{
+    __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&composition_boot_pending,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&composition_image_ready,0,__ATOMIC_RELEASE);
+}
+
 void composition_set_boot(int enabled)
 {
     if (enabled) composition_load_selected();
@@ -429,6 +437,7 @@ static void composition_present(void)
 __attribute__((visibility("hidden"))) const struct z72_feature z72_composition_reference={
     .setup=&composition_menu,.resources=&composition_resources,.f2=&composition_action,
     .install_hooks=composition_install,
-    .load_settings=composition_load_binding,.settings_profiles=composition_profiles,.observe_input=composition_input,
+    .load_settings=composition_load_binding,.settings_profiles=composition_profiles,.reset_custom=composition_reset_custom,
+    .observe_input=composition_input,
     .update_live=composition_update,.after_live=composition_present,.draw_content=composition_draw
 };

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "preview.h"
 #include "../menu_scroll/motion.h"
+#include "menu_placement.h"
 
 typedef z72_u32 u32;
 #define RGB(n) (0xff000000u | (((n)&255u)<<16) | ((n)&0xff00u) | ((n)>>16))
@@ -159,6 +160,7 @@ static void finder(u32 *p,u32 layout,int movie)
         }
 }
 
+__attribute__((target("hwdiv")))
 static const char *name(u32 f,u32 value,u32 language)
 {
     static const char *const labels[FIELD_COUNT]={
@@ -166,7 +168,12 @@ static const char *name(u32 f,u32 value,u32 language)
         "1/125","F5.6","ISO","P A S M","CH","4K","AF-S","DETAIL","35mm","+0.3",
         "87%","LEVEL","HIST","GRID","ZEBRA","L / R","RESET"
     };
-    static const char *const grids[]={"GRID","4X4","3X3","GOLD","2X2","D12"};
+    /* Framing grid display is stock d12 (shared-list row 30). A row added
+     * above it renumbers it, so show the code the list really has. */
+    static char follow[]="D12";
+    const u32 code=z72_placement_stock_code(Z72_HOST_D,30);
+    if (code>=10 && code<=99) { follow[1]=(char)('0'+code/10); follow[2]=(char)('0'+code%10); }
+    const char *const grids[]={"GRID","4X4","3X3","GOLD","2X2",follow};
     static const char *const levels[]={"LEVEL C","LEVEL B","LEVEL A"};
     if (language && f<=NATIVE) {
         /* Substitute glyph slots shared with the preview font generator. */

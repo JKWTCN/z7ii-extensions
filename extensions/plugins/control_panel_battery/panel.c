@@ -336,5 +336,5 @@ static void collect(struct z72_diagnostic_log *log)
 static const struct z72_diagnostics_source diagnostics={"control_panel_battery",collect};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_control_panel_battery={
-    .load_settings=panel_load_settings,.install_hooks=start,.diagnostics=&diagnostics
+    .setup=&panel_menu,.load_settings=panel_load_settings,.install_hooks=start,.diagnostics=&diagnostics
 };

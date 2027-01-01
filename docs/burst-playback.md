@@ -108,9 +108,9 @@ Fixed an issue where new single shots appeared in an older burst after file numb
 
 ### v0.47.0
 
-「操作改进」新增[连拍分组回放开关](#开启或关闭分组)，默认 ON。菜单保留原厂八行布局，向下滚动可查看第九项。已通过 Z 7 II 实机验证。
+「操作改进」新增[连拍分组回放开关](#开启或关闭分组)，默认 ON。v0.47.0 的列表共九项，一次显示八行，已通过 Z 7 II 实机验证。现在的列表有六项，无需滚动。
 
-[Burst playback](#turn-grouping-on-or-off) is now an On/Off switch under **Operation improvements**. The list shows eight rows at a time and scrolls to the ninth. Verified on a Z 7 II.
+[Burst playback](#turn-grouping-on-or-off) is now an On/Off switch under **Operation improvements**. The v0.47.0 list has nine rows, shows eight at a time, and was verified on a Z 7 II. The list now has six rows and needs no scrolling.
 
 <details>
 <summary>首轮实机测试截图 / Initial camera test screenshot</summary>

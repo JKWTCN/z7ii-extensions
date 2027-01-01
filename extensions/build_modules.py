@@ -60,6 +60,9 @@ CORE = (
     "menu/movie_menu.c",
     "menu/my_menu.c",
     "menu/photo_menu.c",
+    "menu/menu_placement.c",
+    "menu/custom_menu.c",
+    "menu/native_code_images.c",
     "menu/photo_af.c",
     "menu/subject_areas.c",
     "menu/photo_af_dial.c",
@@ -82,7 +85,7 @@ CORE = (
 # Keep accepted features here and add only the group currently under camera test.
 FEATURES = {
     "z72_hplus": ("hplus/menu.c", "hplus/capture.c", "hplus/mechanical.c", "hplus/turns.c"),
-    "z72_iso_double_click": ("iso_double_click/iso.c",),
+    "z72_iso_double_click": ("iso_double_click/iso.c", "iso_double_click/menu.c"),
     "z72_movie_limit": ("movie_limit/movie_limit.c",),
     "z72_movie_rotation": ("movie_rotation/movie_rotation.c",),
     "z72_movie_raw": ("movie_raw/record.c", "movie_raw/menu.c", "movie_raw/settings.c"),
@@ -200,6 +203,8 @@ FEATURES = {
     "z72_battery_percent": ("battery_percent/menu.c", "battery_percent/display.c"),
     "z72_control_panel_battery": ("control_panel_battery/menu.c", "control_panel_battery/panel.c"),
     "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
+    # Runs every reset_custom hook when Nikon's Reset custom settings is confirmed.
+    "z72_custom_reset": ("custom_reset/reset.c",),
     "z72_self_timer_lamp": ("self_timer_lamp/lamp.c",),
     # Fires through the shared release engine; watches subject AF recognition jobs.
     "z72_auto_capture": ("auto_capture/capture.c", "auto_capture/settings.c", "auto_capture/menu.c"),
@@ -214,10 +219,7 @@ FAVORITE_ALIASES = {
     "z72_lcd_playback": "z72_operation_improvements",
     "z72_lcd_menus": "z72_operation_improvements",
     "z72_menu_scroll": "z72_operation_improvements",
-    "z72_iso_double_click": "z72_operation_improvements",
-    "z72_portrait_display": "z72_operation_improvements",
     "z72_release_mode": "z72_operation_improvements",
-    "z72_control_panel_battery": "z72_operation_improvements",
 }
 
 AUXILIARY = {

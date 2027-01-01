@@ -71,7 +71,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [多主体识别框与宽区域主体切换](docs/subject-af-multiple-boxes.md) | 照片和视频的自动区域、宽区域 L、C1／C2 可显示多主体和双眼框，宽区域可用方向键切换主体 |
 | [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 照片和视频分别设置 C1、C2 的宽度、高度和识别主体 |
 | [主体跟踪](docs/subject-tracking.md)                              | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                                      |
-| [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，照片拍摄菜单提供开关，默认关闭                                               |
+| [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，自定义设定 a14 提供开关，默认关闭                                               |
 | [AF-C 合焦反馈](docs/afc-focus-feedback.md)                       | 照片 AF-C 合焦时对焦框变绿。蜂鸣音可按 AF-S 或 AF-C 筛选，AF-C 默认每次半按快门或按住 AF-ON 只响一次 |
 | [USB 外接识别](docs/usb-external-af.md)                           | ZBridge 通过 USB OTG 本地识鸟，支持照片 AF-S／AF-C 的宽区域、自动区域及 C1／C2                       |
 
@@ -143,12 +143,13 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [视频 AF 区域与主体识别](docs/photo-af-area.md#视频-af-区域模式) | 通过拍摄菜单、双排 i 菜单或拨盘选区域。支持视频 AF-S／AF-C／AF-F、独立人脸和动物增强开关，以及独立的 C1／C2 预设。 |
 | [视频 g2 自定义控制](docs/g2-custom-controls.md) | 可为 12 个按键分别选择要循环切换的对焦模式（AF-S、AF-C、AF-F）。自动区域 AF 下可用摇杆调出跟踪框或让白框回中。视频分配与照片 f2 分开保存。 |
 | [AF 区域与主体快捷切换](docs/af-area-shortcut.md) | 为照片 f2 或视频 g2 按键指定固定区域或区域循环。照片 f2 也可单独循环切换主体识别 |
-| 双击 ISO 快捷切换                                        | 在「设定菜单 → 操作改进」开启后，350 毫秒内双击 ISO 键可切换自动和手动 ISO                         |
+| 双击 ISO 快捷切换                                        | 在自定义设定 f13 开启后，350 毫秒内双击 ISO 键可切换自动和手动 ISO                         |
+| [菜单位置与编号](docs/native-menus.md)                    | 扩展项位于相关原厂项目旁，自定义设定中使用原厂样式的字母编号，后续项目自动顺延      |
 | [我的菜单](docs/my-menu.md)                               | 在原厂「我的菜单」中收藏、删除和排序扩展项，收藏和顺序保存在模块加载卡              |
 | [U1、U2、U3 扩展设置](docs/user-settings.md)              | 通过原厂菜单按档保存和重设照片与视频扩展设置                                        |
 | [屏幕截图](docs/screen-capture.md) | 用 f2 截取照片取景、菜单和回放，用 g2 截取视频待机和菜单，支持 Open Gate、JPEG 和 BMP |
 | [菜单惯性滚动](docs/menu-scroll.md)                       | 在 **设定菜单 → 操作改进** 中开启「优雅动画」后，竖向列表可连续滑动，轻触即可停下。默认关闭。 |
-| [菜单帮助与数值显示](docs/menu-help.md)                   | 照片拍摄和设定菜单提供机内 `?` 帮助，部分设置以原厂样式的图片显示当前值             |
+| [菜单帮助与数值显示](docs/menu-help.md)                   | 照片拍摄、自定义设定和设定菜单提供机内 `?` 帮助，部分设置以原厂样式的图片显示当前值             |
 | [菜单本地化](docs/menu-localization.md)                   | 扩展设置支持简体中文、繁体中文和英文标签                                            |
 | [功能开关](docs/feature-modules.md)                       | 在设定菜单逐项勾选或批量启停 62 项扩展，拔插电池后应用                               |
 | [导出日志](docs/firmware-version.md#导出日志--export-log) | 将启动、对焦框和录像等诊断信息保存到模块加载卡                                      |
