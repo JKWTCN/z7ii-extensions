@@ -30,14 +30,25 @@ static struct extension_settings_file config[] = {
     Z72_EXTENSION_SETTINGS("PETMOV", 0x31565450u, valid),
 };
 
-u32 pet_af_enabled_epoch(void)
+static u32 runtime_epoch(u32 bank)
 {
-    u32 bank = z72_af_bank();
-    if (bank > Z72_AF_MOVIE) return 0;
-    u32 route=z72_subject_af_face_epoch(Z72_FACE_ANIMALS);
+    u32 route = z72_subject_af_face_epoch(Z72_FACE_ANIMALS);
     if (route) return route;
     u32 state = __atomic_load_n(&mode_state[bank], __ATOMIC_ACQUIRE);
     return (state & 3u) ? state : 0u;
+}
+
+u32 pet_af_enabled_epoch(void)
+{
+    u32 bank = z72_af_bank();
+    return bank <= Z72_AF_MOVIE ? runtime_epoch(bank) : 0u;
+}
+
+/* Keep property calls out of the peer polling loop. */
+int pet_af_poll_current(u32 focus, u32 epoch)
+{
+    u32 bank = focus >> 8;
+    return bank <= Z72_AF_MOVIE && bank == z72_af_selector() && epoch == runtime_epoch(bank);
 }
 
 u32 pet_af_mode(void)

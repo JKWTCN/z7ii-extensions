@@ -32,7 +32,16 @@ static inline int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
 
 static void add_relu_hwc(int16_t *dst, const int16_t *src, unsigned n)
 {
-    for (unsigned i = 0; i < n; ++i) {
+    unsigned i = 0;
+#if defined(__arm__)
+    for (; i + 1u < n; i += 2u) {
+        bird_word a = *(const bird_word *)(src + i);
+        bird_word b = *(const bird_word *)(dst + i);
+        __asm__("uadd16 %0, %0, %1\n\tusat16 %0, #13, %0" : "+r"(b) : "r"(a) : "cc");
+        *(bird_word *)(dst + i) = b;
+    }
+#endif
+    for (; i < n; ++i) {
         dst[i] = bird_ts_act((int)dst[i] + (int)src[i], 1);
     }
 }
@@ -50,7 +59,27 @@ static void up2_add_relu_hwc(int16_t *dst, const int16_t *src,
             int16_t *d01 = d00 + ch;
             int16_t *d10 = d00 + dw * ch;
             int16_t *d11 = d10 + ch;
-            for (unsigned c = 0; c < ch; ++c) {
+            unsigned c = 0;
+#if defined(__arm__)
+            for (; c + 1u < ch; c += 2u) {
+                bird_word s = *(const bird_word *)(sp + c);
+                bird_word v0 = *(const bird_word *)(d00 + c);
+                bird_word v1 = *(const bird_word *)(d01 + c);
+                bird_word v2 = *(const bird_word *)(d10 + c);
+                bird_word v3 = *(const bird_word *)(d11 + c);
+                __asm__("uadd16 %0, %0, %4\n\tusat16 %0, #13, %0\n\t"
+                        "uadd16 %1, %1, %4\n\tusat16 %1, #13, %1\n\t"
+                        "uadd16 %2, %2, %4\n\tusat16 %2, #13, %2\n\t"
+                        "uadd16 %3, %3, %4\n\tusat16 %3, #13, %3"
+                        : "+&r"(v0), "+&r"(v1), "+&r"(v2), "+&r"(v3)
+                        : "r"(s) : "cc");
+                *(bird_word *)(d00 + c) = v0;
+                *(bird_word *)(d01 + c) = v1;
+                *(bird_word *)(d10 + c) = v2;
+                *(bird_word *)(d11 + c) = v3;
+            }
+#endif
+            for (; c < ch; ++c) {
                 int s = (int)sp[c];
                 d00[c] = bird_ts_act((int)d00[c] + s, 1);
                 d01[c] = bird_ts_act((int)d01[c] + s, 1);
@@ -61,6 +90,18 @@ static void up2_add_relu_hwc(int16_t *dst, const int16_t *src,
     }
 }
 
+#if defined(__arm__)
+static inline unsigned unified_byte_reduce(bird_word value, int maximum)
+{
+    unsigned res = value & 255u;
+    for (unsigned s = 8u; s < 32u; s += 8u) {
+        unsigned b = (value >> s) & 255u;
+        res = maximum ? (b > res ? b : res) : (b < res ? b : res);
+    }
+    return res;
+}
+#endif
+
 /* Bit-exact 8ch S8 extractor matching PR #65 extract_s8_features_int() in HWC layout. */
 static void unified_s8_input(const unsigned char *gray384x256, int16_t *out_s8_q9)
 {
@@ -68,22 +109,50 @@ static void unified_s8_input(const unsigned char *gray384x256, int16_t *out_s8_q
         unsigned by = cy << 3u;
         for (unsigned cx = 0; cx < UNI_S8_W; ++cx) {
             unsigned bx = cx << 3u;
-            int32_t qs[4] = {0, 0, 0, 0};
-            int32_t hi = 0, lo = 255;
-            for (unsigned y = 0; y < 8u; ++y) {
-                const unsigned char *row = gray384x256 + (by + y) * UNI_IMG_W + bx;
-                unsigned qy = (y >> 2u) << 1u;
-                for (unsigned x = 0; x < 8u; ++x) {
-                    int32_t p = (int32_t)row[x];
-                    qs[qy | (x >> 2u)] += p;
-                    if (p > hi) hi = p;
-                    if (p < lo) lo = p;
+            const unsigned char *p = gray384x256 + by * UNI_IMG_W + bx;
+            int32_t q0, q1, q2, q3, hi, lo;
+#if defined(__arm__)
+            if (!((uintptr_t)gray384x256 & 3u)) {
+                bird_word vlo = 0xffffffffu, vhi = 0u;
+                int32_t qs[4];
+                for (unsigned i = 0u; i < 4u; ++i) {
+                    const unsigned char *q = p + (i >> 1u) * (4u * UNI_IMG_W) + (i & 1u) * 4u;
+                    unsigned total = 0u;
+                    for (unsigned yy = 0u; yy < 4u; ++yy) {
+                        bird_word v = *(const bird_word *)(q + yy * UNI_IMG_W), tmp;
+                        __asm__("usada8 %[total], %[val], %[zero], %[total]\n\t"
+                                "usub8  %[tmp], %[val], %[lo]\n\t"
+                                "sel    %[lo], %[lo], %[val]\n\t"
+                                "usub8  %[tmp], %[val], %[hi]\n\t"
+                                "sel    %[hi], %[val], %[hi]"
+                                : [total] "+&r"(total), [lo] "+&r"(vlo), [hi] "+&r"(vhi), [tmp] "=&r"(tmp)
+                                : [val] "r"(v), [zero] "r"(0u) : "cc");
+                    }
+                    qs[i] = (int32_t)(total >> 2u) - 512;
                 }
+                q0 = qs[0]; q1 = qs[1]; q2 = qs[2]; q3 = qs[3];
+                lo = (int32_t)unified_byte_reduce(vlo, 0);
+                hi = (int32_t)unified_byte_reduce(vhi, 1);
+            } else
+#endif
+            {
+                int32_t qs[4] = {0, 0, 0, 0};
+                hi = 0; lo = 255;
+                for (unsigned y = 0; y < 8u; ++y) {
+                    const unsigned char *row = p + y * UNI_IMG_W;
+                    unsigned qy = (y >> 2u) << 1u;
+                    for (unsigned x = 0; x < 8u; ++x) {
+                        int32_t px = (int32_t)row[x];
+                        qs[qy | (x >> 2u)] += px;
+                        if (px > hi) hi = px;
+                        if (px < lo) lo = px;
+                    }
+                }
+                q0 = (qs[0] >> 2) - 512;
+                q1 = (qs[1] >> 2) - 512;
+                q2 = (qs[2] >> 2) - 512;
+                q3 = (qs[3] >> 2) - 512;
             }
-            int32_t q0 = (qs[0] >> 2) - 512;
-            int32_t q1 = (qs[1] >> 2) - 512;
-            int32_t q2 = (qs[2] >> 2) - 512;
-            int32_t q3 = (qs[3] >> 2) - 512;
             int32_t ch4 = 4 * (hi - lo);
             int32_t ch5 = clamp_i32(((q1 + q3) - (q0 + q2)) >> 1, -512, 511);
             int32_t ch6 = clamp_i32(((q2 + q3) - (q0 + q1)) >> 1, -512, 511);
@@ -190,11 +259,37 @@ static enum z72_subject_af_model class_head(const int16_t *input,enum z72_subjec
         Z72_SUBJECT_AF_PEOPLE,Z72_SUBJECT_AF_PET,Z72_SUBJECT_AF_BIRD,
         Z72_SUBJECT_AF_VEHICLE,Z72_SUBJECT_AF_AIRCRAFT,Z72_SUBJECT_AF_LOCAL
     };
-    int16_t hidden[UNI_CLASS_HIDDEN];
+    _Alignas(4) int16_t hidden[UNI_CLASS_HIDDEN];
     for (unsigned i=0;i<UNI_CLASS_HIDDEN;++i) {
         int sum=class_b0[i];
         const int16_t *weights=class_w0+i*UNI_CLASS_FEATURES;
-        for (unsigned j=0;j<UNI_CLASS_FEATURES;++j) sum+=input[j]*weights[j];
+#if defined(__arm__)
+        if (!((uintptr_t)input & 3u)) {
+            if (!((uintptr_t)weights & 3u)) {
+                for (unsigned j=0;j<UNI_CLASS_FEATURES-1u;j+=2u) {
+                    bird_word iv=*(const bird_word *)(input+j);
+                    bird_word wv=*(const bird_word *)(weights+j);
+                    __asm__("smlad %0, %1, %2, %0" : "+r"(sum) : "r"(iv), "r"(wv));
+                }
+                sum+=input[UNI_CLASS_FEATURES-1u]*weights[UNI_CLASS_FEATURES-1u];
+            } else if (i>0u) {
+                bird_word prev=*(const bird_word *)(weights-1);
+                for (unsigned j=0;j<UNI_CLASS_FEATURES-1u;j+=2u) {
+                    bird_word next=*(const bird_word *)(weights+j+1u);
+                    bird_word wv=(prev>>16u)|(next<<16u);
+                    bird_word iv=*(const bird_word *)(input+j);
+                    __asm__("smlad %0, %1, %2, %0" : "+r"(sum) : "r"(iv), "r"(wv));
+                    prev=next;
+                }
+                sum+=input[UNI_CLASS_FEATURES-1u]*(int16_t)(prev>>16u);
+            } else {
+                for (unsigned j=0;j<UNI_CLASS_FEATURES;++j) sum+=input[j]*weights[j];
+            }
+        } else
+#endif
+        {
+            for (unsigned j=0;j<UNI_CLASS_FEATURES;++j) sum+=input[j]*weights[j];
+        }
         hidden[i]=bird_ts_act((sum+128)>>8,1);
     }
     int best=INT32_MIN,second=INT32_MIN,aircraft=INT32_MIN;
@@ -202,7 +297,18 @@ static enum z72_subject_af_model class_head(const int16_t *input,enum z72_subjec
     for (unsigned i=0;i<UNI_CLASS_OUTPUTS;++i) {
         int score=class_b1[i];
         const int16_t *weights=class_w1+i*UNI_CLASS_HIDDEN;
-        for (unsigned j=0;j<UNI_CLASS_HIDDEN;++j) score+=hidden[j]*weights[j];
+#if defined(__arm__)
+        if (!((uintptr_t)weights & 3u)) {
+            for (unsigned j=0;j<UNI_CLASS_HIDDEN;j+=2u) {
+                bird_word hv=*(const bird_word *)(hidden+j);
+                bird_word wv=*(const bird_word *)(weights+j);
+                __asm__("smlad %0, %1, %2, %0" : "+r"(score) : "r"(hv), "r"(wv));
+            }
+        } else
+#endif
+        {
+            for (unsigned j=0;j<UNI_CLASS_HIDDEN;++j) score+=hidden[j]*weights[j];
+        }
         if (models[i]==Z72_SUBJECT_AF_AIRCRAFT) aircraft=score;
         if (score>best) {
             second=best;
@@ -226,7 +332,7 @@ static enum z72_subject_af_model classify(const unsigned char *pixels,const stru
     struct z72_buffer buffer={0};
     if (!z72_buffer_acquire(&buffer,sizeof(struct activations),Z72_LOCAL_ONLY)) return Z72_SUBJECT_AF_LOCAL;
     struct activations *a=(void *)buffer.data;
-    int16_t input[UNI_CLASS_FEATURES];
+    _Alignas(4) int16_t input[UNI_CLASS_FEATURES];
     unified_s8_input(pixels,a->buf_s8);
     unified_s1_forward(a);
     classification_features(a,roi,input);

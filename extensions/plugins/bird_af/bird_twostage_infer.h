@@ -59,7 +59,7 @@ struct bird_ts_s2_dec {
 };
 
 /* Stage 1 (218,112 B) and Stage 2 + roi48 (63,360 B) have strictly disjoint lifetimes. */
-static _Alignas(4) union {
+union bird_ts_buf_t {
     struct {
         int16_t p3[BIRD_TS_P3_N * 20];
         int16_t p4[BIRD_TS_P4_N * 32];
@@ -77,7 +77,14 @@ static _Alignas(4) union {
         int16_t out[BIRD_TS_S2_P1_N * 8];
         uint8_t roi48[48 * 48];
     } s2;
-} bird_ts_buf;
+};
+#ifdef Z72_SUBJECT_AF_SLAVE
+_Static_assert(sizeof(union bird_ts_buf_t) <= Z72_SUBJECT_AF_SLAVE_WS_BYTES,
+               "bird_ts_buf exceeds shared slave workspace");
+#define bird_ts_buf (*(union bird_ts_buf_t *)(void *)z72_subject_af_slave_ws)
+#else
+static _Alignas(4) union bird_ts_buf_t bird_ts_buf;
+#endif
 
 #if defined(__arm__)
 static inline unsigned bird_ts_byte_reduce(bird_word value, int maximum)

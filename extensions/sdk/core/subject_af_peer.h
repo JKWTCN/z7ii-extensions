@@ -107,6 +107,15 @@ typedef int z72_subject_af_infer(const unsigned char *,const struct z72_subject_
 extern __attribute__((visibility("hidden"))) z72_subject_af_infer *const
     z72_subject_af_slave_models[Z72_SUBJECT_AF_MODEL_COUNT];
 
+#ifdef Z72_SUBJECT_AF_SLAVE
+/* Mutually-exclusive Slave ML activation workspace shared by all 5 models
+ * (384 KiB = max(people 384K, aircraft/vehicle 288K, bird/pet 213K)).
+ * Guarded by z72_subject_af_slave_ws_busy while People Core-1 helper runs. */
+enum { Z72_SUBJECT_AF_SLAVE_WS_BYTES=393216u };
+extern __attribute__((visibility("hidden"))) unsigned char z72_subject_af_slave_ws[Z72_SUBJECT_AF_SLAVE_WS_BYTES];
+extern __attribute__((visibility("hidden"))) uint32_t z72_subject_af_slave_ws_busy;
+#endif
+
 struct z72_subject_af_detector;
 struct z72_diagnostic_log;
 int z72_subject_af_bird_peer_ready(void);

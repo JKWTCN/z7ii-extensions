@@ -7,6 +7,8 @@ typedef z72_slave_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
 static struct z72_subject_af_mailbox mailbox;
+__attribute__((visibility("hidden"))) _Alignas(64) unsigned char z72_subject_af_slave_ws[Z72_SUBJECT_AF_SLAVE_WS_BYTES];
+__attribute__((visibility("hidden"))) uint32_t z72_subject_af_slave_ws_busy;
 #ifdef Z72_BIRD_S4
 const struct z72_subject_af_peer_request *z72_subject_af_request(void)
 {
@@ -157,7 +159,8 @@ static void process_frame(void)
     mailbox.reply.work.tag=0;
     mailbox.reply.eye.tag=0;
 #endif
-    if (infer && roi.left<roi.right && roi.top<roi.bottom &&
+    if (infer && !__atomic_load_n(&z72_subject_af_slave_ws_busy,__ATOMIC_ACQUIRE) &&
+        roi.left<roi.right && roi.top<roi.bottom &&
         roi.right<=Z72_SUBJECT_AF_WIDTH && roi.bottom<=Z72_SUBJECT_AF_HEIGHT) {
         u32 bytes=sizeof(mailbox.pixels);
 #ifdef Z72_BIRD_S4

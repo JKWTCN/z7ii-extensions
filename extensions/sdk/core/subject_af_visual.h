@@ -62,7 +62,7 @@ static inline int meter_occluded_refined(
 
 /* Eight directions through a five-pixel strip. Sample the center of a
  * possible ridge and both flanks. Training uses the same order for ties. */
-static int meter_line_test(const unsigned char *p)
+static int meter_line_test(const unsigned char *p,int stride)
 {
     /* Only the sum ranks the 40 lines. Compute the remaining descriptors
      * once, on the winner. Light precedes dark for equal sums. */
@@ -72,7 +72,7 @@ static int meter_line_test(const unsigned char *p)
     const unsigned char *winner=p;
     int advance=0,flank=0,polarity=1,idx=0,best_idx=0,best_slot=0;
     for (int swap=0;swap<2;++swap) {
-        int across=swap ? 1 : FACE_WIDTH,along=swap ? FACE_WIDTH : 1;
+        int across=swap ? 1 : stride,along=swap ? stride : 1;
         for (int slope=-2+swap;slope<=2-swap;++slope) {
             int step=2*along+slope*across;
             for (int offset=-2;offset<=2;++offset) {
@@ -126,14 +126,14 @@ static int meter_line_test(const unsigned char *p)
 
 /* Sharpness proxy outside the central strip. A decrease after a lens
  * movement is only corroboration, never a focus command. */
-static u32 meter_detail(const unsigned char *p)
+static u32 meter_detail(const unsigned char *p,int stride)
 {
     u32 detail=0;
     for (int y=-7;y<=7;y+=2) {
         for (int x=-7;x<=7;x+=2) {
             if (__builtin_abs(x)<5 && __builtin_abs(y)<5) continue;
-            const unsigned char *q=p+y*FACE_WIDTH+x;
-            detail+=__builtin_abs(4*q[0]-q[-1]-q[1]-q[-FACE_WIDTH]-q[FACE_WIDTH]);
+            const unsigned char *q=p+y*stride+x;
+            detail+=__builtin_abs(4*q[0]-q[-1]-q[1]-q[-stride]-q[stride]);
         }
     }
     return detail;
@@ -238,8 +238,18 @@ static enum meter_outcome meter_inspect(u32 job,struct meter_key k,const struct 
     u32 y=z72_subject_af_div(2u*(k.aim>>16)+21u,43u);
     if (x<15u || y<15u || x>=FACE_WIDTH-15u || y>=height-15u) return METER_BORDER;
     k.tick=tick;
+    static _Alignas(64) u32 meter_crop[36u*32u/4u];
+    u32 x0=(x-15u)&~3u,x1=(x+16u+3u)&~3u;
+    if (x1>FACE_WIDTH) x1=FACE_WIDTH;
+    u32 w=x1-x0,words=w>>2u,y0=y-15u;
+    for (u32 ry=0;ry<31u;++ry) {
+        const volatile u32 *src=(const volatile u32 *)((const unsigned char *)image+(y0+ry)*FACE_WIDTH+x0);
+        u32 *dst=meter_crop+ry*words;
+        for (u32 i=0;i<words;++i) dst[i]=src[i];
+    }
+    const struct subject_plane local={(const unsigned char *)meter_crop,(int)w,31};
     unsigned char patch[SUBJECT_TRACK_POINTS];
-    int sampled=continuous && subject_patch_sample((const unsigned char *)image,x,y,16,patch);
+    int sampled=continuous && subject_patch_sample_in(&local,(int)(x-x0),15,16,patch);
     if (!matches) {
         if (!sampled) { cost->flat=1; return METER_EMPTY; }
         if (meter_patch_matches(&k,patch)) cost->patch=1;
@@ -254,11 +264,11 @@ static enum meter_outcome meter_inspect(u32 job,struct meter_key k,const struct 
      * AF-C. Bind the observation to the current reading instead. */
     cost->rebound=k.lens!=lens;
     k.lens=lens;
-    const unsigned char *p=(const unsigned char *)image+y*FACE_WIDTH+x;
+    const unsigned char *p=(const unsigned char *)meter_crop+15u*w+(x-x0);
     u32 start=meter_us();
-    u32 detail=meter_detail(p);
+    u32 detail=meter_detail(p,(int)w);
     u32 middle=meter_us();
-    u32 line=meter_line_test(p);
+    u32 line=meter_line_test(p,(int)w);
     u32 stop=meter_us();
     cost->measured=1;
     cost->detail=middle-start;
