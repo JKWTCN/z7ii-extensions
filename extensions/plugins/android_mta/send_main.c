@@ -20,9 +20,14 @@ enum { WIRELESS_MODE=0xb297ad58u, WIRELESS_USERS=0xb297ad6cu, WIRELESS_OPERATION
        PAIRING_READY=2u, PAIRING_STOPPING=5u, PAIRING_USER=0x20u, PAIRING_OPERATION=4u };
 enum { PAIRING_DRIVER=0xb2aa2504u, PAIRING_IDLE=0u, PAIRING_CLOSE_PENDING=8u };
 enum { STANDBY_REFRESH_MS=500u, TLS_POLL_MS=1u };
+/* AirDrop encrypts for the whole transfer, so its task runs below all of
+ * Nikon's (4 to 36). At the priority of the Android task, 12, live view had
+ * to wait for AES. One of its handlers then ran after its request was gone,
+ * and the camera crashed. */
+enum { AIRDROP_PRIORITY=38 };
 
 static u32 job_ids[MTA_SEND_FILES],job_count,phase=SEND_DONE,outcome,request_start,request_stop,chosen=MTA_SEND_PEERS;
-static u32 worker_started,task[8],restore_failed;
+static u32 restore_failed;
 static u32 standby_refreshed_at;
 static u32 ble_start=MTA_PENDING,ble_stop=MTA_PENDING;
 static u32 start_submit=MTA_PENDING,scan_submit=MTA_PENDING,scan_reply=MTA_PENDING,scan_reports;
@@ -31,7 +36,6 @@ static struct mta_send_gatt_report gatt;
 static struct mta_send_job_report job;
 static u32 auxiliary_outcome,streamed_bytes,stream_ms,main_tls_crypto_ms;
 static u32 slave_tls_records,slave_tls_fallbacks,slave_tls_integrity_fallbacks,slave_tls_state;
-static _Alignas(4) unsigned char task_args[28];
 static struct mta_send_peer peers[MTA_SEND_PEERS];
 static u32 peer_count;
 /* The kind of the current or last job, zero for Android. raw asks for NEF files.
@@ -519,11 +523,11 @@ static u32 run_send(void)
     return result;
 }
 
-static void control(void *argument)
+enum { ANDROID_JOB=1, AIRDROP_JOB };
+static void control(u32 own)
 {
-    (void)argument;
     for (;;) {
-        if (load(&request_start)) {
+        if (load(&request_start)==own) {
             store(&outcome,run_send());
             store(&request_start,0);
             set_phase(SEND_DONE);
@@ -532,16 +536,31 @@ static void control(void *argument)
     }
 }
 
+static void android_worker(void *argument) { (void)argument; control(ANDROID_JOB); }
+static void airdrop_worker(void *argument) { (void)argument; control(AIRDROP_JOB); }
+
+static int start_worker(u32 own)
+{
+    static struct { u32 started,task[8],args[7]; } workers[2];
+    __typeof__(*workers) *w=&workers[own-ANDROID_JOB];
+    if (w->started) return 1;
+    const unsigned char *stock=z72_native_task_template();
+    if (!stock) return 0;
+    u32 template[7];
+    for (u32 i=0;i<sizeof(template);++i) ((unsigned char *)template)[i]=stock[i];
+    if (own==AIRDROP_JOB) template[1]=AIRDROP_PRIORITY;
+    w->started=z72_native_task_start((const unsigned char *)template,(unsigned char *)w->args,w->task,
+                                     own==AIRDROP_JOB ? airdrop_worker : android_worker,1);
+    return (int)w->started;
+}
+
 static int start_batch(u32 kind,const u32 *ids,u32 count)
 {
+    const u32 own=kind==AIRDROP_NONE ? ANDROID_JOB : AIRDROP_JOB;
     if (!count || count>MTA_SEND_FILES || load(&phase)!=SEND_DONE) return 0;
-    if (!worker_started) {
-        const unsigned char *template=z72_native_task_template();
-        if (!template || !z72_native_task_start(template,task_args,task,control,1)) {
-            store(&outcome,SEND_ERR_RADIO);
-            return 0;
-        }
-        worker_started=1;
+    if (!start_worker(own)) {
+        store(&outcome,SEND_ERR_RADIO);
+        return 0;
     }
     store(&airdrop,kind);
     for (u32 i=0;i<count;++i) job_ids[i]=ids[i];
@@ -550,7 +569,7 @@ static int start_batch(u32 kind,const u32 *ids,u32 count)
     store(&chosen,MTA_SEND_PEERS);
     store(&request_stop,0);
     set_phase(SEND_STARTING);
-    store(&request_start,1);
+    store(&request_start,own);
     return 1;
 }
 

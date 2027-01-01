@@ -41,7 +41,7 @@ static struct {
     u32 radios; /* The radios that this job has started. */
     int usb,lost;
 } job;
-static u32 expected,replied,reply_event,reply_result;
+static u32 expected,replied,replied_at,reply_event,reply_result;
 
 static u32 now(void) { return CALL(0x1062e59du,u32,void)(); }
 static void store(u32 *word,u32 value) { __atomic_store_n(word,value,__ATOMIC_RELEASE); }
@@ -198,8 +198,11 @@ void airdrop_wlan_reset(void) { report=(__typeof__(report)){0}; }
 /* No radio runs except our own, and Wi-Fi has not changed. */
 static int undisturbed(void) { return !others() && BYTE(POWER)==job.radios && stamp()==job.epoch; }
 
+/* This takes the time as well. The job's own task has a low priority and may
+ * notice a reply much later. */
 static void on_reply(u32 event,const u32 *reply)
 {
+    store(&replied_at,now());
     store(&reply_event,HALF(COMPLETION));
     store(&reply_result,WORD(COMPLETION+4u));
     store(&replied,event==expected && reply && *reply<=1u ? *reply : 2u);
@@ -214,8 +217,8 @@ static int call(u32 client,const void *request,u32 event,u32 limit,u32 *elapsed)
     report.submit=CALL(client,u32,const void *,void (*)(u32,const u32 *))(request,on_reply);
     if (report.submit!=1) return fail(ERR_SUBMIT);
     while (load(&replied)==UNKNOWN && now()-start<limit) wait(25);
-    *elapsed=now()-start;
     report.reply=load(&replied);
+    *elapsed=(report.reply==UNKNOWN ? now() : load(&replied_at))-start;
     return report.reply==1 || fail(ERR_REPLY);
 }
 
