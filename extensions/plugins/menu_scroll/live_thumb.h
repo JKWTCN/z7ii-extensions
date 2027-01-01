@@ -7,17 +7,53 @@
 
 enum { LCD_WIDTH=1024, LCD_HEIGHT=682, TRACK_MAX_WIDTH=32 };
 enum { TOUCH_BITMAP=0xb181d398u };
-static struct {
-    u32 bitmap,refreshes;
-    int origin,visible,previous_y;
+struct track_config {
+    u32 bitmap;
     int height,last,slots,left,right,top,travel,length;
     u32 background[TRACK_MAX_WIDTH],foreground[TRACK_MAX_WIDTH];
+};
+static struct {
+    u32 seq,origin_seq,bitmap,refreshes;
+    int origin,pending_origin,pending_y,pending_valid;
+    int visible;
+    struct track_config cfg;
 } track;
+static u32 painted_seq;
+static int painted_y,painted_top;
 
 static void close_track(void)
 {
+    u32 s=__atomic_load_n(&track.seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&track.seq,s+1u,__ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     __atomic_store_n(&track.bitmap,0,__ATOMIC_RELEASE);
+    track.cfg.bitmap=0;
+    __atomic_store_n(&track.pending_valid,0,__ATOMIC_RELEASE);
     __atomic_store_n(&track.visible,-1,__ATOMIC_RELEASE);
+    __atomic_store_n(&track.seq,s+2u,__ATOMIC_RELEASE);
+}
+
+static void track_begin_origin(int next_origin,int target_y)
+{
+    if (!__atomic_load_n(&track.bitmap,__ATOMIC_ACQUIRE)) return;
+    u32 os=__atomic_load_n(&track.origin_seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&track.origin_seq,os+1u,__ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    track.pending_origin=next_origin;
+    track.pending_y=target_y;
+    track.pending_valid=1;
+    __atomic_store_n(&track.origin_seq,os+2u,__ATOMIC_RELEASE);
+}
+
+static void track_finish_origin(int next_origin,int ok)
+{
+    if (!__atomic_load_n(&track.bitmap,__ATOMIC_ACQUIRE)) return;
+    u32 os=__atomic_load_n(&track.origin_seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&track.origin_seq,os+1u,__ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    if (ok) track.origin=next_origin;
+    track.pending_valid=0;
+    __atomic_store_n(&track.origin_seq,os+2u,__ATOMIC_RELEASE);
 }
 
 /* Both the track and saved rows need non-cacheable OSD pixels. */
@@ -55,61 +91,95 @@ static int open_track(u32 bitmap,u32 width,u32 height)
         rows<32 || minimum<0 || minimum>=rows) return -2;
     if (!track_surface(bitmap,width,height)) return -3;
     int length=scroll_thumb(rows,list.rows.last,minimum,list.rows.slots);
-    track.left=scroll_div(box.x*LCD_WIDTH,720);
-    track.right=scroll_div(box.right*LCD_WIDTH+719,720);
-    if (track.left<edge || track.right<=track.left) return -2;
-    track.top=scroll_div((box.y-view->bounds.y)*list.height+span/2,span);
-    track.length=scroll_div(length*list.height+span/2,span);
-    track.travel=scroll_div(rows*list.height+span/2,span)-track.length;
-    if (track.travel<=0 || track.top+track.travel+track.length>list.height) return -2;
-    track.height=list.height;
-    track.last=list.rows.last;
-    track.slots=list.rows.slots;
+    struct track_config cfg={0};
+    cfg.bitmap=bitmap;
+    cfg.left=scroll_div(box.x*LCD_WIDTH,720);
+    cfg.right=scroll_div(box.right*LCD_WIDTH+719,720);
+    if (cfg.left<edge || cfg.right<=cfg.left || cfg.right>LCD_WIDTH ||
+        cfg.right-cfg.left>TRACK_MAX_WIDTH) return -2;
+    cfg.top=scroll_div((box.y-view->bounds.y)*list.height+span/2,span);
+    cfg.length=scroll_div(length*list.height+span/2,span);
+    cfg.travel=scroll_div(rows*list.height+span/2,span)-cfg.length;
+    if (cfg.travel<=0 || cfg.top<0 || cfg.length<=0 ||
+        cfg.top+cfg.travel+cfg.length>list.height) return -2;
+    cfg.height=list.height;
+    cfg.last=list.rows.last;
+    cfg.slots=list.rows.slots;
     /* Copy actual thumb and track scanlines from the aligned center
      * slot. Preserve the native edge shading and leave both margins
      * outside the widget untouched. */
     const volatile u32 *pixels=(const volatile u32 *)bitmap+list.height*LCD_WIDTH;
-    int mid=(track.left+track.right)/2,light=-1,dark=-1;
-    for (int y=track.top+2;y<track.top+track.travel+track.length-2;y+=8) {
+    int mid=(cfg.left+cfg.right)/2,light=-1,dark=-1;
+    for (int y=cfg.top+2;y<cfg.top+cfg.travel+cfg.length-2;y+=8) {
         u32 p=pixels[y*LCD_WIDTH+mid];
         if ((p&255u)>224 && ((p>>8)&255u)>224 && ((p>>16)&255u)>224) light=y;
         if ((p&255u)<192 && ((p>>8)&255u)<192 && ((p>>16)&255u)<192) dark=y;
         if (light>=0 && dark>=0) break;
     }
-    for (int x=track.left;x<track.right;++x) {
-        track.background[x-track.left]=dark>=0 ? pixels[dark*LCD_WIDTH+x] : 0xff606060u;
-        track.foreground[x-track.left]=light>=0 ? pixels[light*LCD_WIDTH+x] : 0xffffffffu;
+    for (int x=cfg.left;x<cfg.right;++x) {
+        cfg.background[x-cfg.left]=dark>=0 ? pixels[dark*LCD_WIDTH+x] : 0xff606060u;
+        cfg.foreground[x-cfg.left]=light>=0 ? pixels[light*LCD_WIDTH+x] : 0xffffffffu;
     }
+    u32 s=__atomic_load_n(&track.seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&track.seq,s+1u,__ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    track.cfg=cfg;
     __atomic_store_n(&track.refreshes,0,__ATOMIC_RELAXED);
     __atomic_store_n(&track.origin,list.origin,__ATOMIC_RELEASE);
-    track.previous_y=-list.height;
+    __atomic_store_n(&track.pending_valid,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&track.visible,-1,__ATOMIC_RELEASE);
     __atomic_store_n(&track.bitmap,bitmap,__ATOMIC_RELEASE);
+    __atomic_store_n(&track.seq,s+2u,__ATOMIC_RELEASE);
     return 1;
 }
 
-static void paint_track(u32 bitmap,int y)
+static int paint_track(u32 bitmap,int y,u32 bitmap_size)
 {
-    if (!bitmap || bitmap!=__atomic_load_n(&track.bitmap,__ATOMIC_ACQUIRE) ||
-        bitmap!=WORD(TOUCH_BITMAP) || y<0 || y>2*track.height) return;
-    int origin=__atomic_load_n(&track.origin,__ATOMIC_ACQUIRE);
-    int top=track.top+scroll_thumb_top(origin,y,track.height,track.slots,track.last,track.travel);
-    int old_top=__atomic_load_n(&track.visible,__ATOMIC_RELAXED);
-    int step=y-track.previous_y;
-    if (!step && old_top==top) return;
+    u32 s1=__atomic_load_n(&track.seq,__ATOMIC_ACQUIRE);
+    if (s1&1u) return 0;
+    struct track_config cfg=track.cfg;
+    u32 os1=__atomic_load_n(&track.origin_seq,__ATOMIC_ACQUIRE);
+    if (os1&1u) return 0;
+    int origin=track.origin;
+    int pending_origin=track.pending_origin;
+    int pending_y=track.pending_y;
+    int pending_valid=track.pending_valid;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&track.origin_seq,__ATOMIC_ACQUIRE)!=os1 ||
+        __atomic_load_n(&track.seq,__ATOMIC_ACQUIRE)!=s1) return 0;
+    if (!bitmap || bitmap!=cfg.bitmap || bitmap!=WORD(TOUCH_BITMAP) ||
+        cfg.height<=0 || cfg.height>LCD_HEIGHT ||
+        bitmap_size!=(LCD_WIDTH|((u32)(cfg.height*3)<<16)) ||
+        y<0 || y>2*cfg.height ||
+        cfg.left<0 || cfg.right>LCD_WIDTH || cfg.left>=cfg.right ||
+        cfg.right-cfg.left>TRACK_MAX_WIDTH ||
+        cfg.slots<=0 || cfg.last<=0 || cfg.travel<=0 ||
+        cfg.top<0 || cfg.length<=0 || cfg.top+cfg.travel+cfg.length>cfg.height) return 0;
+    if (pending_valid && y==pending_y) origin=pending_origin;
+    int top=cfg.top+scroll_thumb_top(origin,y,cfg.height,cfg.slots,cfg.last,cfg.travel);
+    int prev_y=painted_seq==s1 ? painted_y : -cfg.height;
+    int old_top=painted_seq==s1 ? painted_top : -1;
+    int step=y-prev_y;
+    if (!step && old_top==top) return 1;
     /* Most of the moving strip was visible on the preceding refresh.
      * Only paint newly exposed lines or lines where the thumb changed. */
     volatile u32 *pixels=(volatile u32 *)bitmap+y*LCD_WIDTH;
-    for (int line=0;line<track.height;++line) {
-        int thumb=line>=top && line<top+track.length;
+    for (int line=0;line<cfg.height;++line) {
+        int thumb=line>=top && line<top+cfg.length;
         int old=line+step;
-        if (old>=0 && old<track.height && thumb==(old>=old_top && old<old_top+track.length)) continue;
-        const u32 *row=thumb ? track.foreground : track.background;
-        for (int x=track.left;x<track.right;++x)
-            pixels[line*LCD_WIDTH+x]=row[x-track.left];
+        if (old>=0 && old<cfg.height && thumb==(old>=old_top && old<old_top+cfg.length)) continue;
+        const u32 *row=thumb ? cfg.foreground : cfg.background;
+        for (int x=cfg.left;x<cfg.right;++x)
+            pixels[line*LCD_WIDTH+x]=row[x-cfg.left];
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    track.previous_y=y;
-    __atomic_store_n(&track.visible,top,__ATOMIC_RELEASE);
+    if (__atomic_load_n(&track.seq,__ATOMIC_ACQUIRE)==s1) {
+        painted_seq=s1;
+        painted_y=y;
+        painted_top=top;
+        __atomic_store_n(&track.visible,top,__ATOMIC_RELEASE);
+    }
+    return 1;
 }
 
 /* Called under Nikon's display lock after interpolation, just before
@@ -118,10 +188,9 @@ static void refresh_view(u32 channel)
 {
     if (!channel && __atomic_load_n(&track.bitmap,__ATOMIC_ACQUIRE) &&
         WORD(TOUCH+0x18)==LIST_BOUNDS && !view->horizontal && view->bitmap==WORD(0xb1d66934u) &&
-        WORD(0xb1d66938u)==(LCD_WIDTH|((u32)(track.height*3)<<16)) &&
         HALF(0xb1d66940u)==LCD_WIDTH) {
-        paint_track(WORD(0xb1d66934u),HALF(0xb1d6693eu));
-        __atomic_fetch_add(&track.refreshes,1,__ATOMIC_RELEASE);
+        if (paint_track(WORD(0xb1d66934u),HALF(0xb1d6693eu),WORD(0xb1d66938u)))
+            __atomic_fetch_add(&track.refreshes,1,__ATOMIC_RELEASE);
     }
     CALL(0x1057758du,void,u32)(channel);
 }

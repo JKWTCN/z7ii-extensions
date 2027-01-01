@@ -9,18 +9,20 @@
 #include "movie_raw_source.h"
 #include "photo_capture_state.h"
 #include "raw_input.h"
+#include "task_wake.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
 #define BYTE Z72_DISPLAY_BYTE
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
-enum { SHOT_IDLE, SHOT_COPYING, SHOT_QUEUED };
+enum { SHOT_IDLE, SHOT_STARTING, SHOT_REQUESTED, SHOT_QUEUED };
 enum { FRAME_NONE, FRAME_WAIT, FRAME_COPY, FRAME_READY };
 enum { WORKER_NOT_STARTED, WORKER_READY, WORKER_UNAVAILABLE, WORKER_STARTING };
 enum { SNAPSHOT_MS=300, SAVE_MS=5000, WORKER_RETRY_MS=250 };
 
 static struct shot_buffers buffers;
+static struct z72_task_wake wake;
 static u32 job,worker_state,worker_retry_at;
 static u32 frame_hook,frame_state,movie_buttons;
 static enum shot_result last_result;
@@ -185,23 +187,15 @@ void screenshots_movie_press(void)
 static void request(u32 movie)
 {
     if ((capture_guard(movie)&(1u|2u|16u)) || exposure_active()) return;
-    if (__atomic_load_n(&worker_state,__ATOMIC_ACQUIRE)==WORKER_NOT_STARTED) screenshots_update();
     if (__atomic_load_n(&worker_state,__ATOMIC_ACQUIRE)!=WORKER_READY) return;
-    enum shot_screen kind=screen_kind();
-    u32 output=screen_output(kind);
-    if (!output && kind==SCREEN_LIVE) output=CALL(0x10631947u,u32,void)();
-    if (output!=Z72_LCD_OUTPUT && output!=Z72_EVF_OUTPUT) return;
     u32 state=SHOT_IDLE;
-    if (!__atomic_compare_exchange_n(&job,&state,SHOT_COPYING,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
-    if (!allocate_buffers(kind,movie)) { finish(SHOT_FAILED);return; }
+    if (!__atomic_compare_exchange_n(&job,&state,SHOT_STARTING,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
     pending.started=now();
     pending.ready=0;
-    pending.kind=kind;
     pending.display.movie=movie;
-    pending.output=output;
     pending.formats=screenshots_formats();
-    freeze_display();
-    __atomic_store_n(&job,SHOT_QUEUED,__ATOMIC_RELEASE);
+    __atomic_store_n(&job,SHOT_REQUESTED,__ATOMIC_RELEASE);
+    z72_task_wake_signal(&wake);
 }
 
 void screenshots_frame(u32 route,u32 frame)
@@ -220,6 +214,8 @@ void screenshots_frame(u32 route,u32 frame)
             unsigned char *planes=buffers.base.data;
             void (*copy)(void *,const void *,u32)=CALL(0x10360facu,void,void *,const void *,u32);
             u32 bytes=before.pitch*before.rows;
+            screenshots_invalidate_cached_span(before.y,bytes);
+            screenshots_invalidate_cached_span(before.uv,bytes/2);
             copy(planes,(const void *)before.y,bytes);
             copy(planes+bytes,(const void *)before.uv,bytes/2);
             if (live_copy_allowed() && screenshots_frame_info(route,frame,&after)) {
@@ -234,11 +230,25 @@ void screenshots_frame(u32 route,u32 frame)
         }
     }
     __atomic_store_n(&frame_state,next,__ATOMIC_RELEASE);
+    if (next==FRAME_READY) z72_task_wake_signal(&wake);
 }
 
 static void step(void)
 {
-    if (__atomic_load_n(&job,__ATOMIC_ACQUIRE)!=SHOT_QUEUED) return;
+    u32 state=__atomic_load_n(&job,__ATOMIC_ACQUIRE);
+    if (state==SHOT_REQUESTED) {
+        enum shot_screen kind=screen_kind();
+        u32 output=screen_output(kind);
+        if (!output && kind==SCREEN_LIVE) output=CALL(0x10631947u,u32,void)();
+        if (output!=Z72_LCD_OUTPUT && output!=Z72_EVF_OUTPUT) { finish(SHOT_NONE);return; }
+        if (!allocate_buffers(kind,pending.display.movie)) { finish(SHOT_FAILED);return; }
+        pending.kind=kind;
+        pending.output=output;
+        freeze_display();
+        __atomic_store_n(&job,SHOT_QUEUED,__ATOMIC_RELEASE);
+        state=SHOT_QUEUED;
+    }
+    if (state!=SHOT_QUEUED) return;
     u32 time=now();
     u32 frame=__atomic_load_n(&frame_state,__ATOMIC_ACQUIRE);
     if (frame==FRAME_COPY) return;
@@ -284,9 +294,12 @@ static void step(void)
 static void worker(void *unused)
 {
     (void)unused;
+    z72_task_wake_init(&wake);
     for (;;) {
         step();
-        CALL(0x103dc539u,void,u32)(screenshots_enabled() ? 25u : 250u);
+        u32 current=__atomic_load_n(&job,__ATOMIC_ACQUIRE);
+        if (current==SHOT_IDLE) z72_task_wake_wait(&wake,Z72_WAKE_FOREVER);
+        else if (current!=SHOT_REQUESTED) z72_task_wake_wait(&wake,25u);
     }
 }
 
@@ -299,6 +312,7 @@ static u32 start_worker(void)
         (address>=0xb1800000u && address<=0xb5f00000u-sizeof(descriptor)))) return WORKER_NOT_STARTED;
     for (u32 i=0;i<7;++i) descriptor[i]=original[i];
     descriptor[0]=1;descriptor[2]=8192u;descriptor[6]&=0xffffu;
+    z72_task_wake_init(&wake);
 
     CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task,worker,descriptor);
     if ((int)task[0]>0) {

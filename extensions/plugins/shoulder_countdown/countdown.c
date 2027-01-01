@@ -5,6 +5,7 @@
 #include "inline_call.h"
 #include "native_task.h"
 #include "photo_capture_state.h"
+#include "task_wake.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -25,6 +26,7 @@ enum { PENDING, ACTIVE, UNSUPPORTED_HOST, TASK_UNAVAILABLE, HOOK_BUSY, HOOK_MISM
 /* Low bits identify the compare output. A completion only clears the
  * deadline if it still matches the snapshot used to select that output. */
 static u32 exposure, status;
+static struct z72_task_wake wake;
 static _Alignas(4) unsigned char task_descriptor[28];
 static u32 task_control[8];
 
@@ -54,12 +56,15 @@ static __attribute__((noinline)) void start_output(void *context,u32 output)
         const u32 us=exposure_duration(output==OUTPUT_A ? COMPARE_A : COMPARE_B);
         if (us) {
             const u32 deadline=(now_us()+us)&~TAG_MASK;
-            if (output==OUTPUT_B) STORE(exposure,deadline|TAG_B);
-            else {
+            if (output==OUTPUT_B) {
+                STORE(exposure,deadline|TAG_B);
+                z72_task_wake_signal(&wake);
+            } else {
                 u32 previous=LOAD(exposure);
-                if ((previous&TAG_MASK)!=TAG_B)
+                if ((previous&TAG_MASK)!=TAG_B &&
                     __atomic_compare_exchange_n(&exposure,&previous,deadline|TAG_A,0,
-                                                __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+                                                __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+                    z72_task_wake_signal(&wake);
             }
         }
     }
@@ -70,8 +75,9 @@ static void clear_output(u32 outputs)
 {
     u32 previous=LOAD(exposure);
     const u32 tag=previous&TAG_MASK;
-    if (tag && (outputs&(tag==TAG_A ? OUTPUT_A : OUTPUT_B)))
-        __atomic_compare_exchange_n(&exposure,&previous,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+    if (tag && (outputs&(tag==TAG_A ? OUTPUT_A : OUTPUT_B)) &&
+        __atomic_compare_exchange_n(&exposure,&previous,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        z72_task_wake_signal(&wake);
 }
 
 static void finish_a(u32 event,u32 flags)
@@ -132,7 +138,8 @@ static int install_output_hooks(void)
 static void worker(void *argument)
 {
     (void)argument;
-    if (!install_output_hooks()) return;
+    z72_task_wake_init(&wake);
+    if (!install_output_hooks()) z72_native_task_exit();
     u32 shown=0;
     for (;;) {
         u32 observed=LOAD(exposure);
@@ -145,6 +152,12 @@ static void worker(void *argument)
                 CALL(0x1034ffadu,void,u32,u32)(REMAINING_US,seconds*US_PER_SECOND);
                 shown=seconds;
             }
+            const u32 to_boundary_us=(u32)left-(seconds-1u)*US_PER_SECOND;
+            u32 wait_ms=(to_boundary_us+999u)/1000u;
+            const u32 cap=shown ? 200u : 50u;
+            if (!wait_ms) wait_ms=1u;
+            if (wait_ms>cap) wait_ms=cap;
+            z72_task_wake_wait(&wake,wait_ms);
         } else {
             if (shown) {
                 CALL(0x1034ffadu,void,u32,u32)(REMAINING_US,0);
@@ -153,8 +166,9 @@ static void worker(void *argument)
             }
             if (observed && left<=0)
                 __atomic_compare_exchange_n(&exposure,&observed,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+            if (!LOAD(exposure)) z72_task_wake_wait(&wake,Z72_WAKE_FOREVER);
+            else z72_task_wake_wait(&wake,200u);
         }
-        CALL(0x103dc539u,void,u32)(shown ? 20 : 50);
     }
 }
 
@@ -164,6 +178,7 @@ static void install(void)
         STORE(status,UNSUPPORTED_HOST);
         return;
     }
+    z72_task_wake_init(&wake);
     const unsigned char *original=z72_native_task_template();
     if (!original || !z72_native_task_start(original,task_descriptor,task_control,worker,1))
         STORE(status,TASK_UNAVAILABLE);

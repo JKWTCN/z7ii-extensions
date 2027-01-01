@@ -302,7 +302,8 @@ void battery_before_live(void)
 
 void battery_after_live(void)
 {
-    if (battery_queue_live_draw() && CALL(0x1052273fu,u32,void)() && !z72_display_work_pending())
+    if (!z72_live_draw_ran() && battery_queue_live_draw() &&
+        CALL(0x1052273fu,u32,void)() && !z72_display_work_pending())
         z72_overlay_present();
     --gui_depth;
 }
@@ -348,7 +349,11 @@ u32 battery_draw(volatile u32 *message)
         (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)!=Z72_LCD_OUTPUT || BYTE(Z72_GRAPHICS_TARGET)!=2) return 0;
     u32 desc=z72_graphics_text_descriptor(message);
     if (!desc) return 0;
-    text_descriptor=(const volatile unsigned short *)desc;
+    const volatile unsigned short *d=(const volatile unsigned short *)desc;
+    int left=d[0x5e/2],right=d[0x62/2];
+    int top=Z72_LCD_HEIGHT-d[0x64/2],bottom=Z72_LCD_HEIGHT-d[0x60/2];
+    if (left<2 || right>64 || left>=right || top<394 || bottom>430 || top>=bottom) return 0;
+    text_descriptor=d;
     text_orientation=z72_lcd_live_orientation();
     return z72_graphics_render_text(message,desc,render_text,0);
 }

@@ -6,7 +6,9 @@ static z72_frame_wrapper wrapper;
 static u32 completion[2]={NATIVE_DONE,NATIVE_DONE};
 
 #define PRODUCER(name,target) static u32 name(u32 context,u32 a,u32 b,u32 c) \
-{ return wrapper((z72_frame_fn)(target),context,a,b,c); }
+{ z72_frame_fn fn=(z72_frame_fn)(target); \
+  z72_frame_wrapper w=__atomic_load_n(&wrapper,__ATOMIC_ACQUIRE); \
+  return w ? w(fn,context,a,b,c) : fn(context,a,b,c); }
 PRODUCER(first,0x1026968bu)
 PRODUCER(second,0x102697cfu)
 PRODUCER(third,0x10269a55u)
@@ -29,6 +31,7 @@ static const struct { u32 slot,native; z72_frame_fn dispatch; } producers[]={
 
 void z72_frame_producers_refresh(void)
 {
+    if (!__atomic_load_n(&wrapper,__ATOMIC_ACQUIRE)) return;
     /* Native table entries are populated again on mode changes. Leave any
      * foreign handler in place, even if it appeared during inspection. */
     for (u32 i=0;i<sizeof(producers)/sizeof(*producers);++i) {
@@ -43,15 +46,16 @@ void z72_frame_producers_refresh(void)
 
 void z72_frame_producers_bind(z72_frame_wrapper wrap)
 {
-    wrapper=wrap;
-    z72_frame_producers_refresh();
+    __atomic_store_n(&wrapper,wrap,__ATOMIC_RELEASE);
+    if (wrap) z72_frame_producers_refresh();
 }
 
 /* A movie owner leases the continuation, while the shared dispatcher stays
  * installed. Release a held lease even if firmware has reset the outer slot. */
 volatile u32 *z72_frame_target_slot(u32 slot,u32 expected)
 {
-    if (!wrapper || (slot!=STANDBY_SLOT && slot!=RECORD_SLOT)) return (volatile u32 *)slot;
+    if (!__atomic_load_n(&wrapper,__ATOMIC_ACQUIRE) || (slot!=STANDBY_SLOT && slot!=RECORD_SLOT))
+        return (volatile u32 *)slot;
     const u32 index=slot==RECORD_SLOT;
     if (expected==NATIVE_DONE) {
         const u32 handler=(u32)(index ? record : standby);

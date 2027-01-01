@@ -167,7 +167,7 @@ _Static_assert(TRACKING_HINT_TOP*TRACKING_HINT_SCALE/UNIT_SCALE+TRACKING_HINT_DY
 enum placement relocate_live(struct z72_lcd_box *box)
 {
     int x=box->x, y=box->y;
-    if (z72_photo_status_lcd_box(*box)) {
+    if (z72_photo_status_lcd_box(*box) && x>=Z72_PHOTO_STATUS_LCD_X) {
         box->x=x-Z72_PHOTO_STATUS_LCD_X+LCD_H-Z72_PHOTO_STATUS_WIDTH-6;
         box->y=128;
         return NORMAL;

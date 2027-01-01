@@ -24,10 +24,12 @@ void z72_graphics_bind_lcd_backdrop(int (*clear)(const short rect[4]));
 int z72_graphics_clear_lcd_backdrop(const short rect[4]);
 
 /* A synchronous GUI painter can supply its own placement for a group of
- * LCD graphics commands. The portrait dispatcher consumes only that scope. */
-struct z72_lcd_overlay_layout { z72_u32 orientation; int dx,dy; };
-const struct z72_lcd_overlay_layout *z72_graphics_overlay_layout(void);
-const struct z72_lcd_overlay_layout *z72_graphics_overlay_exchange(const struct z72_lcd_overlay_layout *layout);
+ * LCD graphics commands. The portrait dispatcher consumes only packets
+ * within the published bounds (copied by value under seqlock). */
+struct z72_lcd_overlay_layout { z72_u32 orientation; int dx,dy; int x,y,w,h; };
+int z72_graphics_overlay_snapshot(struct z72_lcd_overlay_layout *out);
+int z72_graphics_overlay_swap(const struct z72_lcd_overlay_layout *next,
+                              struct z72_lcd_overlay_layout *previous);
 __attribute__((visibility("hidden"))) void z72_graphics_defer_completion(z72_u32 command,z72_u32 result);
 
 /* These operations run inside one synchronous graphics task dispatch. */

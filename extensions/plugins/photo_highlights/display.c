@@ -377,6 +377,6 @@ void zebra_install(void) { z72_frame_producers_bind(zebra_producer); }
 
 void zebra_live(void)
 {
-    z72_frame_producers_refresh();
+    if (zebra_settings()&3u) z72_frame_producers_refresh();
     zebra_evf_request();
 }

@@ -21,6 +21,24 @@ static int view_span(u32 address,u32 bytes)
     return 1;
 }
 
+void screenshots_invalidate_cached_span(u32 address,u32 bytes)
+{
+    const u32 page_table=0xb2b74000u;
+    if (!bytes || address<0x40000000u || address>0xffffffffu-bytes) return;
+    u32 end=address+bytes;
+    for (u32 page=address>>20;page<=(end-1u)>>20;++page) {
+        u32 entry=WORD(page_table+4*page)^(page<<20);
+        if (entry!=0x14426u) continue;
+        u32 seg_start=page<<20;
+        u32 seg_end=seg_start+0x100000u;
+        if (seg_start<address) seg_start=address;
+        if (!seg_end || seg_end>end) seg_end=end;
+        u32 aligned_start=seg_start&~63u;
+        u32 aligned_end=((seg_end-1u)&~63u)+64u;
+        CALL(0x1034fa29u,void,const void *,u32)((const void *)aligned_start,aligned_end-aligned_start);
+    }
+}
+
 /* The frame is copied before the display enlarges it for the digital
  * teleconverter. Keep only the part that fills the display then. */
 static __attribute__((target("hwdiv"))) void follow_teleconverter(u32 route,struct shot_frame *info)

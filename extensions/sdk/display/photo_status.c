@@ -2,6 +2,7 @@
 #include "photo_status.h"
 #include "features.h"
 #include "inline_call.h"
+#include "live_draw.h"
 #include "photo_capture_state.h"
 
 #define WORD Z72_DISPLAY_WORD
@@ -42,7 +43,7 @@ static const struct z72_inline_site status_draw_site={
 static z72_u32 last_page,repaint_passes;
 static int indicator_cut; /* Kept until a stock redraw, because drawing can be interrupted. */
 static volatile z72_u32 invalidated;
-enum { REPAINT_PASSES=8u };
+enum { REPAINT_PASSES=2u };
 
 /* A DISP page change rebuilds the stock layer over the status row without
  * touching our objects, so they stay valid but unpainted. Repaint for a few
@@ -79,13 +80,15 @@ static z72_u32 draw_live_status(z72_u32 root,z72_u32 abort_draw)
     z72_u32 mode=WORD(0xb25519b8u);
     if (mode>1 || !!last_movie_layout!=(mode==1u) || live_status_output()!=last_output ||
         root!=(last_output==Z72_EVF_OUTPUT ? EVF_ROOT : LCD_ROOT)) return result;
+    int force_repaint=z72_live_draw_cleared(last_output) || __atomic_load_n(&invalidated,__ATOMIC_ACQUIRE);
     for (z72_u32 layout=0;layout<STATUS_LAYOUTS;++layout) {
         if (layouts[layout].root!=root) continue;
         for (z72_u32 i=0;i<Z72_PHOTO_STATUS_COUNT;++i) {
             z72_u32 object=(z72_u32)sprites[layout][i];
             if (!WORD(object)) continue;
-            /* A hidden, dirty sprite must still clear its previous image. */
-            if (WORD(object+0x28) && status_mode_visible(mode)) WORD(object+0x44)=1;
+            /* A hidden, dirty sprite must still clear its previous image.
+             * Repaint clean visible sprites only after a full OSD clear or invalidation. */
+            if (force_repaint && WORD(object+0x28) && status_mode_visible(mode)) WORD(object+0x44)=1;
             if (!WORD(object+0x44)) continue;
             CALL(SPRITE_PAINTER,void,z72_u32,z72_u32)(object,abort_draw);
             WORD(object+0x44)=0;

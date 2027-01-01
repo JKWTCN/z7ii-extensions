@@ -16,6 +16,10 @@ int z72_live_photo_ready(void);
 int z72_live_defer_lcd_paint(void (*redraw)(void));
 void z72_live_draw_begin(void);
 void z72_live_draw_end(void);
+/* True after z72_live_draw_end() when paint_widgets() ran and completed in the pass. */
+int z72_live_draw_ran(void);
+/* True during the current live pass when widget zero performed a full OSD clear. */
+int z72_live_draw_cleared(z72_u32 output);
 void z72_live_draw_background(z72_u32 output,z72_u32 previous);
 void z72_live_draw_collect(struct z72_diagnostic_log *log);
 void z72_overlay_present(void);

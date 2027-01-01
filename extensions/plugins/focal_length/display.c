@@ -232,7 +232,8 @@ void focal_before_live(void)
 
 void focal_after_live(void)
 {
-    if (focal_queue_live_draw() && CALL(0x1052273fu,u32,void)() && !z72_display_work_pending() &&
+    if (!z72_live_draw_ran() && focal_queue_live_draw() &&
+        CALL(0x1052273fu,u32,void)() && !z72_display_work_pending() &&
         z72_active_live_output()==output_before && WORD(0xb25519b8u)==mode_before)
         z72_overlay_present();
     --gui_depth;

@@ -26,5 +26,6 @@ int panel_set_enabled(z72_u32 value)
     if (value==(u32)panel_enabled()) return 1;
     if (!extension_settings_save(&config,value)) return 0;
     __atomic_store_n(&enabled,value,__ATOMIC_RELEASE);
+    panel_wake();
     return 1;
 }

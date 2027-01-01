@@ -31,7 +31,7 @@ static _Alignas(64) u32 histogram_samples[256];
 static volatile u32 paint_visible;
 static struct {
     u32 output,page,scale,object,tick,mode;
-    int overlays;
+    int overlays,waveform;
 } sample;
 static u32 paint_object;
 
@@ -89,6 +89,27 @@ static u32 average(u32 total,u32 count)
     return quotient;
 }
 
+static __attribute__((noinline)) int sample_hw_histogram(u32 *out_scale)
+{
+    _Alignas(4) u8 readiness[0x468];
+    CALL(0x106b8dcf,void,void *)(readiness);
+    if (readiness[0x28] || readiness[0x29] || z72_output_switching()) return 0;
+
+    if (!CALL(0x1063d397,u32,u32 *)(histogram_samples)) return 0;
+
+    u32 peak=0,total=0,count=0;
+    for (u32 i=0;i<256;++i) {
+        u32 bin=histogram_samples[i];
+        if (bin>peak) peak=bin;
+        if (bin) { total+=bin; ++count; }
+    }
+    if (!count) return 0;
+    u32 scale=average(total,count)<<2;
+    if (peak<scale) scale=peak;
+    *out_scale=scale;
+    return 1;
+}
+
 static void sample_histogram(u32 page,int overlays,u32 mode)
 {
     if (WORD(SHOOTING_MODE)!=mode || BYTE(DISPLAY_SNAPSHOT+0x40)!=mode) return;
@@ -110,28 +131,21 @@ static void sample_histogram(u32 page,int overlays,u32 mode)
     if (!native_sampling_allowed()) return;
     if (!histogram_masks_match()) return;
 
-    _Alignas(4) u8 readiness[0x468];
-    CALL(0x106b8dcf,void,void *)(readiness);
-    if (readiness[0x28] || readiness[0x29] || z72_output_switching()) return;
-
-    if (!CALL(0x1063d397,u32,u32 *)(histogram_samples)) return;
-
-    u32 peak=0,total=0,count=0;
-    for (u32 i=0;i<256;++i) {
-        u32 bin=histogram_samples[i];
-        if (bin>peak) peak=bin;
-        if (bin) { total+=bin; ++count; }
+    int waveform=histogram_waveform_view()!=WAVEFORM_HIDDEN;
+    u32 scale=1u;
+    if (waveform) {
+        if (z72_output_switching()) return;
+    } else if (!sample_hw_histogram(&scale)) {
+        return;
     }
-    if (!count) return;
     if (WORD(SHOOTING_MODE)!=mode || z72_active_live_output()!=output || z72_display_work_pending()) return;
-    u32 scale=average(total,count)<<2;
-    if (peak<scale) scale=peak;
     sample.mode=mode;
     sample.output=output;
     sample.page=page;
     sample.scale=scale;
     sample.object=object;
     sample.overlays=overlays;
+    sample.waveform=waveform;
     sample.tick=CALL(0x1062e59du,u32,void)();
 }
 
@@ -166,7 +180,9 @@ static int queue_histogram(void)
         CALL(0x10630d23,u32,void)()==1 || CALL(0x1061dd6d,u32,u32)(12)) return 0;
 
     sample.output=0;
-    for (u32 i=0;i<256;++i) WORD(HISTOGRAM_BINS+4*i)=histogram_samples[i];
+    if (!sample.waveform) {
+        for (u32 i=0;i<256;++i) WORD(HISTOGRAM_BINS+4*i)=histogram_samples[i];
+    }
     WORD(HISTOGRAM_STATE+0x34)=sample.scale;
     BYTE(HISTOGRAM_STATE+0x10)=1;
 

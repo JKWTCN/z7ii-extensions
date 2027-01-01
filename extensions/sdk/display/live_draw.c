@@ -63,7 +63,7 @@ static enum z72_inline_result request_hook,draw_hook,present_hook;
 static enum z72_inline_result clear_hook,layout_hook,bind_hooks[2];
 static u32 presented_output,cleared_output,combined_request,bind_request;
 static u32 depth,live_output,queued,merged_batches,merged_widgets,extra_presents;
-static u32 widget_only,widget_only_batches;
+static u32 widget_only,widget_only_batches,draw_ran;
 static const struct z72_feature *painters[Z72_FEATURE_COUNT];
 static u32 painter_count;
 
@@ -357,6 +357,7 @@ static unsigned long long paint_widgets(u32 native_dirty,u32 scenes)
         if (prepared && !feature->finish_live_draw) ++widgets;
     }
     u32 drawn=CALL(0x1052273fu,u32,void)();
+    if (drawn) draw_ran=1;
     for (u32 i=0;i<painter_count;++i) {
         const struct z72_feature *feature=painters[i];
         if (feature->finish_live_draw) widgets+=feature->finish_live_draw(drawn);
@@ -429,7 +430,7 @@ void z72_live_draw_begin(void)
     if (++depth!=1) return;
     live_output=arming_output=0;
     cleared_output=combined_request=bind_request=0;
-    queued=widget_only=0;
+    queued=widget_only=draw_ran=0;
     if (z72_af_selector()!=Z72_AF_PHOTO || Z72_DISPLAY_BYTE(0xb202beb0u)) {
         STORE(photo_ready,0);
         presented_output=0;
@@ -455,6 +456,16 @@ void z72_live_draw_end(void)
     if (arming_output && z72_af_selector()==Z72_AF_PHOTO && !Z72_DISPLAY_BYTE(0xb202beb0u) &&
         photo_live_output()==arming_output)
         STORE(photo_ready,1);
+}
+
+int z72_live_draw_ran(void)
+{
+    return !depth && draw_ran;
+}
+
+int z72_live_draw_cleared(u32 output)
+{
+    return output && cleared_output==output;
 }
 
 __attribute__((target("hwdiv"))) void z72_live_draw_collect(struct z72_diagnostic_log *log)
