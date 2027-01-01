@@ -8,7 +8,7 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 
 ### 已测试的范围
 
-一台搭配 `C 1.70` 的 Z 7 II，一台 macOS 27.3.1 的 Mac，一部 iPhone，均发送 JPEG 原图。除 iPhone 外，测试均由 USB 启动。
+一台搭配 `C 1.70` 的 Z 7 II，一台 macOS 27.3.1 的 Mac，一部 iPhone。完整发送的文件都是 JPEG 原图。除 iPhone 外，测试均由 USB 启动。
 
 当前版本：
 
@@ -20,6 +20,7 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 | 在传输中途停止，以及在对方接受之前停止 | 共停止 12 次，其中一次是 5 张照片传到一半时。测试接收程序每次都在 0.4 秒内得知连接已结束，并在 1.1 秒内收到传输已取消的消息。在接受之前停止时，Mac 自带的隔空投送也正确识别了这条消息。 |
 | 用相机菜单发送一张照片（10.6 MB）到 iPhone | 8.7 秒，1.2 MB/s |
 | 用相机菜单一次发送 6 张照片（68.5 MB）到 iPhone | 60.1 秒，1.1 MB/s |
+| 用相机菜单向 iPhone 发送 3 个文件，传到 52 MB 时在相机上取消 | iPhone 确认收到取消消息，并几乎立即显示传输已取消 |
 | 查找 Mac 自带的隔空投送，不发送文件 | 4 次都找到，其中一次是相机刚重启之后 |
 
 全部 16 张照片的 SHA‑256 都与卡上原图一致。由 USB 启动的测试期间，实时取景一直在运行，占用了主处理器约一半的时间。
@@ -32,13 +33,14 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 | 发送到 Mac 自带的隔空投送，信道 149 | 117.8 秒。Mac 弹出接收提示，接受后系统报告传输成功。 |
 | 以较高的优先级加密，发送一张照片到 Mac 上的测试接收程序 | ChaCha20 用时 7.4 秒和 7.3 秒，AES 用时 12.8 秒。但在实时取景运行时用 AES 连续加密 5 张照片，相机崩溃，因此降低了优先级。 |
 
-尚未测试：在相机上取消后，iPhone 是否随即结束传输、降低优先级之后的 AES 加密、用当前版本把文件完整发送到 Mac 自带的隔空投送、iPad、在信道 44 或 6 上完成整个传输、NEF 和视频。加入隔空投送后，安卓互传、FTP 上传和浏览器相册也没有重新进行实机测试。
+尚未测试：降低优先级之后的 AES 加密、用当前版本把文件完整发送到 Mac 自带的隔空投送、iPad、在信道 44 或 6 上完成整个传输、NEF 和视频。加入隔空投送后，安卓互传、FTP 上传和浏览器相册也没有重新进行实机测试。
 
 ### 发送步骤
 
 1. 在 Mac 上解锁屏幕，打开 Wi‑Fi 和蓝牙，将隔空投送的接收范围设为「所有人」。iPhone 和 iPad 选择「所有人（10 分钟）」。
 2. 拔下相机的 USB 线。在回放中打开照片或视频，按 **i** 并选择「AirDrop」。多选时打开「设定菜单 → 手机传输 → AirDrop」，最多选择 16 个文件。发送 RAW＋JPEG 照片或多选之前，相机会询问使用 JPEG 还是 RAW（NEF）。
 3. 在相机上选择接收设备，并在 60 秒内在对方设备上点「接受」。
+4. 需要中止时，在相机上选择「取消」。这会结束整批文件的传输，而不只是当前的文件。
 
 ### 工作原理
 
@@ -121,7 +123,7 @@ The Z 7II can send original files straight to AirDrop on a nearby Apple device, 
 
 ### What has been tested
 
-One Z 7II with `C 1.70`, one Mac with macOS 27.3.1 and one iPhone, always with original JPEGs. All tests except those with the iPhone were started over USB.
+One Z 7II with `C 1.70`, one Mac with macOS 27.3.1 and one iPhone. All files that were sent completely were original JPEGs. All tests except those with the iPhone were started over USB.
 
 The current version:
 
@@ -133,6 +135,7 @@ The current version:
 | Stop in the middle of a transfer, and before the other device has accepted | 12 stops, one of them halfway through five photos. Every time, the test receiver learned within 0.4 s that the connection was over, and within 1.1 s that the transfer had been cancelled. Stopped before acceptance, the Mac’s own AirDrop understood the message too. |
 | Send one photo (10.6 MB) to an iPhone from the camera’s menu | 8.7 s, 1.2 MB/s |
 | Send six photos at once (68.5 MB) to an iPhone from the camera’s menu | 60.1 s, 1.1 MB/s |
+| Send three files to an iPhone from the camera’s menu, and cancel on the camera after 52 MB | The iPhone confirmed the cancel message and showed almost at once that the transfer was cancelled |
 | Search for the Mac’s own AirDrop without sending a file | Found in all 4 searches, one of them right after a restart of the camera |
 
 All 16 photos had the same SHA‑256 as the originals on the card. During tests started over USB, live view keeps running and takes about half of the main processor’s time.
@@ -145,13 +148,14 @@ Earlier versions:
 | Send to the Mac’s own AirDrop, channel 149 | 117.8 s. The Mac asked for consent and, once accepted, reported a successful transfer. |
 | Encrypt at a higher priority, one photo to the test receiver on the Mac | 7.4 s and 7.3 s with ChaCha20, 12.8 s with AES. With live view running, encrypting five photos with AES crashed the camera, so the priority was lowered. |
 
-Not tested yet: whether an iPhone ends a transfer as soon as it is cancelled on the camera, AES at the lower priority, a complete transfer to a Mac’s own AirDrop with the current version, iPad, a complete transfer on channel 44 or 6, NEF and video. Android transfer, FTP upload and the browser gallery have not been tested again on a camera since AirDrop was added.
+Not tested yet: AES at the lower priority, a complete transfer to a Mac’s own AirDrop with the current version, iPad, a complete transfer on channel 44 or 6, NEF and video. Android transfer, FTP upload and the browser gallery have not been tested again on a camera since AirDrop was added.
 
 ### How to send
 
 1. On the Mac, unlock the screen, turn on Wi‑Fi and Bluetooth, and let AirDrop receive from **Everyone**. On an iPhone or iPad, choose **Everyone for 10 Minutes**.
 2. Unplug the camera’s USB cable. Open a photo or movie in playback, press **i** and select **AirDrop**. To send up to 16 files, open **Setup Menu → Phone transfer → AirDrop**. For a RAW + JPEG photo, and before you select several files, the camera asks whether to use JPEG or RAW (NEF).
 3. Choose the receiver on the camera, then accept on the other device within 60 seconds.
+4. To stop, select **Cancel** on the camera. This ends the transfer of the whole batch, not only of the current file.
 
 ### How it works
 
