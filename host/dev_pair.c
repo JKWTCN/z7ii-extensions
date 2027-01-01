@@ -35,13 +35,17 @@ int z72_dev_mode_enabled(void)
 int z72_dev_usb_active(void)
 {
     /* Only the PTP task owns the transfer and any open files. */
-    const u32 state=__atomic_fetch_and(&mode,MODE_ON,__ATOMIC_ACQ_REL);
-    if (state&RESET_UPLOAD) z72_stage_abort();
+    u32 state=__atomic_load_n(&mode,__ATOMIC_ACQUIRE);
+    if (state&RESET_UPLOAD) {
+        state=__atomic_fetch_and(&mode,MODE_ON,__ATOMIC_ACQ_REL);
+        if (state&RESET_UPLOAD) z72_stage_abort();
+    }
     return (state&MODE_ON)!=0;
 }
 
 int z72_dev_mode_save(u32 value)
 {
+    if (!valid_mode(value)) return 0;
     if (value==(u32)z72_dev_mode_enabled()) return 1;
     if (value && !install_usb()) return 0;
     if (!extension_settings_save(&config,value)) return 0;
