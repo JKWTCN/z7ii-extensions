@@ -3,6 +3,9 @@
 #define Z72_VEHICLE_MODEL_H
 
 #include <stdint.h>
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+#include "subject_af_slave_parallel.h"
+#endif
 #include "vehicle_weights.h"
 
 enum {
@@ -16,7 +19,7 @@ struct vehicle_box {
 };
 
 /* Shared mutually exclusive workspace: 288.0 KiB (294,912 B). */
-static _Alignas(4) struct {
+static _Alignas(64) struct {
     union {
         int16_t s4_a[64 * 96 * 12];
         struct {
@@ -54,31 +57,51 @@ static inline int vehicle_ext(int v_q9, const uint16_t *lut)
     return (int)lut[idx];
 }
 
-/* Full-frame 2x2 avg -> 2x2 pixel-unshuffle + stem 4->12 PW into 64x96x12. */
-static void vehicle_s4_stem(const unsigned char *pixels, int16_t *dst)
+/* Full-frame 2x2 avg -> 2x2 pixel-unshuffle + stem 4->12 PW into n_rows x 96 x 12. */
+static void vehicle_s4_stem_rows(const unsigned char *src_rows, int16_t *dst_rows, unsigned n_rows)
 {
     const struct bird_ts_layer *layer = &vehicle_layers[0];
     const int16_t *w_base = layer->weights;
     const int32_t *b_base = layer->bias;
     unsigned shift = layer->weight_shift;
     int round = 1 << (shift - 1u);
-    for (unsigned sy = 0; sy < 64u; ++sy) {
-        const unsigned char *r0 = pixels + (sy * 4u) * 384u;
+#if defined(__arm__)
+    int aligned = !((uintptr_t)src_rows & 3u);
+    uint32_t c_two = 0x00020002u;
+    uint32_t c_off = 0x02000200u;
+#endif
+    for (unsigned sy = 0; sy < n_rows; ++sy) {
+        const unsigned char *r0 = src_rows + (sy * 4u) * 384u;
         const unsigned char *r1 = r0 + 384u;
         const unsigned char *r2 = r1 + 384u;
         const unsigned char *r3 = r2 + 384u;
-        int16_t *out_row = dst + sy * 96u * 12u;
+        int16_t *out_row = dst_rows + sy * 96u * 12u;
         for (unsigned sx = 0; sx < 96u; ++sx) {
             unsigned x = sx * 4u;
-            int f0 = 4 * ((((int)r0[x]      + (int)r0[x + 1u] + (int)r1[x]      + (int)r1[x + 1u] + 2) >> 2) - 128);
-            int f1 = 4 * ((((int)r0[x + 2u] + (int)r0[x + 3u] + (int)r1[x + 2u] + (int)r1[x + 3u] + 2) >> 2) - 128);
-            int f2 = 4 * ((((int)r2[x]      + (int)r2[x + 1u] + (int)r3[x]      + (int)r3[x + 1u] + 2) >> 2) - 128);
-            int f3 = 4 * ((((int)r2[x + 2u] + (int)r2[x + 3u] + (int)r3[x + 2u] + (int)r3[x + 3u] + 2) >> 2) - 128);
             int16_t *out = out_row + sx * 12u;
 #if defined(__arm__)
             bird_word v01, v23;
-            __asm__("pkhbt %0, %1, %2, lsl #16" : "=r"(v01) : "r"(f0), "r"(f1));
-            __asm__("pkhbt %0, %1, %2, lsl #16" : "=r"(v23) : "r"(f2), "r"(f3));
+            if (aligned) {
+                bird_word w0 = *(const bird_word *)(r0 + x);
+                bird_word w1 = *(const bird_word *)(r1 + x);
+                bird_word w2 = *(const bird_word *)(r2 + x);
+                bird_word w3 = *(const bird_word *)(r3 + x);
+                __asm__("uxtb16 %0, %1\n\tuxtab16 %0, %0, %1, ror #8\n\t"
+                        "uxtab16 %0, %0, %2\n\tuxtab16 %0, %0, %2, ror #8\n\t"
+                        "uadd16 %0, %0, %3\n\tbic %0, %0, #0x00030003\n\tssub16 %0, %0, %4"
+                        : "=&r"(v01) : "r"(w0), "r"(w1), "r"(c_two), "r"(c_off) : "cc");
+                __asm__("uxtb16 %0, %1\n\tuxtab16 %0, %0, %1, ror #8\n\t"
+                        "uxtab16 %0, %0, %2\n\tuxtab16 %0, %0, %2, ror #8\n\t"
+                        "uadd16 %0, %0, %3\n\tbic %0, %0, #0x00030003\n\tssub16 %0, %0, %4"
+                        : "=&r"(v23) : "r"(w2), "r"(w3), "r"(c_two), "r"(c_off) : "cc");
+            } else {
+                int f0 = 4 * ((((int)r0[x]      + (int)r0[x + 1u] + (int)r1[x]      + (int)r1[x + 1u] + 2) >> 2) - 128);
+                int f1 = 4 * ((((int)r0[x + 2u] + (int)r0[x + 3u] + (int)r1[x + 2u] + (int)r1[x + 3u] + 2) >> 2) - 128);
+                int f2 = 4 * ((((int)r2[x]      + (int)r2[x + 1u] + (int)r3[x]      + (int)r3[x + 1u] + 2) >> 2) - 128);
+                int f3 = 4 * ((((int)r2[x + 2u] + (int)r2[x + 3u] + (int)r3[x + 2u] + (int)r3[x + 3u] + 2) >> 2) - 128);
+                __asm__("pkhbt %0, %1, %2, lsl #16" : "=r"(v01) : "r"(f0), "r"(f1));
+                __asm__("pkhbt %0, %1, %2, lsl #16" : "=r"(v23) : "r"(f2), "r"(f3));
+            }
             const bird_word *wp = (const bird_word *)w_base;
             for (unsigned c = 0; c < 12u; c += 4u, wp += 8u) {
                 int s0 = b_base[c] + round;
@@ -103,6 +126,10 @@ static void vehicle_s4_stem(const unsigned char *pixels, int16_t *dst)
                 *(bird_word *)(out + c + 2u) = p23;
             }
 #else
+            int f0 = 4 * ((((int)r0[x]      + (int)r0[x + 1u] + (int)r1[x]      + (int)r1[x + 1u] + 2) >> 2) - 128);
+            int f1 = 4 * ((((int)r0[x + 2u] + (int)r0[x + 3u] + (int)r1[x + 2u] + (int)r1[x + 3u] + 2) >> 2) - 128);
+            int f2 = 4 * ((((int)r2[x]      + (int)r2[x + 1u] + (int)r3[x]      + (int)r3[x + 1u] + 2) >> 2) - 128);
+            int f3 = 4 * ((((int)r2[x + 2u] + (int)r2[x + 3u] + (int)r3[x + 2u] + (int)r3[x + 3u] + 2) >> 2) - 128);
             _Alignas(4) int16_t feat[4] = {(int16_t)f0, (int16_t)f1, (int16_t)f2, (int16_t)f3};
             for (unsigned c = 0; c < 12u; c += 4u) {
                 const int32_t *bias = b_base + c;
@@ -148,12 +175,170 @@ static struct vehicle_box vehicle_decode_grid(const int16_t *map, unsigned gw, u
     return best;
 }
 
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+struct vehicle_par_ctx {
+    const unsigned char *frame;
+    const unsigned char *lower_pixels;
+    unsigned stage;
+};
+
+static void vehicle_half(void *raw, unsigned lower)
+{
+    const struct vehicle_par_ctx *c = (const struct vehicle_par_ctx *)raw;
+    const struct bird_ts_layer *L = vehicle_layers;
+    switch (c->stage) {
+    case 0u: {
+        const unsigned char *src = lower ? c->lower_pixels : c->frame;
+        vehicle_s4_stem_rows(src, vehicle_ws.main.s4_b + lower * 32u * 96u * 12u, 32u);
+        break;
+    }
+    case 1u: {
+        unsigned y0 = lower * 32u;
+        bird_ts_conv_dw_rows(vehicle_ws.main.s4_b, vehicle_ws.scratch.s4_a, 96u, 64u, &L[1], y0, y0 + 32u);
+        break;
+    }
+    case 2u: {
+        unsigned y0 = lower * 16u;
+        unsigned off12 = y0 * 48u * 12u;
+        unsigned off24 = y0 * 48u * 24u;
+        bird_ts_conv_dw_rows(vehicle_ws.scratch.s4_a, vehicle_ws.main.s.p3_tmp, 96u, 64u, &L[2], y0, y0 + 16u);
+        bird_ts_conv_pw(vehicle_ws.main.s.p3_tmp + off12, vehicle_ws.main.s.p3 + off24, 48u, 16u, &L[3], 1);
+        break;
+    }
+    case 3u: {
+        unsigned y0 = lower * 8u;
+        unsigned off24 = y0 * 24u * 24u;
+        unsigned off32 = y0 * 24u * 32u;
+        bird_ts_conv_dw_rows(vehicle_ws.main.s.p3, vehicle_ws.scratch.net.t0, 48u, 32u, &L[4], y0, y0 + 8u);
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t0 + off24, vehicle_ws.scratch.net.p4 + off32, 24u, 8u, &L[5], 1);
+        break;
+    }
+    case 4u: {
+        unsigned y0 = lower * 8u;
+        unsigned off32 = y0 * 24u * 32u;
+        unsigned off48 = y0 * 24u * 48u;
+        bird_ts_conv_dw_rows(vehicle_ws.scratch.net.p4, vehicle_ws.scratch.net.t1, 24u, 16u, &L[6], y0, y0 + 8u);
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t1 + off32, vehicle_ws.scratch.net.t0 + off48, 24u, 8u, &L[7], 1);
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t0 + off48, vehicle_ws.scratch.net.t1 + off32, 24u, 8u, &L[8], 1);
+        break;
+    }
+    case 5u: {
+        unsigned off48 = lower * 4u * 12u * 48u;
+        unsigned off64 = lower * 4u * 12u * 64u;
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t0 + off48, vehicle_ws.scratch.net.t2 + off64, 12u, 4u, &L[12], 1);
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t2 + off64, vehicle_ws.scratch.net.t0 + off48, 12u, 4u, &L[13], 1);
+        bird_ts_add_sat(vehicle_ws.scratch.net.p5 + off48, vehicle_ws.scratch.net.t0 + off48, 4u * 12u * 48u);
+        break;
+    }
+    case 6u: {
+        /* out_p3 is unused until L[23]; keep L[15]/L[16]/L[17] slices strictly disjoint across halves. */
+        unsigned off48 = lower * 2u * 6u * 48u;
+        unsigned off96 = lower * 2u * 6u * 96u;
+        int16_t *t_exp = vehicle_ws.main.s.out_p3 + off96;
+        int16_t *t_mid = vehicle_ws.main.s.out_p3 + 4u * 6u * 96u + off96;
+        bird_ts_conv_pw_tiled(vehicle_ws.scratch.net.t0 + off48, t_exp, 6u, 2u, &L[15], 1);
+        bird_ts_conv_pw_tiled(t_exp, t_mid, 6u, 2u, &L[16], 1);
+        bird_ts_conv_pw_tiled(t_mid, vehicle_ws.scratch.net.t1 + off48, 6u, 2u, &L[17], 1);
+        break;
+    }
+    case 7u: {
+        unsigned y0 = lower * 8u;
+        unsigned off32 = y0 * 24u * 32u;
+        unsigned off8 = y0 * 24u * 8u;
+        bird_ts_conv_dw_rows(vehicle_ws.scratch.net.p4, vehicle_ws.scratch.net.t1, 24u, 16u, &L[19], y0, y0 + 8u);
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t1 + off32, vehicle_ws.scratch.net.t0 + off8, 24u, 8u, &L[20], 0);
+        break;
+    }
+    case 8u: {
+        unsigned y0 = lower * 8u;
+        unsigned off32 = y0 * 24u * 32u;
+        unsigned off24 = y0 * 24u * 24u;
+        bird_ts_conv_pw(vehicle_ws.scratch.net.t1 + off32, vehicle_ws.scratch.net.t0 + off24, 24u, 8u, &L[21], 1);
+        bird_ts_upadd_sat(vehicle_ws.main.s.p3 + (lower * 16u) * 48u * 24u,
+                          vehicle_ws.scratch.net.t0 + off24, 48u, 16u, 24u);
+        break;
+    }
+    case 9u: {
+        unsigned y0 = lower * 16u;
+        unsigned off24 = y0 * 48u * 24u;
+        unsigned off8 = y0 * 48u * 8u;
+        bird_ts_conv_dw_rows(vehicle_ws.main.s.p3, vehicle_ws.scratch.p3_f, 48u, 32u, &L[22], y0, y0 + 16u);
+        bird_ts_conv_pw(vehicle_ws.scratch.p3_f + off24, vehicle_ws.main.s.out_p3 + off8, 48u, 16u, &L[23], 0);
+        break;
+    }
+    }
+}
+#endif
+
 static struct vehicle_box vehicle_propose(const unsigned char *frame,
                                           unsigned left, unsigned top, unsigned right, unsigned bottom)
 {
     const struct bird_ts_layer *L = vehicle_layers;
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+    struct vehicle_box empty = {-32768, 0u, 0u, 0u, 0u};
+    int dual_ready = 0;
+    if (!z72_slave_parallel_begin(&vehicle_ws, &dual_ready, 0)) return empty;
+    /* Static storage stays valid if a timed-out helper resumes after return. */
+    static struct vehicle_par_ctx ctx;
+    ctx.frame = frame;
+    if (dual_ready) {
+        /* Copy lower half (128x384 = 49,152 B <= s4_a 147,456 B) so a timed-out
+         * helper never reads the shared mailbox after this frame returns. */
+        const unsigned char *src_b = frame + 128u * VEHICLE_FRAME_W;
+        unsigned char *dst_b = (unsigned char *)vehicle_ws.scratch.s4_a;
+        if (!((uintptr_t)src_b & 3u)) {
+            bird_word *dst = (bird_word *)dst_b;
+            const bird_word *src = (const bird_word *)src_b;
+            for (unsigned i = 0; i < (128u * VEHICLE_FRAME_W) / sizeof(*dst); ++i) dst[i] = src[i];
+        } else {
+            for (unsigned i = 0; i < 128u * VEHICLE_FRAME_W; ++i) dst_b[i] = src_b[i];
+        }
+        ctx.lower_pixels = dst_b;
+    } else {
+        ctx.lower_pixels = frame + 128u * VEHICLE_FRAME_W;
+    }
 
-    vehicle_s4_stem(frame, vehicle_ws.main.s4_b);
+    ctx.stage = 0u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 64u, 0)) return empty;
+    ctx.stage = 1u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 64u, 0)) return empty;
+    ctx.stage = 2u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 32u, 0)) return empty;
+    ctx.stage = 3u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 16u, 0)) return empty;
+    ctx.stage = 4u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 16u, 0)) return empty;
+    bird_ts_add_sat(vehicle_ws.scratch.net.p4, vehicle_ws.scratch.net.t1, 24u * 16u * 32u);
+
+    bird_ts_conv_dw(vehicle_ws.scratch.net.p4, vehicle_ws.scratch.net.t0, 24u, 16u, &L[9]);
+    bird_ts_conv_pw(vehicle_ws.scratch.net.t0, vehicle_ws.scratch.net.p5, 12u, 8u, &L[10], 1);
+    bird_ts_conv_dw(vehicle_ws.scratch.net.p5, vehicle_ws.scratch.net.t0, 12u, 8u, &L[11]);
+
+    ctx.stage = 5u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 8u, 0)) return empty;
+
+    bird_ts_conv_dw(vehicle_ws.scratch.net.p5, vehicle_ws.scratch.net.t0, 12u, 8u, &L[14]);
+
+    ctx.stage = 6u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 4u, 0)) return empty;
+
+    bird_ts_upadd_sat(vehicle_ws.scratch.net.p5, vehicle_ws.scratch.net.t1, 12u, 8u, 48u);
+    bird_ts_conv_pw(vehicle_ws.scratch.net.p5, vehicle_ws.scratch.net.t0, 12u, 8u, &L[18], 1);
+    bird_ts_upadd_sat(vehicle_ws.scratch.net.p4, vehicle_ws.scratch.net.t0, 24u, 16u, 32u);
+
+    ctx.stage = 7u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 16u, 0)) return empty;
+    struct vehicle_box p4 = vehicle_decode_grid(vehicle_ws.scratch.net.t0, 24u, 16u, 16u,
+                                                vehicle_ext_p4_lut, left, top, right, bottom);
+
+    ctx.stage = 8u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 16u, 0)) return empty;
+    ctx.stage = 9u;
+    if (!z72_slave_parallel_split(&vehicle_ws, vehicle_half, &ctx, 32u, 0)) return empty;
+    struct vehicle_box p3 = vehicle_decode_grid(vehicle_ws.main.s.out_p3, 48u, 32u, 8u,
+                                                vehicle_ext_p3_lut, left, top, right, bottom);
+#else
+    vehicle_s4_stem_rows(frame, vehicle_ws.main.s4_b, 64u);
     bird_ts_conv_dw(vehicle_ws.main.s4_b, vehicle_ws.scratch.s4_a, 96u, 64u, &L[1]);
 
     bird_ts_conv_dw(vehicle_ws.scratch.s4_a, vehicle_ws.main.s.p3_tmp, 96u, 64u, &L[2]);
@@ -196,6 +381,7 @@ static struct vehicle_box vehicle_propose(const unsigned char *frame,
     bird_ts_conv_pw(vehicle_ws.scratch.p3_f, vehicle_ws.main.s.out_p3, 48u, 32u, &L[23], 0);
     struct vehicle_box p3 = vehicle_decode_grid(vehicle_ws.main.s.out_p3, 48u, 32u, 8u,
                                                 vehicle_ext_p3_lut, left, top, right, bottom);
+#endif
 
     if (p4.score > -32768) {
         int p4_adj = p4.score + VEHICLE_P4_OFF_Q9;
