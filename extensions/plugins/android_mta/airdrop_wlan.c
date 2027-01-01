@@ -29,12 +29,14 @@ enum { CHECKING=1, POWERING, POWERED, STARTING, RUNNING, STOPPING, STOPPED, UNPO
 enum { NO_ERROR, ERR_CODE, ERR_BUSY, ERR_CAMERA, ERR_SUBMIT, ERR_REPLY, ERR_SHARED, ERR_STATE,
        ERR_IMAGE, ERR_LOST };
 static struct {
-    u32 stage,error,busy,flags,submit,reply,image;
+    /* wait_for has the bits of busy, and above them those of camera, that
+     * delayed the start. */
+    u32 stage,error,wait_ms,wait_for,busy,camera,flags,submit,reply,image;
     u32 power_ms,bluetooth_ms,start_ms,stop_ms,bluetooth_off_ms,off_ms;
 } report;
 static struct {
     volatile struct airdrop_radio_state *area;
-    u32 epoch,flags_before,on_tick,off_tick,fresh_tick;
+    u32 epoch,flags_before,on_tick,off_tick,fresh_tick,cable;
     u32 event,result,foreign; /* The controller's last completion. */
     u32 radios; /* The radios that this job has started. */
     int usb,lost;
@@ -150,13 +152,14 @@ static u32 power_flags(void)
         (answer==5 ? 0x200u : answer==6 ? WAS_OFF : 0u);
 }
 
-/* C 1.70 keeps two marks for a connected cable after CloseSession: a latch
- * at +4c and the connection at +78. Any other combination is a transition. */
-static int usb_settled(int usb)
+/* C 1.70 keeps two marks for a connected cable, a latch at +4c and the
+ * connection at +78, and clears them separately. The others stand for a
+ * connection in progress. */
+enum { LATCH=1, CONNECTED=2, CONNECTING=4 };
+static u32 cable(void)
 {
-    const u32 latch=WORD(PTP+0x4cu),connected=WORD(PTP+0x78u);
-    return !WORD(PTP+0x48u) && !WORD(PTP+0x68u) && !WORD(PTP+0x6cu) &&
-        latch==(usb ? 1u : 0u) && connected==(usb ? 1u : 0u);
+    return (WORD(PTP+0x4cu) ? LATCH : 0u) | (WORD(PTP+0x78u) ? CONNECTED : 0u) |
+        (WORD(PTP+0x48u) || WORD(PTP+0x68u) || WORD(PTP+0x6cu) ? CONNECTING : 0u);
 }
 
 /* A stop request, power off, or an open PTP session. */
@@ -165,32 +168,32 @@ static int interrupted(void)
     return mta_sender_stopping() || z72_photo_powering_off() || CALL(0x104797abu,int,u32 *)(0);
 }
 
-static int camera_idle(int usb)
+/* What the camera is doing. A test over USB needs a camera that is ready to
+ * take a picture. Other jobs start from playback or a menu. There the capture
+ * engine can be ready (2), stopped (4) or in between, in photo and in movie
+ * mode, but it must not take a picture (6 to 10) or record. */
+enum { INTERRUPTED=1, CABLE=2, ELSEWHERE=4, CAPTURING=8 };
+static u32 camera(void)
 {
-    if (interrupted() || WORD(0xb25519b8u)) return 0;
-    if (usb) return z72_photo_capture_idle();
-    /* Playback stops the capture engine in phase 4 instead of 2. */
-    const u32 menu=BYTE(0xb1824f0cu),play=BYTE(0xb1828174u);
-    return !WORD(0xb18698e8u) &&
-        ((play>=1 && play<=3) || (menu>=1 && menu<=3) || BYTE(0xb1821b18u)==2) &&
-        BYTE(0xb23f6a80u)==4 && !BYTE(0xb23f6a81u) && !BYTE(0xb1869364u) &&
-        !BYTE(0xb1869365u) && !BYTE(0xb186936bu) && !WORD(0xb18693a8u) && !WORD(0xb18693acu);
+    const u32 engine=BYTE(0xb23f6a80u),record=BYTE(0xb1868b02u);
+    const u32 menu=BYTE(0xb1824f0cu),play=BYTE(0xb1828174u),marks=cable();
+    u32 bits=interrupted() ? INTERRUPTED : 0u;
+    if (job.usb) {
+        if (marks!=(LATCH|CONNECTED)) bits|=CABLE;
+        if (WORD(0xb25519b8u) || !z72_photo_capture_idle()) bits|=CAPTURING;
+    } else {
+        if (marks&~job.cable) bits|=CABLE;
+        if (!(play>=1 && play<=3) && !(menu>=1 && menu<=3) && BYTE(0xb1821b18u)!=2) bits|=ELSEWHERE;
+        if ((engine>=6 && engine<=10) || (record>=1 && record<=5) || WORD(0xb18698e8u) ||
+            BYTE(0xb1869364u) || BYTE(0xb1869365u) || BYTE(0xb186936bu)) bits|=CAPTURING;
+    }
+    report.camera|=bits;
+    return bits;
 }
+
+static int camera_ready(void) { return !camera() || fail(ERR_CAMERA); }
 
 void airdrop_wlan_reset(void) { report=(__typeof__(report)){0}; }
-
-#ifdef Z72_AIRDROP_CONSOLE
-int airdrop_wlan_usb_quiet(void)
-{
-    u32 quiet=0;
-    for (u32 i=0;i<60 && !mta_sender_stopping() && !z72_photo_powering_off();++i) {
-        quiet=camera_idle(1) ? quiet+1 : 0;
-        if (quiet==21) return 1;
-        mta_sender_wait(50);
-    }
-    return 0;
-}
-#endif
 
 /* No radio runs except our own, and Wi-Fi has not changed. */
 static int undisturbed(void) { return !others() && BYTE(POWER)==job.radios && stamp()==job.epoch; }
@@ -245,7 +248,7 @@ static int power_on(void)
     if (report.flags!=COLD_START || report.power_ms>=1000u || !undisturbed() || power_flags()!=COLD_START)
         return lose(ERR_STATE);
     report.stage=POWERED;
-    return camera_idle(job.usb) && usb_settled(job.usb) ? 1 : fail(ERR_CAMERA);
+    return camera_ready();
 }
 
 static int powered_by_us(void)
@@ -273,7 +276,7 @@ static int start_bluetooth(void)
 {
     if (!open_radio(BLUETOOTH,&report.bluetooth_ms)) return 0;
     if (!powered_by_us() || !undisturbed()) return fail(ERR_STATE);
-    return camera_idle(job.usb) && usb_settled(job.usb) ? 1 : fail(ERR_CAMERA);
+    return camera_ready();
 }
 
 static int start_wifi(void)
@@ -294,27 +297,55 @@ static int start_wifi(void)
         return fail(ERR_STATE);
     if (!accepted) return 0;
     if (report.image!=AIRDROP_IMAGE_PATCHED) return fail(ERR_IMAGE);
-    return camera_idle(job.usb) && usb_settled(job.usb) ? 1 : fail(ERR_CAMERA);
+    return camera_ready();
 }
 
-int airdrop_wlan_begin(int usb,int bluetooth)
+/* Look again at everything that has to be true before the first request. */
+static int clear(void)
 {
     /* PC connection modes that exclude the camera's own radio. */
     static const unsigned short exclusive[]={0x1902u,0x191cu,0x1279u};
+    u32 settings=0;
+    for (u32 i=0;i<sizeof(exclusive)/sizeof(*exclusive);++i) settings|=z72_photo_property(exclusive[i])==1;
+    job.epoch=stamp();
+    job.on_tick=WORD(POWER+0x34u);
+    job.off_tick=WORD(POWER+0x3cu);
+    job.flags_before=report.flags=power_flags();
+    job.cable=cable()&(LATCH|CONNECTED);
+    job.foreign=0;
+    watch(1);
+    if (!undisturbed() || settings || (job.epoch&15u) || (job.flags_before && job.flags_before!=WAS_OFF))
+        return fail(ERR_BUSY);
+    return camera_ready();
+}
+
+int airdrop_wlan_ready(int usb)
+{
+    enum { LIMIT_MS=5000, POLL_MS=50, QUIET_MS=1000 };
     report=(__typeof__(report)){.stage=CHECKING,.submit=UNKNOWN,.reply=UNKNOWN};
     job=(__typeof__(job)){.usb=usb};
     if (!code_present()) return fail(ERR_CODE);
     job.area=z72_wireless_shared(Z72_AUX_AIRDROP_RADIO_STATE);
     if (!job.area || (u32)job.area&63u) { job.area=0; return fail(ERR_SHARED); }
-    job.epoch=stamp();
-    job.on_tick=WORD(POWER+0x34u);
-    job.off_tick=WORD(POWER+0x3cu);
-    job.flags_before=report.flags=power_flags();
-    watch(1);
-    for (u32 i=0;i<sizeof(exclusive)/sizeof(*exclusive);++i)
-        if (z72_photo_property(exclusive[i])==1) return fail(ERR_BUSY);
-    if (!undisturbed() || (job.epoch&15u) || (job.flags_before && job.flags_before!=WAS_OFF)) return fail(ERR_BUSY);
-    if (!camera_idle(usb) || !usb_settled(usb)) return fail(ERR_CAMERA);
+    const u32 start=now();
+    u32 since=start;
+    for (;;) {
+        const int ok=clear();
+        const u32 time=now();
+        report.wait_ms=time-start;
+        if (!ok) since=time;
+        else if (!usb || time-since>=QUIET_MS) break;
+        if (mta_sender_stopping() || z72_photo_powering_off() || report.wait_ms>=LIMIT_MS) return fail(ERR_CAMERA);
+        mta_sender_wait(POLL_MS);
+    }
+    report.wait_for=report.busy|(report.camera<<16);
+    report.error=report.busy=report.camera=0;
+    return 1;
+}
+
+int airdrop_wlan_begin(int bluetooth)
+{
+    if (!clear()) return 0;
     request_image(AIRDROP_IMAGE_REQUEST);
     return power_on() && (!bluetooth || start_bluetooth()) && start_wifi();
 }
@@ -324,7 +355,7 @@ int airdrop_wlan_owned(void)
     watch(0);
     if (report.stage!=RUNNING || !powered_by_us() || BYTE(POWER)!=job.radios || stamp()!=job.epoch)
         return fail(ERR_LOST);
-    return !interrupted() && usb_settled(job.usb) ? 1 : fail(ERR_CAMERA);
+    return !(camera()&(INTERRUPTED|CABLE)) || fail(ERR_CAMERA);
 }
 
 static int stop_wifi(void)
@@ -385,7 +416,8 @@ int airdrop_wlan_end(void)
 void airdrop_wlan_log(struct z72_diagnostic_log *log)
 {
 #define FIELD(name) z72_diagnostics_u32(log,"wlan_" #name,report.name)
-    FIELD(stage); FIELD(error); FIELD(busy); FIELD(flags); FIELD(submit); FIELD(reply); FIELD(image);
+    FIELD(stage); FIELD(error); FIELD(wait_ms); FIELD(wait_for); FIELD(busy); FIELD(camera);
+    FIELD(flags); FIELD(submit); FIELD(reply); FIELD(image);
     FIELD(power_ms); FIELD(bluetooth_ms); FIELD(start_ms);
     FIELD(stop_ms); FIELD(bluetooth_off_ms); FIELD(off_ms);
 #undef FIELD

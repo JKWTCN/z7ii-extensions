@@ -10,8 +10,13 @@ struct z72_diagnostic_log;
  *
  * usb is set for a job requested over USB. The cable then stays connected,
  * with the PTP session closed for the whole job. Other jobs start from
- * playback or the setup menu. */
-int airdrop_wlan_begin(int usb,int bluetooth);
+ * playback or the setup menu.
+ *
+ * Call ready first. It waits up to 5 s, because the camera may still be busy
+ * when the user opens the page or has just unplugged the cable. For a job over
+ * USB the PTP session must have been closed for a second. */
+int airdrop_wlan_ready(int usb);
+int airdrop_wlan_begin(int bluetooth);
 int airdrop_wlan_owned(void);
 /* Always call this after begin, whatever it returned. Zero means that the
  * radio may still be on. Refuse further jobs until the camera restarts. */
@@ -19,10 +24,6 @@ int airdrop_wlan_end(void);
 void airdrop_wlan_log(struct z72_diagnostic_log *log);
 /* Forget the previous job's results. */
 void airdrop_wlan_reset(void);
-#ifdef Z72_AIRDROP_CONSOLE
-/* Wait up to 3 s until the PTP session has been closed for a second. */
-int airdrop_wlan_usb_quiet(void);
-#endif
 
 /* Supplied by the sender task. */
 void mta_sender_wait(unsigned int ms);

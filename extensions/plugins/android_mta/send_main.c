@@ -317,7 +317,7 @@ static u32 run_airdrop(volatile struct mta_send_request *request,volatile struct
                        struct mta_send_data *data,struct mta_photo_file *photo)
 {
     u32 result=SEND_ERR_RADIO;
-    if (airdrop_wlan_begin(airdrop_usb,airdrop!=AIRDROP_LISTEN)) {
+    if (airdrop_wlan_begin(airdrop!=AIRDROP_LISTEN)) {
         request->airdrop=airdrop;
         request->channel=airdrop_channel;
         request->seconds=airdrop_seconds;
@@ -415,9 +415,10 @@ static u32 run_send(void)
         CALL(0x1063c7d5u,u32,u32)(0x4601u) || CALL(0x1062d77du,u32,void)()==3u) return SEND_ERR_RADIO;
     if (load(&request_stop)) return MTA_SEND_CANCELLED;
     standby_refreshed_at=now()-STANDBY_REFRESH_MS;
+    if (airdrop && !airdrop_wlan_ready((int)airdrop_usb))
+        return load(&request_stop) ? MTA_SEND_CANCELLED : SEND_ERR_RADIO;
 #ifdef Z72_AIRDROP_CONSOLE
     if (airdrop && airdrop_usb) {
-        if (!airdrop_wlan_usb_quiet()) return SEND_ERR_RADIO;
         job_ids[0]=airdrop==AIRDROP_SEND ? test_photo() : 0;
         job_count=job_ids[0] ? 1 : 0;
         if (airdrop==AIRDROP_SEND && !job_count) return SEND_ERR_PHOTO;
