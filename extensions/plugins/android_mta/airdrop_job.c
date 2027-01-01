@@ -37,6 +37,12 @@ static int active(void *context)
     return airdrop_job_active();
 }
 
+static void delay(void) { CALL(0xb10a5f68u,u32,u32)(10u); }
+static int mta_entropy_active(void) { return airdrop_job_active(); }
+#include "entropy.h"
+
+int airdrop_job_random(unsigned char *out,u32 bytes) { return mta_get_entropy(out,bytes); }
+
 static int entropy(void *context,unsigned char *buffer,u32 bytes)
 {
     (void)context;
@@ -132,7 +138,7 @@ static void worker(void *argument)
     mta_sender_report.outcome=result;
     progress(SEND_DONE);
     CALL(0xb10a74c4u,void,void)();
-    for (;;) CALL(0xb10a5f68u,u32,u32)(10u);
+    for (;;) delay();
 }
 
 int airdrop_job_start(void)

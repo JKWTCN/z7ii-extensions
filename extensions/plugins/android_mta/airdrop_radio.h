@@ -34,11 +34,12 @@ enum { AIRDROP_RADIO_IMAGE=1, AIRDROP_RADIO_CODE, AIRDROP_RADIO_BUSY, AIRDROP_RA
  * link, or 0. Channel 0 picks the best one that the camera's region permits.
  * The link's stop turns everything back and reports failure. */
 const struct airdrop_link *airdrop_radio_open(u32 channel,int listen_only);
-/* Key material, available once open succeeds. Returns 0 if the radio's
- * random source fails its check. */
+/* Key material, available once open succeeds, unless the job only listens. */
 int airdrop_radio_random(unsigned char *out,u32 bytes);
 void airdrop_radio_details(struct airdrop_radio_report *out);
 
-/* Supplied by the sender worker. */
+/* Supplied by the sender worker. The random numbers come from the Bluetooth
+ * controller, which must be on. */
 int airdrop_job_active(void);
+int airdrop_job_random(unsigned char *out,u32 bytes);
 #endif

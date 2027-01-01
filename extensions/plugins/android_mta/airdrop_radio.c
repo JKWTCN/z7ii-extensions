@@ -18,7 +18,8 @@
  * EtherType 88 B5, which the patched image takes out again. Nothing comes
  * back, so keep count of the air time and never queue much ahead.
  * An extra ioctl of the patched image reads the radio's random source.
- * Bluetooth: Nikon's stack advertises the message that wakes receivers. */
+ * Bluetooth: Nikon's stack advertises the message that wakes receivers, and
+ * its controller supplies the random numbers for the keys. */
 #define WORD(a) (*(volatile u32 *)(a))
 #define COMMAND ((u32 (*)(u32,void *,u32,u32,u32,u32,u32))0xb10bf321u)
 #define VARIABLE ((u32 (*)(const char *,void *,u32,u32,u32))0xb10bf373u)
@@ -114,6 +115,7 @@ static int code_present(void)
         WORD(0xb10bf5ccu)==0x2200b51fu &&
         matches(0xb1030444u,66,0xebf9408du) && matches(0xb10304c8u,58,0xee4ad01cu) &&
         matches(0xb102fe08u,46,0x7b699aa3u) && matches(0xb102fe36u,46,0x76f2a594u) &&
+        matches(0xb103e6feu,24,0xb1ecca87u) &&
         *(const volatile unsigned short *)0xb10b4346u==0xb501u && WORD(0xb10b4348u)==0x001a2300u;
 }
 
@@ -329,24 +331,31 @@ static void count(int end)
 #undef X
 }
 
-/* The radio's random routine also makes its WPA2 nonces. Reject a stuck or
- * repeating source, then stretch the result with HMAC-DRBG. */
+/* Encryption keys need numbers that nobody can guess. They come from the
+ * Bluetooth controller, eight bytes at a time, as in an Android transfer.
+ * The Wi-Fi part has a source of its own, behind its WPA2 nonces, but on the
+ * camera each value depended too much on the one before. That source and the
+ * counters are only mixed in. Listening needs no keys and has no Bluetooth. */
 static int seed_random(void)
 {
-    enum { BYTES=1024, EXPECTED=BYTES*4, MARGIN=400 };
+    enum { WIFI_BYTES=1024, KEY_BYTES=48, DRAW_BYTES=8 };
     memset(scratch,0,sizeof(scratch));
-    if (COMMAND(AIRDROP_RANDOM,scratch,BYTES,BYTES,0,0,0)) return 0;
-    for (u32 i=0;i<BYTES;++i)
+    if (COMMAND(AIRDROP_RANDOM,scratch,WIFI_BYTES,WIFI_BYTES,0,0,0)) return 0;
+    for (u32 i=0;i<WIFI_BYTES;++i)
         for (u32 bits=scratch[i];bits;bits&=bits-1) ++report.random;
-    int fresh=report.random>EXPECTED-MARGIN && report.random<EXPECTED+MARGIN;
-    for (u32 i=0;i<BYTES;i+=4)
-        for (u32 j=0;j<i;j+=4) fresh&=get32(scratch+i)!=get32(scratch+j);
-    br_hmac_drbg_init(&random_state,&br_sha256_vtable,scratch,BYTES);
-    /* Noise in the counters can only help. */
+    br_hmac_drbg_init(&random_state,&br_sha256_vtable,scratch,WIFI_BYTES);
     VARIABLE("counters",scratch,sizeof(scratch),0,0);
     br_hmac_drbg_update(&random_state,scratch,sizeof(scratch));
+    int ready=radio.listen_only;
+    if (!ready && airdrop_job_random(scratch,KEY_BYTES)) {
+        ready=1;
+        /* Reject a source that is stuck. */
+        for (u32 i=DRAW_BYTES;i<KEY_BYTES;i+=DRAW_BYTES)
+            ready&=memcmp(scratch+i-DRAW_BYTES,scratch+i,DRAW_BYTES)!=0;
+        br_hmac_drbg_update(&random_state,scratch,KEY_BYTES);
+    }
     mta_wipe(scratch,sizeof(scratch));
-    return fresh;
+    return ready;
 }
 
 int airdrop_radio_random(unsigned char *out,u32 bytes)
