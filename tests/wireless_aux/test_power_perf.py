@@ -784,12 +784,22 @@ Z72_TEST(test_ftp_auto_bounded_holds_wifi_and_exponential_backoff_cap) {
     Z72_ASSERT_EQ(ftp_holds_wifi(), 0);
     #endif
 
-    /* Queue 1 auto-send photo and simulate persistently unreachable FTP server */
+    /* Queue 1 auto-send photo and simulate mid-session Wi-Fi ALREADY UP while
+     * ARM926 aux_watch_task has not yet spawned ftp_task (worker_ready == 0):
+     * ftp_idle_wait_ms() MUST return a short timed wait (<= 500ms), NOT Z72_WAKE_FOREVER! */
     u32 w = ftp_load(&ftp_auto_write);
     ftp_auto[w % FTP_AUTO_CAPACITY].id = 0x00010000u;
     ftp_auto[w % FTP_AUTO_CAPACITY].profile = 0u;
     ftp_store(&ftp_auto_write, w + 1u);
     ftp_store(&ftp_auto_dropped, 0u);
+    g_res.network = 1u;
+    g_res.worker_ready = 0u;
+    Z72_ASSERT_LE(ftp_idle_wait_ms(), 500u);
+    /* When Wi-Fi is OFF (network == 0), ftp_idle_wait_ms() MUST return Z72_WAKE_FOREVER! */
+    g_res.network = 0u;
+    Z72_ASSERT_EQ(ftp_idle_wait_ms(), Z72_WAKE_FOREVER);
+    g_res.network = 1u;
+    g_res.worker_ready = 1u;
     #if defined(Z72_FTP_HAS_HOLDS_WIFI)
     Z72_ASSERT_EQ(ftp_holds_wifi(), 1);
     #endif
@@ -856,6 +866,10 @@ int main(void) {
                 "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
                 "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_waux_call(a))",
             )
+            waux_src = waux_src.replace(
+                "for (;;) {",
+                "for (; waux_watch_steps-- > 0; ) {",
+            )
             (work / "wireless_aux_ut.c").write_text(waux_src, encoding="utf-8")
 
             # 2. browser_gallery/auxiliary.c (copy protocol.h to gal_protocol.h to avoid name clash with ftp protocol.h)
@@ -896,6 +910,18 @@ int main(void) {
 static u32 mock_ap_state = 0u;
 static u32 mock_sta_ctx = 0u;
 static u32 mock_dummy_word = 0u;
+static int waux_watch_steps = 0;
+static int waux_watch_spawn_calls = 0;
+static void (*waux_watch_entry)(u32) = NULL;
+static u32 waux_watch_max_delay = 0u;
+
+struct mock_aux_task_desc {
+    unsigned short attributes, pad0;
+    u32 argument, entry;
+    unsigned short priority, pad1;
+    u32 stack_bytes, stack;
+};
+
 static volatile u32 *mock_waux_word(u32 a) {
     if (a == 0xb12007f0u) return &mock_ap_state;
     if (a == 0xb1200820u) return &mock_sta_ctx;
@@ -912,8 +938,20 @@ static u32 mock_native_stop(u32 ev, volatile u32 *req) {
     mock_sta_ctx = 0u;
     return 0u;
 }
+static u32 mock_waux_delay(u32 ms) {
+    if (ms > waux_watch_max_delay) waux_watch_max_delay = ms;
+    return 0u;
+}
+static int mock_waux_spawn(const void *desc) {
+    const struct mock_aux_task_desc *t = (const struct mock_aux_task_desc *)desc;
+    waux_watch_spawn_calls++;
+    waux_watch_entry = (void (*)(u32))(uintptr_t)t->entry;
+    return 1;
+}
 static void *mock_waux_call(u32 a) {
     if (a == 0xb107149du) return (void *)mock_native_init;
+    if (a == 0xb10a5f68u) return (void *)mock_waux_delay;
+    if (a == 0xb10a6d40u) return (void *)mock_waux_spawn;
     return (void *)mock_native_stop;
 }
 u32 z72_wifi_aux_ap(u32 ev, volatile u32 *req) { (void)ev;(void)req; mock_ap_state = 2u; return 0u; }
@@ -929,7 +967,11 @@ static void spy_changed(u32 prev, u32 mode, int start) {
     spy_last_start = start;
 }
 static const struct z72_aux_network_client spy_client = { .changed = spy_changed };
-const struct z72_aux_network_client *const z72_aux_clients[] = { &spy_client, NULL };
+extern const struct z72_aux_network_client z72_aux_browser_gallery;
+extern const struct z72_aux_network_client z72_aux_ftp;
+const struct z72_aux_network_client *const z72_aux_clients[] = {
+    &spy_client, &z72_aux_browser_gallery, &z72_aux_ftp, NULL
+};
 
 #include "wireless_aux_ut.c"
 
@@ -969,12 +1011,74 @@ Z72_TEST(test_wifi_aux_init_does_not_start_clients_when_mode_zero) {
     mock_sta_ctx = 0u;
     spy_changed_calls = 0;
     spy_last_start = -1;
+    waux_watch_spawn_calls = 0;
     volatile u32 req[2] = { 0u, 1u };
     wifi_aux_init(1u, req);
     Z72_ASSERT_EQ(spy_changed_calls, 1);
     Z72_ASSERT_EQ(spy_last_mode, 0u);
-    /* AP_STATE=1 means AP_INITIALIZED (mode==0); start MUST be 0 so idle tasks are not spawned! */
+    /* AP_STATE=1 means AP_INITIALIZED (mode==0); start MUST be 0 and NO watcher spawns! */
     Z72_ASSERT_EQ(spy_last_start, 0);
+    Z72_ASSERT_EQ(waux_watch_spawn_calls, 0);
+}
+
+Z72_TEST(test_mid_session_gallery_and_ftp_activation_without_new_wifi_ipc) {
+    /* Reset all ARM926 wireless-aux / gallery / ftp states */
+    wifi_aux_services_enabled = 7u; /* spy + gallery + ftp */
+    mock_ap_state = 0u;
+    mock_sta_ctx = 0u;
+    waux_watch_spawn_calls = 0;
+    waux_watch_entry = NULL;
+    waux_watch_max_delay = 0u;
+
+    gallery_worker_started = 0;
+    gal_spawn_calls = 0;
+    memset(&gallery_control, 0, sizeof(gallery_control));
+    memset(&gallery_state, 0, sizeof(gallery_state));
+
+    started = 0;
+    ftp_spawn_calls = 0;
+    memset(&ftp_request, 0, sizeof(ftp_request));
+    memset(&ftp_result, 0, sizeof(ftp_result));
+
+    /* 1. Wi-Fi connects (mode=1, start=1) while Gallery is OFF and FTP is idle:
+     *    neither 16 KiB worker may spawn! */
+    volatile u32 req[2] = { 0u, 0u };
+    wifi_aux_ap(3u, req);
+    Z72_ASSERT_EQ(z72_aux_network_mode(), 1u);
+    Z72_ASSERT_EQ(gal_spawn_calls, 0);
+    Z72_ASSERT_EQ(ftp_spawn_calls, 0);
+    Z72_ASSERT_EQ(ftp_result.worker_ready, 0u);
+    /* Lightweight watcher MUST be spawned when mode!=0 so mid-session activation works */
+    Z72_ASSERT_EQ(waux_watch_spawn_calls, 1);
+    Z72_ASSERT_PTR_NE((const void *)(uintptr_t)waux_watch_entry, NULL);
+
+    /* 2. Mid-session, Master enables Browser Gallery & starts manual FTP upload
+     *    with NO new AP/STA IPC event! */
+    gallery_control.epoch = 1u;
+    ftp_request.enabled = 1u;
+    waux_watch_steps = 1;
+    waux_watch_entry(0u);
+    Z72_ASSERT_EQ(gal_spawn_calls, 1);
+    Z72_ASSERT_EQ(ftp_spawn_calls, 1);
+    Z72_ASSERT_EQ(ftp_result.worker_ready, 1u);
+    /* Polling changed(mode, mode, 1) must NOT falsely increment wifi_stop! */
+    Z72_ASSERT_EQ(ftp_result.wifi_stop, 0u);
+
+    /* 3. If Gallery is turned OFF while Wi-Fi stays ON, aux_watch_task polling
+     *    changed(mode, mode, 1) must NOT keep resetting gallery_idle_delay to 250ms! */
+    gallery_control.epoch = 0u;
+    gallery_idle_delay = 2000u;
+    waux_watch_steps = 1;
+    waux_watch_entry(0u);
+    Z72_ASSERT_EQ(gallery_idle_delay, 2000u);
+
+    /* 4. Wi-Fi disconnects (mode=0): watcher must back off >= 2000ms (not permanent 500ms)! */
+    mock_ap_state = 0u;
+    mock_sta_ctx = 0u;
+    waux_watch_max_delay = 0u;
+    waux_watch_steps = 8;
+    waux_watch_entry(0u);
+    Z72_ASSERT_GE(waux_watch_max_delay, 2000u);
 }
 
 Z72_TEST(test_gallery_aux_gating_and_long_backoff) {
@@ -1029,6 +1133,7 @@ Z72_TEST(test_ftp_aux_gating_and_long_backoff) {
 
 int main(void) {
     Z72_RUN(test_wifi_aux_init_does_not_start_clients_when_mode_zero);
+    Z72_RUN(test_mid_session_gallery_and_ftp_activation_without_new_wifi_ipc);
     Z72_RUN(test_gallery_aux_gating_and_long_backoff);
     Z72_RUN(test_ftp_aux_gating_and_long_backoff);
     return z72_test_summary();
@@ -1400,6 +1505,8 @@ int main(void) {
             target="aux",
         )
         self.assertLessEqual(waux_res.stack_usage["wifi_aux_init"].bytes, 64)
+        self.assertIn("aux_watch_task", waux_res.stack_usage)
+        self.assertLessEqual(waux_res.stack_usage["aux_watch_task"].bytes, 128)
 
         gr_res = z72_test_arm.compile_arm_object(
             "extensions/plugins/android_mta/send_gatt_read.c",

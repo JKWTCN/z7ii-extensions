@@ -667,9 +667,8 @@ static void gallery_aux_start(void)
 
 static void network_changed(u32 previous,u32 mode,int start)
 {
-    (void)previous;
     gallery_state.network=mode;
-    if (mode) gallery_idle_delay=250u;
+    if (mode && (previous!=mode || (gallery_control.epoch&1u))) gallery_idle_delay=250u;
     if (start && mode && (gallery_control.epoch&1u)) gallery_aux_start();
 }
 

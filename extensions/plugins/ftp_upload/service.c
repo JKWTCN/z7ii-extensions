@@ -538,7 +538,9 @@ static z72_u32 ftp_idle_wait_ms(void)
             if (rem<wait) wait=rem;
         } else if (FTP_RES) {
             invalidate(FTP_RES,sizeof(*FTP_RES));
-            if (!FTP_RES->network || !FTP_RES->worker_ready) {
+            if (FTP_RES->network && !FTP_RES->worker_ready) {
+                if (250u<wait) wait=250u;
+            } else if (!FTP_RES->network) {
                 const u32 hint=z72_wireless_network_hint();
                 const u32 now=ftp_main_tick();
                 if (hint!=ftp_seen_hint) {

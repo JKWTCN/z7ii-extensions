@@ -406,7 +406,7 @@ static void ftp_wifi_changed(u32 previous,u32 mode,int start)
 {
     if (previous && mode!=previous) ++ftp_result.wifi_stop;
     ftp_result.network=mode;
-    if (mode) ftp_idle_delay=250u;
+    if (mode && previous!=mode) ftp_idle_delay=250u;
     if (start && mode && (ftp_request.enabled || ftp_request.state!=FTP_IDLE ||
                           (ftp_request.generation && ftp_request.generation!=ftp_result.generation)))
         start_worker();
