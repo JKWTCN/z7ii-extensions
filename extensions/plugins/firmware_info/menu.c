@@ -3,6 +3,12 @@
 #include "host_version.h"
 #include "version.h"
 
+#ifdef Z72_EXPERIMENTAL_AIRDROP
+#define EDITION " AirDrop"
+#else
+#define EDITION ""
+#endif
+
 typedef z72_u32 u32;
 enum { TITLE, VERSION, HOST, PROJECT, WEBSITE, TARGET, LABEL_COUNT };
 enum { CONTROL_EVENTS=13, BACK_EVENT=29, LATIN_STYLE=4 };
@@ -30,7 +36,7 @@ static const unsigned short *label(u32 language,u32 offset)
 {
     (void)language;
     static const unsigned short *const lines[LABEL_COUNT]={
-        [VERSION]=u"" Z72_MODULE_VERSION, [PROJECT]=u"Z7II Extensions",
+        [VERSION]=u"" Z72_MODULE_VERSION EDITION, [PROJECT]=u"Z7II Extensions",
         [WEBSITE]=u"github.com/JKWTCN/z7ii-extensions", [TARGET]=u"Nikon Z 7II C 1.70"
     };
     return offset==HOST ? host_label : lines[offset];

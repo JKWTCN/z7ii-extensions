@@ -8,6 +8,8 @@ SECTIONS {
     .data : { *(.data .data.*) *(.got .got.*) }
     . = ALIGN(64);
     __image_end = .;
+    .private (NOLOAD) : { *(.bss.private) }
+    . = ALIGN(64);
     .bss (NOLOAD) : { *(.bss .bss.*) *(COMMON) }
     . = ALIGN(4);
     __memory_end = .;

@@ -7,9 +7,9 @@ import tempfile
 import zlib
 
 if __package__:
-    from .tools import inline_hooks, module, module_registry, wifi_aux
+    from .tools import airdrop_chip, airdrop_lwip, inline_hooks, module, module_registry, wifi_aux
 else:
-    from tools import inline_hooks, module, module_registry, wifi_aux
+    from tools import airdrop_chip, airdrop_lwip, inline_hooks, module, module_registry, wifi_aux
 
 EXTENSIONS = Path(__file__).resolve().parent
 SDK = EXTENSIONS / "sdk"
@@ -220,6 +220,13 @@ FAVORITE_ALIASES = {
     "z72_control_panel_battery": "z72_operation_improvements",
 }
 
+# The experimental AirDrop sender, only with --airdrop. It shares the photo,
+# TLS and worker code of the Android sender.
+AIRDROP_MAIN = ("android_mta/airdrop_wlan.c", "android_mta/airdrop_records.c")
+AIRDROP_AUXILIARY = tuple(f"android_mta/{name}.c" for name in (
+    "airdrop_radio", "awdl_link", "awdl_session", "awdl_sync", "awdl_data", "awdl_frame", "awdl_tcp",
+    "airdrop_mdns", "airdrop_sender", "airdrop_http", "airdrop_tls", "airdrop_wire", "airdrop_plist", "airdrop_tcp"))
+
 AUXILIARY = {
     "z72_android_mta_send": ("android_mta/send_aux.c", None,
                              ("mta_sender_request", "mta_sender_report", "mta_sender_data", "mta_sender_scan_start")),
@@ -249,7 +256,7 @@ def extract_mta_bearssl(directory):
     return directory / "bearssl-0.6"
 
 
-def build_wireless(directory):
+def build_wireless(directory, airdrop=False):
     plugins = EXTENSIONS / "plugins"
     units = [unit for name, unit in AUXILIARY.items() if name in FEATURES]
     clients = [client for _, client, _ in units if client]
@@ -272,23 +279,37 @@ def build_wireless(directory):
                     "send_job.c", "send_tls.c", "send_wire.c"))
     sources.extend((runtime / "runtime.c", runtime / "arm926.S"))
     sources.extend(sorted((bearssl / "src").glob("*/*.c")))
+    symbols = [name for _, _, names in units for name in names]
+    flags = ()
+    if airdrop:
+        tcp, tcp_includes = airdrop_lwip.extract(directory)
+        private = (*(plugins / name for name in AIRDROP_AUXILIARY), *tcp)
+        sources.extend(private)
+        flags = tuple((unit, ("-include", feature / "private_data.h")) for unit in private)
+        includes += (*tcp_includes, directory)
+        defines += ("Z72_EXPERIMENTAL_AIRDROP",)
+        symbols.append("airdrop_radio_state")
+        (directory / "airdrop_chip_patch.h").write_text(airdrop_chip.header(), encoding="ascii")
     keep = ("wifi_aux_ap", "wifi_aux_sta", "wifi_aux_init", "wifi_aux_radio_stop", "wifi_aux_ap_stop",
-            "wifi_aux_control", "wifi_aux_services_enabled", *(name for _, _, names in units for name in names))
+            "wifi_aux_control", "wifi_aux_services_enabled", *symbols)
     image, report = wifi_aux.build(SDK / "network/wireless_aux.c", *sources,
-                                   registry, sdk_dir=SDK, include_dirs=includes, defines=defines, keep=keep)
-    (directory / "wireless_aux_blob.h").write_text(wifi_aux.header(image, report), encoding="ascii")
+                                   registry, sdk_dir=SDK, include_dirs=includes, defines=defines, keep=keep,
+                                   source_flags=flags)
+    (directory / "wireless_aux_blob.h").write_text(wifi_aux.header(image, report, cached=airdrop), encoding="ascii")
     # Match the bit positions consumed by the auxiliary notification loop.
     mask = " | ".join(f"(z72_feature_active({name[4:]}) << {index})"
                       for index, name in enumerate(name for name, (_, client, _) in AUXILIARY.items()
                                                    if client and name in FEATURES))
     exports = f"#define Z72_AUX_CLIENT_MASK ({mask or '0'})\n"
-    exports += "".join(f'#define Z72_AUX_{name.upper()} {report["symbols"][name]}u\n'
-                      for _, _, names in units for name in names)
+    exports += "".join(f'#define Z72_AUX_{name.upper()} {report["symbols"][name]}u\n' for name in symbols)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, airdrop=False):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
+    if airdrop:
+        sources.extend(EXTENSIONS / "plugins" / name for name in AIRDROP_MAIN)
+        defines = (*defines, "Z72_EXPERIMENTAL_AIRDROP")
     if "z72_pixel_merge" in FEATURES:
         defines = (*defines, "Z72_PIXEL_MERGE_PEER")
     if menu_scroll_trace:
@@ -308,7 +329,7 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
             (directory / "open_gate_playback_preview.h").write_text(
                 "static const unsigned char preview_data[] = {\n    " + ",\n    ".join(rows) + "\n};\n",
                 encoding="ascii")
-        build_wireless(directory)
+        build_wireless(directory, airdrop)
         feature = EXTENSIONS / "plugins/android_mta"
         bearssl = directory / "bearssl-0.6"
         includes = (*SDK_INCLUDE_DIRS, directory, feature / "freestanding", bearssl / "inc", bearssl / "src")
@@ -337,6 +358,7 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=includes,
                             defines=defines, check_sources=inline_hooks.check, max_memory=MAIN_CARD_MEMORY,
                             source_flags=((record_source, ("-mcpu=cortex-a7", "-O3")),
+                                          (feature / "airdrop_records.c", ("-mcpu=cortex-a7", "-O3")),
                                           # The full-size playback copy of a merge encodes 45 MP.
                                           *((unit, ("-O3",)) for unit in sources
                                             if Path(unit).name in ("proxy.c", "dcf_jpeg.c")),
@@ -352,11 +374,13 @@ def main():
     parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
     parser.add_argument("--menu-scroll-trace", action="store_true",
                         help="Test builds only: log menu scrolling to CSV on the module SD card")
+    parser.add_argument("--airdrop", action="store_true",
+                        help="Add the experimental AirDrop sender (docs/airdrop.md)")
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build(menu_scroll_trace=args.menu_scroll_trace)
+        image, report = build(menu_scroll_trace=args.menu_scroll_trace, airdrop=args.airdrop)
     except inline_hooks.HookConflict as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:

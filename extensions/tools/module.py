@@ -22,6 +22,12 @@ def seal(data):
     return bytes(data)
 
 
+def section_name(data, sections, index):
+    names = sections[struct.unpack_from('<H', data, 50)[0]]
+    start = names[4] + sections[index][0]
+    return data[start:data.index(b'\0', start)].decode()
+
+
 def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
     if data[:7] != b'\x7fELF\x01\x01\x01' or struct.unpack_from('<H', data, 18)[0] != 40:
         raise ValueError('Expected little-endian ELF32 ARM')
@@ -53,12 +59,13 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
             if addr + size > image_size:
                 raise ValueError('Allocated section outside image')
             image[addr:addr + size] = data[off:off + size]
-    relocations = []
+    relocations, private = [], set()
     # Relative code/data references are already resolved by the linker.
     relative = {0, 3, 10, 25, 26, 28, 29, 30, 42, 45, 46, 49, 50, 51}
     for section in sections:
         if section[1] != 9 or not sections[section[7]][2] & 2:
             continue
+        table = sections[section[6]][4]
         for off in range(section[4], section[4] + section[5], 8):
             address, info = struct.unpack_from('<II', data, off)
             kind = info & 255
@@ -69,6 +76,11 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
                 if value >= memory_size:
                     raise ValueError('Absolute pointer outside module')
                 relocations.append(address)
+                # Read-only, or in module.ld's section for private data.
+                target, = struct.unpack_from('<H', data, table + 16 * (info >> 8) + 14)
+                if target < count and (not sections[target][2] & 1 or
+                                       section_name(data, sections, target) == '.private'):
+                    private.add(address)
             elif kind not in relative:
                 raise ValueError(f'Unsupported ARM relocation {kind} at {address:#x}')
     relocations.sort()
@@ -82,7 +94,7 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
                          memory_size - image_size, entry & ~1, len(relocations), 0, *([0] * 7))
     packed = seal(header + image + b''.join(struct.pack('<I', off) for off in relocations))
     return packed, dict(image_bytes=image_size, bss_bytes=memory_size - image_size,
-                        entry_offset=entry & ~1, relocations=relocations,
+                        entry_offset=entry & ~1, relocations=relocations, private=private,
                         symbols={k: v for k, v in symbols.items() if k and not k.startswith('$')})
 
 
