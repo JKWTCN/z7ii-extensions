@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "menu_placement.h"
+#include "modules.h"
 #include "setup_switch.h"
 #include "custom_menu.h"
 
@@ -8,7 +9,7 @@
  * Settings). Order sorts rows that share an anchor. A feature without an entry, or
  * whose anchor is missing or ambiguous, keeps the slot of its setup group.
  * docs/native-menus.md explains how to add a row. */
-#define P(name,host,anchor,order) {Z72_ID_z72_##name,Z72_HOST_##host,anchor,order}
+#define P(name,host,anchor,order) {Z72_INDEX_##name,Z72_HOST_##host,anchor,order}
 static const struct z72_placement placements[]={
     P(iso_double_click,F,Z72_ANCHOR_END,0),
     P(portrait_display,SETUP,0x724,0),
@@ -162,7 +163,8 @@ void z72_placement_init(void)
 z72_u32 z72_placement_planned(z72_u32 host)
 {
     z72_u32 n=0;
-    for (z72_u32 p=0;p<sizeof(placements)/sizeof(*placements);++p) if (placements[p].host==host) ++n;
+    for (z72_u32 p=0;p<sizeof(placements)/sizeof(*placements);++p)
+        if (placements[p].host==host && z72_feature_registered(placements[p].feature)) ++n;
     return n;
 }
 

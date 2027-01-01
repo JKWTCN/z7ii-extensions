@@ -4,13 +4,15 @@
 
 ## 机内帮助
 
-在照片拍摄菜单、自定义设定菜单或设定菜单中选中带 `?` 图标的扩展项目，按机身的 `?` 键打开原厂帮助页。用上下方向键滚动正文。帮助支持简体中文、繁体中文和英文，其他菜单语言显示英文帮助。
+在照片拍摄、视频拍摄、回放、自定义设定或设定菜单中选中带 `?` 图标的扩展项，按机身的 `?` 键打开帮助。用上下方向键滚动正文。帮助支持简体中文、繁体中文和英文，其他菜单语言显示英文帮助。
 
-照片拍摄菜单中支持帮助的项目有[像素变化拍摄](pixel-shift.md)、[电子快门 H+ 提速](hplus.md)、[星光视图](starlight-view.md)、[数码增距](digital-teleconverter.md)和[自拍指示灯](self-timer-lamp.md)。自定义设定菜单中有[陷阱对焦](trap-focus.md)、[预拍摄](jpeg-pre-capture.md)和[构图辅助](composition-reference.md)。
+v0.49.0 扩展了帮助覆盖范围，包括照片拍摄菜单的「日期水印」「皮肤柔和」和「C 连拍」、视频拍摄菜单的「RAW 视频录制」、回放菜单的「筛选的播放」及设定菜单的「功能开关」。自定义设定菜单中的[陷阱对焦](trap-focus.md)、[预拍摄](jpeg-pre-capture.md)和[构图辅助](composition-reference.md)等扩展项也有帮助。帮助注明功能的使用条件，例如日期水印开启后会把连拍切为单张。 [功能互斥与连拍限制](feature-compatibility.md)
 
-在 **设定菜单 → 操作改进** 中，[播放时保持 LCD 显示、菜单中保持 LCD 显示和保持取景器开启](lcd-hold.md)均支持机内帮助。
+在 **设定菜单 → 操作改进** 中，选中子项也可按 `?` 查看说明。
 
 [机内合成](pixel-shift.md#机内合成)的「输出格式」页中，每种格式都有单独的帮助。
+
+v0.49.0 补齐了简体和繁体中文帮助用到的缺字，日语、韩语等界面的英文帮助使用完整的拉丁字库。修正版已通过 Z 7 II 实机验证。本地用原厂字形查找检查了 48 个主菜单和 15 个子菜单帮助页。
 
 ## 菜单右侧数值
 
@@ -24,21 +26,23 @@
 | `AUTO` | 陷阱对焦持续检测 |
 | `RAW+J` | RAW＋JPEG |
 
-有对应的原厂图片时直接复用。合成图片不可用时，对应数值会回退到短文字。[图片表位置已用完](native-menus.md#编号图片)，因此目前合成图片中只有 `32`（N-Log 文件分段和像素偏移拍摄张数）显示为图片。
+有对应的原厂图片时直接复用。合成图片不可用时，对应数值会回退到短文字。一次开机最多显示 7 种合成图片，包括 `32`（N-Log 文件分段和像素偏移拍摄张数）。 [图片表的位置](native-menus.md#编号图片)
 
-在 Z 7 II C 1.70 上，R2 实机确认了繁体帮助的显示和滚动，以及取景时从 i 菜单切换 AF 区域的操作。
+v0.36.0 的 R2 测试包已在 Z 7 II C 1.70 上验证繁体帮助的显示和滚动，以及取景时从 i 菜单切换 AF 区域的操作。
 
 ## English
 
 ### On-camera help
 
-In the Photo Shooting Menu, Custom Settings Menu, or Setup Menu, highlight an extension row showing a `?` icon and press the camera’s `?` button. Use the up and down controls to scroll. Help is available in Simplified Chinese, Traditional Chinese, and English. Other menu languages show English help.
+In the Photo Shooting, Video Recording, Playback, Custom Settings, or Setup menu, highlight an extension row showing a `?` icon and press the camera’s `?` button. Use the up and down controls to scroll. Help is available in Simplified Chinese, Traditional Chinese, and English. Other menu languages show English help.
 
-The Photo Shooting Menu has help for [Pixel shift shooting](pixel-shift.md#english), [Electronic shutter H+ boost](hplus.md#english), [Starlight view](starlight-view.md#english), [Digital teleconverter](digital-teleconverter.md#english), and [Self-timer lamp](self-timer-lamp.md#english). The Custom Settings Menu has help for [Trap focus](trap-focus.md#english), [Pre-capture](jpeg-pre-capture.md), and [Composition reference](composition-reference.md#english).
+v0.49.0 extends help to entries including **Date stamp**, **Skin softening**, **C-series bursts**, **RAW video recording**, **Filtered playback**, and **Feature modules**. Extension rows in the Custom Settings Menu, such as [Trap focus](trap-focus.md#english), [Pre-capture](jpeg-pre-capture.md), and [Composition reference](composition-reference.md#english), have help too. Help also explains what each feature requires. For example, enabling Date stamp switches continuous release to single frame. [Feature compatibility and burst limits](feature-compatibility.md#english)
 
-Under **Setup Menu → Operation improvements**, press `?` for help with [Keep playback on LCD, Keep menus on LCD, or Keep EVF on](lcd-hold.md#english).
+Under **Setup Menu → Operation improvements**, highlight an option and press `?` to read its help.
 
 On the **Output format** page of [In-camera merge](pixel-shift.md#in-camera-merge), each format has its own help.
+
+v0.49.0 fills in missing glyphs in Simplified and Traditional Chinese help. English help uses a complete Latin font in Japanese, Korean, and other menu languages. The revised build passed on-camera testing on a Z 7 II. Offline checks used the camera’s font lookup on 48 main-menu and 15 submenu help pages.
 
 ### Menu values
 
@@ -52,9 +56,9 @@ Menu rows show the current pre-capture time, pixel-shift shot count and interval
 | `AUTO` | Continuous detection in Trap focus |
 | `RAW+J` | RAW+JPEG |
 
-The module reuses the camera’s pictures where available. If a composed picture is unavailable, the value falls back to short text. [The picture table is full](native-menus.md#code-pictures), so `32` (N-Log file splitting and the number of Pixel shift shots) is currently the only composed value shown as a picture.
+The module reuses the camera’s pictures where available. If a composed picture is unavailable, the value falls back to short text. Up to seven different composed pictures can be shown between power-on and power-off, including `32` (N-Log file splitting and the number of Pixel shift shots). [Places in the picture table](native-menus.md#code-pictures)
 
-Traditional Chinese help display and scrolling, as well as switching AF areas from the live-view i menu, were verified on a Z 7 II running C 1.70 with the R2 test build.
+The v0.36.0 R2 test build verified Traditional Chinese help display and scrolling, and switching AF areas from the live-view i menu on a Z 7 II running C 1.70.
 
 ## 版本更新 / Version history
 

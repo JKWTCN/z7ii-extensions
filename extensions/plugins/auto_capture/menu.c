@@ -251,5 +251,10 @@ static const unsigned short *label(u32 language,u32 offset)
 
 const struct z72_feature_setup auto_menu={
     .group=Z72_PHOTO_GROUP,.label_count=TEXT_END,.label=label,
-    .open=auto_open,.value=status,.bind_page=bind_page
+    .open=auto_open,.value=status,.bind_page=bind_page,
+    .help_text={
+        u"Fire when the selected subject or\nmotion conditions are met. Trap\nfocus pauses while Auto capture\nis on. Manual input pauses firing.",
+        u"当主体或运动满足所选条件时自动\n拍摄。开启后暂停陷阱对焦。手动\n操作快门或 AF-ON 时暂停自动拍摄。",
+        u"當主體或運動符合所選條件時自動\n拍攝。啟用後暫停陷阱對焦。手動\n操作快門或 AF-ON 時暫停自動拍攝。",
+    }
 };
