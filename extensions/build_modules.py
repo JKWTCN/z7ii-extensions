@@ -221,8 +221,9 @@ FAVORITE_ALIASES = {
 }
 
 # The experimental AirDrop sender, only with --airdrop. It shares the photo,
-# TLS and worker code of the Android sender.
+# TLS and worker code of the Android sender. The console is for test builds.
 AIRDROP_MAIN = ("android_mta/airdrop_wlan.c", "android_mta/airdrop_records.c")
+AIRDROP_CONSOLE = ("android_mta/airdrop_usb.c",)
 AIRDROP_AUXILIARY = tuple(f"android_mta/{name}.c" for name in (
     "airdrop_radio", "awdl_link", "awdl_session", "awdl_sync", "awdl_data", "awdl_frame", "awdl_tcp",
     "airdrop_mdns", "airdrop_sender", "airdrop_http", "airdrop_tls", "airdrop_wire", "airdrop_plist", "airdrop_tcp"))
@@ -304,12 +305,17 @@ def build_wireless(directory, airdrop=False):
     exports += "".join(f'#define Z72_AUX_{name.upper()} {report["symbols"][name]}u\n' for name in symbols)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, airdrop=False):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False, airdrop=False, airdrop_console=False):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
+    if airdrop_console and not airdrop:
+        raise ValueError("The AirDrop console needs an AirDrop build")
     if airdrop:
         sources.extend(EXTENSIONS / "plugins" / name for name in AIRDROP_MAIN)
         defines = (*defines, "Z72_EXPERIMENTAL_AIRDROP")
+    if airdrop_console:
+        sources.extend(EXTENSIONS / "plugins" / name for name in AIRDROP_CONSOLE)
+        defines = (*defines, "Z72_AIRDROP_CONSOLE")
     if "z72_pixel_merge" in FEATURES:
         defines = (*defines, "Z72_PIXEL_MERGE_PEER")
     if menu_scroll_trace:
@@ -376,11 +382,16 @@ def main():
                         help="Test builds only: log menu scrolling to CSV on the module SD card")
     parser.add_argument("--airdrop", action="store_true",
                         help="Add the experimental AirDrop sender (docs/airdrop.md)")
+    parser.add_argument("--airdrop-console", action="store_true",
+                        help="Test builds only: let a trusted computer start AirDrop jobs over USB")
     args = parser.parse_args()
+    if args.airdrop_console and not args.airdrop:
+        parser.error("--airdrop-console needs --airdrop")
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build(menu_scroll_trace=args.menu_scroll_trace, airdrop=args.airdrop)
+        image, report = build(menu_scroll_trace=args.menu_scroll_trace, airdrop=args.airdrop,
+                              airdrop_console=args.airdrop_console)
     except inline_hooks.HookConflict as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:
