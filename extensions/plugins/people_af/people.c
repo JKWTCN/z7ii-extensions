@@ -452,6 +452,98 @@ static struct result_slot *acquire_result(struct people_lane *lane)
     return 0;
 }
 
+struct people_eye_track {
+    int x,y,cand_x,cand_y;
+    u32 pending_tick;
+    unsigned valid,pending;
+};
+struct people_eye_gate_state {
+    u32 epoch,focus,area,generation,height,tick;
+    struct z72_subject_af_roi roi;
+    struct people_eye_track eye[2];
+};
+static struct people_eye_gate_state eye_gate;
+
+static void people_eye_gate_reset(void)
+{
+    eye_gate.eye[0].valid=0; eye_gate.eye[0].pending=0;
+    eye_gate.eye[1].valid=0; eye_gate.eye[1].pending=0;
+}
+
+/* Two-stage outlier velocity gate + <=2px safe deadzone with strict FX 43/2 containment.
+ * Single-threaded inside apply(); deduplicates repeated callbacks from the same inference tick. */
+static unsigned people_eye_gate_apply(const struct people_sample *sample,u32 source_tick,
+                                      const struct face_hit *box,struct eye_pair *eyes,unsigned mask)
+{
+    if (sample->epoch!=eye_gate.epoch || sample->focus!=eye_gate.focus ||
+        sample->area!=eye_gate.area || sample->generation!=eye_gate.generation ||
+        sample->height!=eye_gate.height || !same_roi(&sample->roi,&eye_gate.roi) ||
+        sample->tick-eye_gate.tick>MAX_AGE_MS) {
+        eye_gate.epoch=sample->epoch;
+        eye_gate.focus=sample->focus;
+        eye_gate.area=sample->area;
+        eye_gate.generation=sample->generation;
+        eye_gate.height=sample->height;
+        eye_gate.roi=sample->roi;
+        people_eye_gate_reset();
+    }
+    eye_gate.tick=sample->tick;
+
+    int hw=((int)box->width-1)>>1,hh=((int)box->height-1)>>1;
+    int span=(int)box->width>>1;
+    if (eye_gate.eye[0].valid && eye_gate.eye[1].valid) {
+        int sx=abs_int(eye_gate.eye[0].x-eye_gate.eye[1].x);
+        int sy=abs_int(eye_gate.eye[0].y-eye_gate.eye[1].y);
+        span=sx>sy ? sx : sy;
+    }
+    int gate=span<<1;
+    if (gate<32) gate=32;
+
+    for (unsigned i=0;i<2;++i) {
+        struct people_eye_track *t=&eye_gate.eye[i];
+        if (!(mask&(1u<<i))) {
+            t->valid=0; t->pending=0;
+            continue;
+        }
+        int rx=eyes->p[i].x,ry=eyes->p[i].y;
+        if (!t->valid) {
+            t->x=rx; t->y=ry; t->valid=1; t->pending=0;
+        } else {
+            int prev_in=abs_int(t->x-(int)box->x)<=hw && abs_int(t->y-(int)box->y)<=hh;
+            int dx=abs_int(rx-t->x),dy=abs_int(ry-t->y);
+            int step=dx>dy ? dx : dy;
+            if (!prev_in) {
+                t->x=rx; t->y=ry; t->pending=0;
+            } else if (step>gate) {
+                if (!t->pending) {
+                    t->cand_x=rx; t->cand_y=ry; t->pending_tick=source_tick; t->pending=1;
+                } else if (source_tick!=t->pending_tick) {
+                    int cx=abs_int(rx-t->cand_x),cy=abs_int(ry-t->cand_y);
+                    int cstep=cx>cy ? cx : cy;
+                    if (cstep<=gate) {
+                        t->x=rx; t->y=ry; t->pending=0;
+                    } else {
+                        t->cand_x=rx; t->cand_y=ry; t->pending_tick=source_tick;
+                    }
+                }
+            } else {
+                t->pending=0;
+                if (step>2) { t->x=rx; t->y=ry; }
+            }
+        }
+        eyes->p[i].x=t->x;
+        eyes->p[i].y=t->y;
+        if (abs_int(eyes->p[i].x-(int)box->x)>hw || abs_int(eyes->p[i].y-(int)box->y)>hh)
+            mask&=~(1u<<i);
+    }
+    if ((mask&3u)==3u &&
+        abs_int(eyes->p[0].x-eyes->p[1].x)+abs_int(eyes->p[0].y-eyes->p[1].y)<3) {
+        if (eyes->p[0].score<eyes->p[1].score) mask&=~1u;
+        else mask&=~2u;
+    }
+    return mask;
+}
+
 static void apply(u32 job,const unsigned char *image,const struct people_sample *sample,int eye_stage)
 {
     int native=sample->is_face;
@@ -474,14 +566,20 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
         from->area!=sample->area || from->height!=sample->height || !same_roi(&from->roi,&sample->roi) ||
         (handoff ? (sample->generation-from->generation!=1u || !result->raw_mask) :
                    (from->generation!=sample->generation || from->is_face!=sample->is_face)) ||
-        people_af_enabled_epoch()!=sample->epoch || sample->focus!=z72_face_focus()) goto done;
-    if (!locate(image,result,sample,&box,&dx,&dy)) goto done;
+        people_af_enabled_epoch()!=sample->epoch || sample->focus!=z72_face_focus() ||
+        !locate(image,result,sample,&box,&dx,&dy)) {
+        people_eye_gate_reset();
+        goto done;
+    }
     volatile u16 *entry=(volatile u16 *)(job+Z72_FACE_ENTRIES);
     if (!native) {
         z72_face_write(job,(int)box.x,(int)box.y,box.width,box.height);
         INC(head_boxes);
     }
-    if (!eye_stage) goto finish;
+    if (!eye_stage) {
+        people_eye_gate_reset();
+        goto finish;
+    }
     struct eye_pair eyes=result->eyes;
     unsigned mask=result->raw_mask;
     int hw=((int)box.width-1)>>1,hh=((int)box.height-1)>>1;
@@ -492,10 +590,13 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
             (abs_int(eyes.p[i].x-(int)box.x)>hw || abs_int(eyes.p[i].y-(int)box.y)>hh))
             mask&=~(1u<<i);
     }
-    if (native) {
-        if (sample->known_x<0 && from->known_x>=0) goto finish;
-        mask=people_twostage_filter_known(&eyes,mask,(int)box.width,sample->known_x,sample->known_y);
+    if (native && sample->known_x<0 && from->known_x>=0) {
+        people_eye_gate_reset();
+        goto finish;
     }
+    mask=people_eye_gate_apply(sample,from->tick,&box,&eyes,mask);
+    if (native)
+        mask=people_twostage_filter_known(&eyes,mask,(int)box.width,sample->known_x,sample->known_y);
     if (write_eyes(entry,&eyes,mask,box.width,&sample->roi,sample->height)) {
         INC(eye_boxes);
         if (mask!=3 && sample->known_x<0) INC(single_frames);

@@ -19,7 +19,7 @@ __attribute__((visibility("hidden"))) int z72_people_af_infer(
     const unsigned char *pixels, const struct z72_subject_af_roi *roi, struct z72_subject_af_hit *hit)
 {
     struct face_hit box;
-    struct eye_pair eyes = {0};
+    struct eye_pair eyes;
     unsigned eye_mask = 0u;
 #if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
     const struct z72_subject_af_peer_request *request = z72_subject_af_request();

@@ -6,7 +6,7 @@
 /* Only the slave AF worker submits layers. The second core takes the lower
  * half. Finish each layer before reusing either side of the workspace union. */
 enum { ROWS_IDLE, ROWS_READY, ROWS_RUNNING };
-static struct {
+static _Alignas(64) struct {
     unsigned state, layer;
     int id;
 } people_rows;
@@ -15,21 +15,13 @@ static struct {
 static void people_half(unsigned layer, unsigned lower, const unsigned char *pixels)
 {
     const struct bird_ts_layer *l = &people_ts_s1_layers[layer];
-    int16_t *a = people_ts_ws.s1.scratch.s4_a, *b = people_ts_ws.s1.main.s4_b;
-    int16_t *c = people_ts_ws.s1.scratch.p3_dw, *d = people_ts_ws.s1.main.p3;
-    unsigned y = lower * 32u;
+    int16_t *d = people_ts_ws.s1.p3;
     switch (layer) {
     case 0:
-        people_ts_s4_stem(pixels, a + y * 96u * 16u, 32u);
-        break;
-    case 1:
-        bird_ts_conv_dw_rows(a, b, 96u, 64u, l, y, y + 32u);
-        break;
-    case 2:
-        bird_ts_conv_dw_rows(b, c, 96u, 64u, l, y / 2u, y / 2u + 16u);
-        break;
-    case 3:
-        bird_ts_conv_pw(c + lower * 16u * 48u * 16u, d + lower * 16u * 48u * 28u, 48u, 16u, l, 1);
+        /* Single fused streaming pass over S4-SAD8 stem + s4_dw + p3_dw + p3_pw. */
+        people_ts_stream_s4_rows(pixels, lower ? 120u : 0u, d,
+                                 lower * 16u, lower * 16u + 16u,
+                                 &people_ts_ws.s1.scratch.stream.ring[lower]);
         break;
     case 4:
     case 6: {
@@ -44,15 +36,12 @@ static void people_half(unsigned layer, unsigned lower, const unsigned char *pix
         bird_ts_conv_pw(t + offset * l->in, out + offset * 36u, 24u, 8u, l + 1, 1);
         break;
     }
-    case 20: {
-        /* The original P3 input stays intact until both halves finish. */
-        int16_t *f = people_ts_ws.s1.scratch.fine.features;
-        int16_t *map = people_ts_ws.s1.scratch.fine.map;
-        unsigned offset = lower * 16u * 48u;
-        bird_ts_conv_dw_rows(d, f, 48u, 32u, l, lower * 16u, lower * 16u + 16u);
-        bird_ts_conv_pw(f + offset * 28u, map + offset * 12u, 48u, 16u, &people_ts_s1_layers[22], 0);
+    case 20:
+        /* Row-fused P3 smooth + head_p3; original P3 stays intact until both halves finish. */
+        people_ts_stream_p3_head(d, people_ts_ws.s1.scratch.fine.row_feat[lower],
+                                 people_ts_ws.s1.scratch.fine.map,
+                                 lower * 16u, lower * 16u + 16u);
         break;
-    }
     }
 }
 
@@ -67,7 +56,7 @@ static void people_helper(void)
         unsigned expected = ROWS_READY;
         if (!__atomic_compare_exchange_n(&people_rows.state, &expected, ROWS_RUNNING, 0,
                                          __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) continue;
-        people_half(people_rows.layer, 1u, (const unsigned char *)people_ts_ws.s1.main.s4_b);
+        people_half(people_rows.layer, 1u, people_ts_ws.s1.scratch.stream.lower_pixels);
         __atomic_store_n(&people_rows.state, ROWS_IDLE, __ATOMIC_RELEASE);
     }
 }
@@ -84,7 +73,7 @@ static int people_parallel_split(unsigned layer, const unsigned char *pixels)
     if (people_rows.id < 0 ||
         __atomic_compare_exchange_n(&people_rows.state, &expected, ROWS_IDLE, 0,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        people_half(layer, 1u, pixels + 128u * FACE_IMAGE_WIDTH);
+        people_half(layer, 1u, pixels + 120u * FACE_IMAGE_WIDTH);
         return 1;
     }
     for (unsigned n = 0; __atomic_load_n(&people_rows.state, __ATOMIC_ACQUIRE) != ROWS_IDLE; ++n) {
@@ -106,17 +95,14 @@ static int people_parallel_stem(const unsigned char *pixels)
         int id = PEOPLE_RTOS(0x1003bc3cu,const void *)(&task);
         people_rows.id = id > 0 && PEOPLE_RTOS(0x1003c2f0u,int,unsigned)(id,0) >= 0 ? id : -1;
     }
-    const unsigned half = 128u * FACE_IMAGE_WIDTH;
     if (people_rows.id > 0) {
-        /* s4_b is unused until layer 1. A late helper must never read the
-         * shared mailbox after the AF worker has returned a missed frame. */
-        bird_word *copy = (bird_word *)people_ts_ws.s1.main.s4_b;
-        const bird_word *source = (const bird_word *)(pixels + half);
-        for (unsigned i = 0; i < half / sizeof(*copy); ++i) copy[i] = source[i];
+        /* Copy rows 120..255 (lower half + 2 S4 halo rows) into workspace so a late
+         * helper never reads the shared mailbox after a timed-out frame returns. */
+        bird_word *copy = (bird_word *)people_ts_ws.s1.scratch.stream.lower_pixels;
+        const bird_word *source = (const bird_word *)(pixels + 120u * FACE_IMAGE_WIDTH);
+        for (unsigned i = 0; i < (136u * FACE_IMAGE_WIDTH) / sizeof(*copy); ++i) copy[i] = source[i];
     }
-    for (unsigned layer = 0; layer < 4; ++layer)
-        if (!people_parallel_split(layer, pixels)) return 0;
-    return 1;
+    return people_parallel_split(0u, pixels);
 }
 #undef PEOPLE_RTOS
 #endif

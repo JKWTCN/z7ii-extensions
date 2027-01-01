@@ -2,12 +2,12 @@
 
 本目录提供 Z 7II 机内两阶段人物识别模型（`extensions/plugins/people_af/people_twostage_*`）的开源训练、数据准备与定点导出脚本，复用 `bird_twostage_conv.h` 纯 `int16` Q9 ARMv7 整数 SIMD 内核。
 
-v0.46.0 合入 [PR #70](https://github.com/JKWTCN/z7ii-extensions/pull/70)。副 E6 的两个核心按行分担第一阶段的 10 个卷积层。只有通过初筛的候选才进入第二阶段。原厂已提供单张脸框时，独立补眼跳过框预测分支，可在主、副 E6 间动态分配。两个阶段复用 384 KiB 工作区。[机内使用说明](../../docs/enhanced-face-detection.md)
+v0.46.0 合入 [PR #70](https://github.com/JKWTCN/z7ii-extensions/pull/70)，后续升级为 8 通道 S4-SAD8 硬件梯度前端、3 行指针轮转零重算流式推理与行融合 P3 头。副 E6 的两个核心通过单次同步并行完成前端流式提取及后续卷积层；只有通过初筛的候选才进入第二阶段；原厂已提供单张脸框时，独立补眼跳过框预测分支并在主、副 E6 间动态分配。两阶段互斥共享 174 KiB 工作区。[机内使用说明](../../docs/enhanced-face-detection.md)
 
 ## 网络结构
 
-- **Stage 1（`PeopleStage1S4`，23 层全幅 `96×64×4` S4 + RepDW + `p4_ctx` + 双尺度宽幅 `P3/P4` 头脸检测）**：`s4_ch=16, p3_ch=28, p4_ch=36, p6_ch=96`，在 `P3 (48×32)` 与宽幅 `P4 (24×16, [20..256])` 输出 12 通道（人头 `[0..4]`、人脸 `[5..9]`、保留 2 通道对齐 `bird_dot4`）；部署前在 CPU `float64` 下无损融合 RepDW。
-- **Stage 2（`PeopleStage2Rect`，18 层单分支 `ConvNorm` `16/24/48`，禁 RepDW）**：输入经机内一致暗光增益与 `pixel_unshuffle(2)` 处理的 `48×48` ROI，含 `p2_ctx` 残差上下文与解耦双头——`fpn_1_box_dw -> head_box`（5 通道导出补零至 8 通道：目标分与矩形框精修 `[0..4]`）和 `fpn_1_eye_dw -> head_eye`（精确 8 通道：左右眼热图、宽偏移与可见性 `[5..12]`）；推理端叠加零 LUT `wide_offset + 3×3` 线性峰值重心 50/50 眼点亚像素精修。
+- **Stage 1（`PeopleStage1S4`，23 层全幅 `96×64×8` S4-SAD8 + RepDW + `p4_ctx` + 双尺度宽幅 `P3/P4` 头脸检测）**：在每 `4×4` 像素块提取 4 路 `2×2` 子均值与 4 路 ARMv7 `usada8`/`usub8`/`sel` 像素级梯度/极差特征（`G_x, G_y, G_d, Range`），`s4_ch=16, p3_ch=28, p4_ch=36, p6_ch=96`，在 `P3 (48×32)` 与宽幅 `P4 (24×16, [20..256])` 输出 12 通道（人头 `[0..4]`、人脸 `[5..9]`、保留 2 通道对齐 `bird_dot4`）；部署前在 CPU `float64` 下无损融合 RepDW。
+- **Stage 2（`PeopleStage2Rect`，18 层单分支 `ConvNorm` `16/24/48`，禁 RepDW）**：输入经机内一致暗光增益与 `pixel_unshuffle(2)` 处理的 `48×48` ROI，含 `p2_ctx` 残差上下文与解耦双头——`fpn_1_box_dw -> head_box`（5 通道导出补零至 8 通道：目标分与矩形框精修 `[0..4]`）和 `fpn_1_eye_dw -> head_eye`（精确 8 通道：左右眼热图、宽偏移与可见性 `[5..12]`）；推理端叠加零 LUT `wide_offset + 3×3` 线性峰值重心 50/50 眼点亚像素精修，主核回写前叠加两级异常速度门控与安全死区。
 
 ## 目录文件说明
 
