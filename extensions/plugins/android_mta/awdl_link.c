@@ -82,7 +82,9 @@ static int deliver(void *context,const unsigned char *ip,u32 bytes)
 }
 
 /* Never deliver one peer's traffic into another scope. Timestamp before
- * queueing at the radio, never infer a peer's clock from the polling time. */
+ * queueing at the radio, never infer a peer's clock from the polling time.
+ * Returns 0 only if the radio has failed. A job can be stopped at any moment
+ * in here, and its receiver still has to get to know that. */
 static int receive(void)
 {
     struct awdl_rx_window window={.channel=radio_link.session.channel};
@@ -102,7 +104,7 @@ static int receive(void)
         else
             awdl_data_rx(&radio_link.session,rx.micros,f.source,f.body,f.bytes,f.aggregate,deliver,&rx.micros);
     }
-    return active();
+    return 1;
 }
 
 /* The frame must have left the camera while its receiver still listens. lwIP
