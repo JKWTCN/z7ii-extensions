@@ -16,6 +16,7 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 | --- | --- |
 | 发送到 Mac 上的测试接收程序，由相机选择信道（149），ChaCha20 加密 | 两次分别用时 7.4 秒和 7.3 秒，约 1.4 MB/s。收到的文件与卡上原图 SHA‑256 一致。 |
 | 同上，AES 加密 | 12.8 秒，831 kB/s。SHA‑256 一致。 |
+| 查找 Mac 自带的隔空投送，不发送文件 | 4 次都找到，其中一次是相机刚重启之后 |
 
 较早的版本，发送速度约为 90 kB/s：
 
@@ -52,7 +53,7 @@ Z 7 II 可以把照片原文件直接发送到附近苹果设备的隔空投送�
 ### 对其他功能的影响
 
 - 隔空投送有自己的线程，只在发送时运行。安卓互传的流程与原来相同，仍只发送 JPEG。
-- 无线处理器默认不缓存扩展的代码，隔空投送因此会太慢。扩展为隔空投送、lwIP 和 BearSSL 增加了一个带缓存的地址窗口。FTP 上传、浏览器相册和 Wi‑Fi 设置仍从原来的地址运行。安卓互传与隔空投送共用 BearSSL，因此它的部分加密代码也会从这个窗口运行。
+- 无线处理器默认不缓存扩展的代码，隔空投送因此会太慢。扩展为隔空投送、lwIP 和 BearSSL 增加了一个带缓存的地址窗口。FTP 上传、浏览器相册和 Wi‑Fi 设置不使用这个窗口，运行方式与原来相同。安卓互传与隔空投送共用 BearSSL，因此它的部分加密代码也会从这个窗口运行。
 - 无线模块占用的共享内存从 1.10 MB 增加到 1.71 MB，在开机时分配。主功能镜像增大约 97 KB。
 
 ### 限制
@@ -119,6 +120,7 @@ The current version:
 | --- | --- |
 | Send to a test receiver on the Mac, channel chosen by the camera (149), encrypted with ChaCha20 | 7.4 s and 7.3 s in two runs, about 1.4 MB/s. The received file had the same SHA‑256 as the original on the card. |
 | The same with AES | 12.8 s, 831 kB/s. Same SHA‑256. |
+| Search for the Mac’s own AirDrop without sending a file | Found in all 4 searches, one of them right after a restart of the camera |
 
 An earlier version, which sent at about 90 kB/s:
 
@@ -155,7 +157,7 @@ Not tested yet: the current version with an iPhone or with a Mac’s own AirDrop
 ### Effect on other features
 
 - AirDrop has its own thread, which only runs while it sends. Android transfer works as before and still sends JPEG files only.
-- The wireless processor does not cache the extension’s code by default, which would make AirDrop too slow. AirDrop, lwIP and BearSSL therefore run from an extra address window that is cached. FTP upload, the browser gallery and the Wi‑Fi settings still run from their old addresses. Android transfer shares BearSSL with AirDrop, so part of its encryption code runs from this window too.
+- The wireless processor does not cache the extension’s code by default, which would make AirDrop too slow. AirDrop, lwIP and BearSSL therefore run from an extra address window that is cached. FTP upload, the browser gallery and the Wi‑Fi settings do not use this window and run as before. Android transfer shares BearSSL with AirDrop, so part of its encryption code runs from this window too.
 - The wireless module takes 1.71 MB of shared memory instead of 1.10 MB, allocated when the camera starts. The main feature image is about 97 KB larger.
 
 ### Limits
