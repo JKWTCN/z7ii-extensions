@@ -110,3 +110,19 @@ extensions/plugins/android_mta/third_party/LICENSE-BearSSL.txt.
 Android transfer menu glyph outlines are distributed under the SIL Open
 Font License 1.1. See
 extensions/plugins/android_mta/third_party/LICENSE-Menu-Font.txt.
+
+AirDrop sender third-party material
+-----------------------------------
+
+Only builds made with --airdrop contain this code.
+
+lwIP 2.2.1 (BSD 3-clause), Copyright (c) 2001, 2002 Swedish Institute of
+Computer Science. The bundled archive contains source code used to build
+the AirDrop sender. See
+extensions/plugins/android_mta/third_party/LICENSE-lwIP.txt.
+
+Owly (MIT, https://github.com/t4t5/owly) and the GPL-3.0 projects Samara
+(https://github.com/TurcanS/samara), OpenDrop
+(https://github.com/seemoo-lab/opendrop) and OWL
+(https://github.com/seemoo-lab/owl) were used as descriptions of the AWDL
+and AirDrop protocols. No code was copied from them.

@@ -77,7 +77,7 @@ def main():
     files['VERSION'] = (version[1] + '\n').encode('ascii')
     files['NOTICE'] = (ROOT / 'NOTICE').read_text(encoding='utf-8').encode('utf-8')
     licenses = ROOT / 'extensions/plugins/android_mta/third_party'
-    for name in ('LICENSE-BearSSL.txt', 'LICENSE-Menu-Font.txt'):
+    for name in ('LICENSE-BearSSL.txt', 'LICENSE-Menu-Font.txt', 'LICENSE-lwIP.txt'):
         files[name] = (licenses / name).read_text(encoding='utf-8').encode('utf-8')
 
     files['Z72MAIN.BIN'] = files.pop('Z72APP.BIN')
