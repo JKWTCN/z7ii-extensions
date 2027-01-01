@@ -18,6 +18,7 @@ static inline unsigned char *z72_jpeg_backup_acquire(z72_jpeg_backup *backup,uns
 
 static inline void z72_jpeg_backup_release(z72_jpeg_backup *backup)
 {
+    if (!backup || !*backup) return;
     ((void (*)(void *))0x10069e07u)(*backup);
     *backup=0;
 }

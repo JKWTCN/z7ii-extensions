@@ -480,13 +480,15 @@ static void merge_menu_update(void)
     if (state.state==MERGE_IDLE) STORE(merge_menu_refresh_pending,0);
 }
 
-void merge_menu_wake(void)
+int merge_menu_wake(void)
 {
-    if (LOAD(merge_menu_refresh_pending) && BYTE(0xb1824f0cu)==1 && merge_menu_current()) {
+    int pending=LOAD(merge_menu_refresh_pending)!=0;
+    if (pending && BYTE(0xb1824f0cu)==1 && merge_menu_current()) {
         /* Wake GuiMnu event 3. Widget updates remain on the native menu task. */
         z72_u32 event=CALL(0x10634031u,z72_u32,void)();
         CALL(0x10634089u,void,z72_u32,z72_u32)(event,2);
     }
+    return pending;
 }
 
 static int merge_menu_consume(z72_u32 event,z72_u32 message)

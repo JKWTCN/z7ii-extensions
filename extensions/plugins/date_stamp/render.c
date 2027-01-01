@@ -380,9 +380,9 @@ static int table_ready(void)
 
 static void cache_row(byte *address,u32 bytes,int clean)
 {
-    u32 lead=(u32)address&31u;
+    u32 lead=(u32)address&63u;
     if (clean) z72_slave_peer_clean(address-lead,bytes+lead);
-    else z72_slave_peer_invalidate(address-lead,bytes+lead);
+    else z72_slave_peer_clean_invalidate(address-lead,bytes+lead);
 }
 
 static void copy(byte *to,const byte *from,u32 count)

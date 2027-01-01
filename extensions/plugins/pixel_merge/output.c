@@ -1059,7 +1059,7 @@ static unsigned merge_cached_band(unsigned short *band,unsigned y,unsigned count
     unsigned end=merge_tick();
     merge_times.accumulate+=end-ready;   /* work not overlapped with I/O */
     if (ps_trial_add(trial,(end-start)*1000u) && !ps_trial_pair(trial))
-        __atomic_store_n(&assist->state,PS_ASLEEP,__ATOMIC_RELEASE);
+        ps_assist_set_state(assist,PS_ASLEEP);
     return status;
 }
 
@@ -1302,7 +1302,8 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
             .band_bytes=band_bytes,.format_bytes=format_bytes,
             .iso=iso,.motion_bytes=merge_motion_size(scale,0),
             .ring_bytes=((ca.rows ? 2*ca.margin : 0)+MERGE_ROWS*scale)*width*6u,
-            .encoded_bytes=jpeg ? (width>>4)*MERGE_JPEG_MCU_MAX+MERGE_JPEG_BUFFER : 0};
+            .encoded_bytes=jpeg ? (width>>4)*MERGE_JPEG_MCU_MAX+MERGE_JPEG_BUFFER+
+                (((width>>5)*MERGE_JPEG_RAW_MCU_MAX+63u)&~63u) : 0};
         /* The slave keeps a whole strip before it corrects its rows on both cores. */
         for (unsigned i=0;i<3;++i) {
             config.black[i]=color.black[i];
@@ -1384,7 +1385,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
              * legacy split for lossless images and small pools. */
             if (!status) merge_cache_open(count,assist!=0);
             if (!status && merge_cache.storage.data && assist)
-                __atomic_store_n(&assist->state,PS_IDLE,__ATOMIC_RELEASE);
+                ps_assist_set_state(assist,PS_IDLE);
 #ifdef Z72_PIXEL_MERGE_PEER
             if (!status && !post.buffer && !merge_cache.storage.data && !stop_requested())
                 merge_legacy_peer_open(&peer,stop_requested);

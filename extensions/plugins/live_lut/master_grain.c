@@ -145,16 +145,14 @@ int full_master_grain_worker(unsigned index)
     u32 queued=QUEUED;
     if(!__atomic_compare_exchange_n(&tile->state,&queued,WORKING,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))
         return 0;
-    full_tile_sync(tile->data,tile->width*TILE_ROWS,0);
+    /* Main cores share Cortex-A9 SMP cache coherency via the SCU. */
     film_grain_tile(tile->data,tile->width,TILE_ROWS,tile->grain);
-    full_tile_sync(tile->data,tile->width*TILE_ROWS,1);
     __atomic_store_n(&tile->state,DONE,__ATOMIC_RELEASE);
     return 1;
 }
 
 static void commit_tile(const struct luma_surface *s,struct master_grain_tile *tile,u32 first)
 {
-    full_tile_sync(tile->data,tile->width*TILE_ROWS,0);
     transfer(s,first,tile->data,1);
     __atomic_store_n(&tile->state,IDLE,__ATOMIC_RELEASE);
 }
@@ -186,9 +184,9 @@ static void master_grain(const struct luma_surface *s,struct film_grain grain,u3
                 transfer(s,end,tile->data,0);
                 tile->width=s->width;
                 tile->grain=film_grain_offset(grain,end);
-                full_tile_sync(tile->data,s->width*TILE_ROWS,1);
                 pending[i]=end;
                 __atomic_store_n(&tile->state,QUEUED,__ATOMIC_RELEASE);
+                full_assist_wake(i);
             }
         }
         u32 n=end-first<8u ? end-first : 8u;
@@ -240,7 +238,7 @@ static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
             if(glow.mode)
                 film_glow_apply(&glow_field,(void *)surface.address,surface.width,surface.height,
                                 surface.pitch,surface.cached,glow,scratch,copy_bytes,
-                                z72_slave_peer_invalidate,z72_slave_peer_clean);
+                                z72_slave_peer_clean_invalidate,z72_slave_peer_clean);
             if(level) {
                 static u32 serial;
                 u32 amplitude=(2u<<level)-1u;

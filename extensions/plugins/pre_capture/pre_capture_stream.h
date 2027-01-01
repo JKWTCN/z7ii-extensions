@@ -20,6 +20,7 @@ static void stream_event(z72_u32 event,z72_u32 argument)
         if (final!=LOAD(stream.units)) __atomic_fetch_or(&stream.fault,4,__ATOMIC_RELAXED);
         STORE(stream.expected,final);
         STORE(stream.end_tick,tick()); STORE(stream.phase,3);
+        wake_worker();
     }
 }
 
@@ -90,6 +91,12 @@ static z72_u32 card_stream_drain(z72_u32 now)
         STORE(enabled,0);
         __atomic_fetch_or(&stream.fault,0x20,__ATOMIC_RELAXED);
 
+    }
+    if (!phase && !LOAD(card_peer_inflight) && !LOAD(peer_active) &&
+        !LOAD(ring_busy) && !card_native_busy() && !WORD(FILE_STATE+0x2c)) {
+        if (!io_result) io_result=3;
+        STORE(enabled,0);
+        return 1;
     }
     return 0;
 }

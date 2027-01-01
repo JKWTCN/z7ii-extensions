@@ -6,6 +6,7 @@
 #include "raw_input.h"
 #include "host_version.h"
 #include "native_task.h"
+#include "task_wake.h"
 #include "photo_capture_state.h"
 #include "work_buffer.h"
 
@@ -49,6 +50,8 @@ static const struct burst_mode *mode=&modes[0];
 static u32 selected,ready_at,last_frame,request,pressed_at;
 enum { READY_TIMEOUT=30000000u, START_TIMEOUT=3500000u };
 static u32 stop_sent,restore_photo,rec_owned,enabled,held;
+static struct z72_task_wake worker_wake;
+static void wake_worker(void) { z72_task_wake_signal(&worker_wake); }
 #include "movie.h"
 enum { JPEG_LIMIT=5u<<20, HEADER=589 };
 static u32 completed,quant;
@@ -256,6 +259,7 @@ static void encode_fx_frame(struct fx_input input)
     const u32 n=LOAD(count),at=used;
     if (!LOAD(selected) || (n && LOAD(stop)) || z72_photo_powering_off()) {
         STORE(state,SAVE);
+        wake_worker();
         return;
     }
     struct frame frame={.stamp=stamp};
@@ -272,6 +276,7 @@ static void encode_fx_frame(struct fx_input input)
         STORE(fx_source,0u);
         if (error) {
             STORE(state,SAVE);
+            wake_worker();
             return;
         }
         /* jpeg_done runs after the last hardware read. The ISP may reuse
@@ -291,7 +296,9 @@ static void encode_fx_frame(struct fx_input input)
         last_seq=seq;
         STORE(count,n+1);
     }
-    STORE(state,error || LOAD(stop) || !advance_bank(n+1u) ? SAVE : ARMED);
+    u32 next_state=error || LOAD(stop) || !advance_bank(n+1u) ? SAVE : ARMED;
+    STORE(state,next_state);
+    if (next_state==SAVE) wake_worker();
 }
 
 static int valid_stream(u32 task)
@@ -315,6 +322,7 @@ static u32 graph(u32 event,u32 task,u32 c,u32 d)
             if (transition(ARMED,ENCODING)) {
                 error=2;
                 STORE(state,SAVE);
+                wake_worker();
             }
             goto forward;
         }
@@ -322,8 +330,10 @@ static u32 graph(u32 event,u32 task,u32 c,u32 d)
         if (!LOAD(ready_at)) STORE(ready_at,stamp ? stamp : 1u);
         if (!shooting || !transition(ARMED,ENCODING)) goto forward;
         u32 n=count;
-        if (!LOAD(selected) || (n && LOAD(stop)) || z72_photo_powering_off()) STORE(state,SAVE);
-        else {
+        if (!LOAD(selected) || (n && LOAD(stop)) || z72_photo_powering_off()) {
+            STORE(state,SAVE);
+            wake_worker();
+        } else {
             u32 at=used,seq=WORD(task+0x34);
             struct frame frame={.stamp=stamp};
             sample_exposure(&frame.exposure);
@@ -341,7 +351,9 @@ static u32 graph(u32 event,u32 task,u32 c,u32 d)
                 last_seq=seq;
                 STORE(count,n+1);
             }
-            STORE(state,error || LOAD(stop) || !advance_bank(n+1) ? SAVE : ARMED);
+            u32 next_state=error || LOAD(stop) || !advance_bank(n+1) ? SAVE : ARMED;
+            STORE(state,next_state);
+            if (next_state==SAVE) wake_worker();
         }
     }
 forward:
@@ -545,6 +557,7 @@ static void leave_mode(void)
 {
     STORE(selected,0);
     STORE(stop,1);
+    wake_worker();
 }
 
 static void worker(void *arg)
@@ -648,7 +661,10 @@ static void worker(void *arg)
             STORE(request,0);
             STORE(state,IDLE);
         }
-        wait_ms(LOAD(state)==IDLE ? 20 : 5);
+        u32 cur_state=LOAD(state);
+        u32 sleep_ms=cur_state==IDLE ?
+            ((!LOAD(selected) && !LOAD(request)) ? Z72_WAKE_FOREVER : 20u) : 5u;
+        z72_task_wake_wait(&worker_wake,sleep_ms);
     }
 }
 
@@ -660,6 +676,7 @@ static void begin(void)
     pressed_at=now();
     STORE(stop,0);
     STORE(request,1);
+    wake_worker();
 }
 
 static int shutter(u32 event)
@@ -667,6 +684,7 @@ static int shutter(u32 event)
     if (event==0x1022aa25u && LOAD(held)) {
         STORE(stop,1);
         STORE(held,0);
+        wake_worker();
         return 1;
     }
     if (event!=0x1022aa5du) return 0;
@@ -726,6 +744,7 @@ static int install_capture(void)
     static u32 control[8],descriptor[7];
     if (control[0]) return 0;
     const unsigned char *tmpl=z72_native_task_template();
+    z72_task_wake_init(&worker_wake);
     if (!tmpl || !z72_photo_capture_hooks_active() || !z72_shutter_input_install() ||
         z72_raw_input_install()!=Z72_INLINE_READY ||
         !z72_native_task_start(tmpl,(void *)descriptor,control,worker,1)) last_error=23;

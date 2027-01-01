@@ -6,6 +6,7 @@
 #include "card_slots.h"
 #include "shutter_input.h"
 #include "status_icons.h"
+#include "task_wake.h"
 
 #define WORD(a) (*(volatile z72_u32 *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -44,6 +45,8 @@ static volatile struct {
 #define SDK_MISSING 0x043a0084u
 static z72_u32 task_control[8];
 static _Alignas(4) unsigned char task_descriptor[28];
+static struct z72_task_wake worker_wake;
+static void wake_worker(void) { z72_task_wake_signal(&worker_wake); }
 static volatile z72_u32 enabled,half,half_latch,triggered,full_latch,control;
 static volatile z72_u32 sw1_af_held;
 static volatile z72_u32 enable_request; /* 0 none, 1 OFF, 2 ON pending. */
@@ -96,7 +99,6 @@ static _Alignas(64) z72_u32 peer_record[14],peer_headers[22],peer_extra[9];
 static char destination[128];
 
 static z72_u32 tick(void) { return CALL(0x1062e59du,z72_u32,void)(); }
-static void delay(z72_u32 ms) { CALL(0x103dc539u,void,z72_u32)(ms); }
 static z72_u32 pre_capture_ram(z72_u32 p,z72_u32 n)
 {
     return !(p&3u) && n<=0x4700000u && p>=0xb1800000u && p<=0xb5f00000u-n;
@@ -175,6 +177,7 @@ static z72_u32 card_stream_close(z72_u32 argument)
         }
         STORE(image_pending,2);
         __atomic_fetch_add(&card_image_count,1,__ATOMIC_ACQ_REL);
+        wake_worker();
         return 1;
     }
     return 0;
@@ -298,6 +301,7 @@ static void finish_card(z72_u32 result)
     if (result) io_result=result;
     __atomic_fetch_add(&card_finished,1,__ATOMIC_ACQ_REL);
     STORE(stream.progress,tick());
+    wake_worker();
 }
 
 static z72_u32 card_native_busy(void)
@@ -378,6 +382,9 @@ static int pre_capture_shutter(z72_u32 event,z72_u32 index)
         STORE(stock_shutter_sound,!consume);
         if (!consume) STORE(card_queue_cancelled,0);
     }
+    if (consume || LOAD(enabled) || LOAD(in_flight) || LOAD(control) ||
+        LOAD(cycle_done) || LOAD(release_pending) || LOAD(enable_request))
+        wake_worker();
     return consume;
 }
 
@@ -499,6 +506,10 @@ static z72_u32 commit_frames(void)
     if (!ring_enter()) return 0;
     if (store_plan[0]!=1) {
         if (!save_failures) ++save_failures;
+        for (z72_u32 j=store_plan[2];j<store_plan[1];++j)
+            ring_release_one(store_order[j]);
+        store_plan[1]=store_plan[2];
+        card_queue_cancel_expired();
         STORE(enabled,0);
 
         ring_leave(); return 1;
@@ -506,7 +517,13 @@ static z72_u32 commit_frames(void)
     for (z72_u32 i=store_plan[2];i<store_plan[1];++i) {
         z72_u32 slot=store_order[i];
         z72_u32 result=body_queue_save(slot);
-        if (result) { ++save_failures; break; }
+        if (result) {
+            ++save_failures;
+            for (z72_u32 j=i;j<store_plan[1];++j)
+                ring_release_one(store_order[j]);
+            store_plan[1]=store_plan[2];
+            break;
+        }
         ++store_plan[2];
         ring_release_one(slot);
     }
@@ -773,7 +790,7 @@ __attribute__((noinline)) static void worker_step(void)
     if (!LOAD(enabled)) {
         if (!card_ready || LOAD(enable_request)!=2) af_sdk_restore();
         finish_image_notice();
-        if (card_unmounted && LOAD(control) && !LOAD(cycle_done)) {
+        if (LOAD(control) && !LOAD(cycle_done)) {
             /* A failed submission can leave a generation without a native
              * request to retire it. The in-flight check above has drained. */
             card_queue_cancel_review();
@@ -891,11 +908,19 @@ __attribute__((noinline)) static void worker_step(void)
     STORE(stream.fault,0x10);
     STORE(enabled,0);
     STORE(full_pending,0);
-    if (result==0x1du) {
-        STORE(in_flight,0);
-        destination_phase=3;
-        restore_destination();
-    }
+    STORE(in_flight,0);
+    destination_phase=3;
+    restore_destination();
+}
+
+static int worker_idle(void)
+{
+    return !LOAD(enable_request) && !LOAD(in_flight) && !LOAD(control) &&
+        !LOAD(cycle_done) && !LOAD(half) && !LOAD(half_latch) &&
+        !LOAD(full_pending) && !LOAD(triggered) && !LOAD(release_pending) &&
+        !LOAD(image_pending) && !LOAD(pre_notice_pending) &&
+        !destination_phase && !LOAD(ring_bytes) && !LOAD(stream.phase) &&
+        (LOAD(enabled) || !LOAD(pre_capture_restore_mask));
 }
 
 static void worker(void *unused)
@@ -903,7 +928,9 @@ static void worker(void *unused)
     (void)unused;
     for (;;) {
         worker_step();
-        delay(50);
+        z72_u32 wait_ms=50u;
+        if (worker_idle()) wait_ms=card_unmounted ? 500u : Z72_WAKE_FOREVER;
+        z72_task_wake_wait(&worker_wake,wait_ms);
     }
 }
 z72_u32 pre_capture_switch_on(void)
@@ -919,6 +946,7 @@ static int pre_capture_review_update(void)
         jpeg_menu_status=pre_capture_switch_on();
         pre_capture_refresh_menu();
     }
+    if (card_unmounted) wake_worker();
     if (!active && !LOAD(card_queue_cancelled) && !LOAD(review_kind)) return 0;
     if (!active) discard_review();
     /* Native 104e6cb4 consumes this pending review RPC before its display
@@ -964,6 +992,7 @@ static void pre_capture_install(void)
     for (z72_u32 i=0;i<28;++i) task_descriptor[i]=original[i];
     task_descriptor[0]=1; *(z72_u32 *)(task_descriptor+8)=16384;
     *(unsigned short *)(task_descriptor+26)=0;
+    z72_task_wake_init(&worker_wake);
     CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task_control,worker,task_descriptor);
     if ((int)task_control[0]<=0) return;
     __asm__ volatile("dmb sy" ::: "memory");
@@ -986,6 +1015,7 @@ void pre_capture_request_switch(int on)
         STORE(enable_request,1);
         STORE(enabled,0); STORE(triggered,0); STORE(full_pending,0);
     }
+    wake_worker();
 }
 
 int pre_capture_config_busy(void)

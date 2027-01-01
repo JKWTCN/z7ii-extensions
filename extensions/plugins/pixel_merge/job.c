@@ -5,6 +5,7 @@
 #include "import.h"
 #include "link.h"
 #include "native_task.h"
+#include "task_wake.h"
 #include "photo_capture_state.h"
 #include "photo_capture_hooks.h"
 #include "pixel_merge.h"
@@ -29,6 +30,8 @@ static struct merge_group selected_group;
 static unsigned output_format;
 static _Alignas(64) ps_assist assist;
 static int helper_started;
+static struct z72_task_wake worker_wake,watcher_wake,helper_wake;
+static void wake_helper_cb(void *ctx) { z72_task_wake_signal(ctx); }
 #ifdef Z72_PIXEL_MERGE_PEER
 static unsigned last_format,last_frames,last_elapsed_ms;
 
@@ -120,9 +123,9 @@ static void show_earlier(void)
     const unsigned stopped=(unsigned)merge_stop_requested();
     struct merge_import_total sum={0,!stopped,0,stopped};
     if (settled && !stopped) {
-        STORE(assist.state,helper_started ? PS_IDLE : PS_ASLEEP);
+        ps_assist_set_state(&assist,helper_started ? PS_IDLE : PS_ASLEEP);
         sum=merge_import_all(merge_stop_requested,show_progress,helper_started ? proxy_parallel : 0);
-        STORE(assist.state,PS_ASLEEP);
+        ps_assist_set_state(&assist,PS_ASLEEP);
     }
     STORE(job.used,sum.shown);
     STORE(job.frames,sum.total);
@@ -154,7 +157,7 @@ static void merge_worker(void *arg)
             while (merge_link_busy()) merge_sleep(20);
             unsigned result=merge_write_image(selected_group.ids,selected_group.count,merge_stop_requested,
                                               &ca,&used,output_format,progress,helper_started ? &assist : 0);
-            STORE(assist.state,PS_ASLEEP);
+            ps_assist_set_state(&assist,PS_ASLEEP);
             STORE(job.ca,ca);
             STORE(job.used,used);
             STORE(job.frames,selected_group.count);
@@ -165,19 +168,20 @@ static void merge_worker(void *arg)
             /* The job stays in MERGE_WRITING, so the shutter stays held. Cancelling now
              * only skips the proxy. */
             if (!result) {
-                STORE(assist.state,helper_started ? PS_IDLE : PS_ASLEEP);
+                ps_assist_set_state(&assist,helper_started ? PS_IDLE : PS_ASLEEP);
                 merge_proxy_save(merge_stop_requested,proxy_progress,
                                  helper_started ? proxy_parallel : 0);
-                STORE(assist.state,PS_ASLEEP);
+                ps_assist_set_state(&assist,PS_ASLEEP);
                 STORE(job.percent,100);
             }
         } else if (state==MERGE_SETTLING) {
             show_earlier();
         } else {
-            merge_sleep(50);
+            z72_task_wake_wait(&worker_wake,Z72_WAKE_FOREVER);
             continue;
         }
         STORE(job.state,MERGE_IDLE);
+        z72_task_wake_signal(&watcher_wake);
     }
 }
 
@@ -201,8 +205,9 @@ static void menu_watcher(void *arg)
                 last_refresh=now;
             }
         }
-        merge_menu_wake();
-        merge_sleep(100);
+        int pending=merge_menu_wake();
+        z72_task_wake_wait(&watcher_wake,
+            (state==MERGE_IDLE && !pending) ? Z72_WAKE_FOREVER : 100u);
     }
 }
 
@@ -212,8 +217,13 @@ static void merge_helper(void *arg)
 {
     (void)arg;
     for (;;) {
-        ps_assist_try(&assist);
-        merge_sleep(ps_assist_state(&assist)==PS_ASLEEP ? 100 : 1);
+        if (ps_assist_try(&assist)) continue;
+        unsigned state=ps_assist_state(&assist);
+        if (state==PS_READY) continue;
+        if ((int)__atomic_load_n(&helper_wake.event,__ATOMIC_ACQUIRE)>0)
+            z72_task_wake_wait(&helper_wake,Z72_WAKE_FOREVER);
+        else
+            merge_sleep(state==PS_ASLEEP ? 100u : 1u);
     }
 }
 
@@ -224,6 +234,11 @@ static int start_tasks(void)
     static z72_u32 controls[3][8];
     if (!attempted) {
         attempted=1;
+        z72_task_wake_init(&worker_wake);
+        z72_task_wake_init(&watcher_wake);
+        z72_task_wake_init(&helper_wake);
+        assist.wake=wake_helper_cb;
+        assist.wake_ctx=&helper_wake;
         const unsigned char *original=z72_native_task_template();
         started=original && z72_native_task_start(original,descriptors[0],controls[0],menu_watcher,1) &&
             z72_native_task_start(original,descriptors[1],controls[1],merge_worker,2);
@@ -248,15 +263,22 @@ int merge_reserve(void)
                                      __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
     STORE(job.cancel,0);
     STORE(job.percent,0);
+    z72_task_wake_signal(&watcher_wake);
     return 1;
 }
 
-void merge_unreserve(void) { STORE(job.state,MERGE_IDLE); }
+void merge_unreserve(void)
+{
+    STORE(job.state,MERGE_IDLE);
+    z72_task_wake_signal(&watcher_wake);
+}
 
 void merge_scan(struct merge_gallery *gallery)
 {
     scan_gallery=gallery;
     STORE(job.state,MERGE_SCANNING);
+    z72_task_wake_signal(&worker_wake);
+    z72_task_wake_signal(&watcher_wake);
 }
 
 void merge_output(const struct merge_group *group,unsigned format)
@@ -268,6 +290,8 @@ void merge_output(const struct merge_group *group,unsigned format)
     STORE(job.used,0);
     STORE(job.frames,0);
     STORE(job.state,MERGE_WRITING);
+    z72_task_wake_signal(&worker_wake);
+    z72_task_wake_signal(&watcher_wake);
 }
 
 void merge_show_earlier(void)
@@ -277,9 +301,15 @@ void merge_show_earlier(void)
     STORE(job.used,0);
     STORE(job.frames,0);
     STORE(job.state,MERGE_SETTLING);
+    z72_task_wake_signal(&worker_wake);
+    z72_task_wake_signal(&watcher_wake);
 }
 
-void merge_set_cancel(int cancel) { STORE(job.cancel,(unsigned)cancel); }
+void merge_set_cancel(int cancel)
+{
+    STORE(job.cancel,(unsigned)cancel);
+    z72_task_wake_signal(&watcher_wake);
+}
 
 struct merge_status merge_get_status(void)
 {

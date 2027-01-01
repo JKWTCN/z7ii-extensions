@@ -50,7 +50,7 @@ static struct {
     struct merge_nefx nefx;
     struct merge_jpeg *jpeg;
     struct merge_post_buffer *buffer;
-    unsigned encoded;
+    unsigned encoded,encoded_limit;
     int quad;                /* This strip is accumulated four frames at a time. */
     unsigned frames,failed;
     unsigned rows;           /* output rows delivered so far */
@@ -86,7 +86,8 @@ static int merge_write(int file,const void *data,unsigned bytes)
 {
     (void)file;
     struct merge_post_buffer *buffer=post.buffer;
-    if (bytes>buffer->config.encoded_bytes-post.encoded) return 0;
+    unsigned limit=post.encoded_limit ? post.encoded_limit : buffer->config.encoded_bytes;
+    if (post.encoded>limit || bytes>limit-post.encoded) return 0;
     ps_copy(merge_post_encoded(buffer)+post.encoded,data,bytes);
     post.encoded+=bytes;
     return 1;
@@ -261,15 +262,26 @@ static void post_finish_row(unsigned row,unsigned lane)
 static struct merge_jpeg post_jpeg_right;
 static unsigned post_right_bytes;
 
+static unsigned post_right_worst(unsigned width)
+{
+    return ((width>>5)*MERGE_JPEG_RAW_MCU_MAX+63u)&~63u;
+}
+
 static unsigned char *post_right_data(void)
 {
     /* At the end of the encoded area. The left half and the joined stream stay below. */
-    unsigned worst=((strip.width>>5)*MERGE_JPEG_RAW_MCU_MAX+63u)&~63u;
+    unsigned worst=post_right_worst(strip.width);
     return merge_post_encoded(post.buffer)+strip.config->encoded_bytes-worst;
 }
 
 static void post_right_flush(void)
 {
+    unsigned worst=post_right_worst(strip.width);
+    if (post_right_bytes>worst || post_jpeg_right.used>worst-post_right_bytes) {
+        __atomic_store_n(&post.failed,1,__ATOMIC_RELEASE);
+        post_jpeg_right.used=0;
+        return;
+    }
     ps_copy(post_right_data()+post_right_bytes,post_jpeg_right.buffer,post_jpeg_right.used);
     post_right_bytes+=post_jpeg_right.used;
     post_jpeg_right.used=0;
@@ -288,7 +300,8 @@ static __attribute__((noinline)) void post_jpeg_left(void)
     struct merge_jpeg *jpeg=post.jpeg;
     for (unsigned x=0;x<strip.stride/2;x+=16*3) {
         merge_jpeg_mcu(jpeg,jpeg->rgb+x,strip.stride);
-        if (jpeg->used>MERGE_JPEG_BUFFER-MERGE_JPEG_MCU_MAX && !merge_jpeg_flush(0,jpeg)) post.failed=1;
+        if (jpeg->used>MERGE_JPEG_BUFFER-MERGE_JPEG_MCU_MAX && !merge_jpeg_flush(0,jpeg))
+            __atomic_store_n(&post.failed,1,__ATOMIC_RELEASE);
     }
 }
 
@@ -332,6 +345,10 @@ static int post_jpeg_strip(void)
 {
     struct merge_jpeg *jpeg=post.jpeg;
     _Static_assert(MERGE_WIDTH%32==0,"Both halves hold whole MCUs");
+    unsigned worst=post_right_worst(strip.width);
+    if (worst>=strip.config->encoded_bytes) return 0;
+    /* Reserve the trailing right-half scratch bytes until post_jpeg_join() finishes reading them. */
+    post.encoded_limit=strip.config->encoded_bytes-worst;
     for (strip.done=0;strip.done<strip.rows;) {
         unsigned take=MERGE_JPEG_ROWS-jpeg->rows;
         if (take>strip.rows-strip.done) take=strip.rows-strip.done;
@@ -339,10 +356,15 @@ static int post_jpeg_strip(void)
         strip.done+=take;
         jpeg->rows+=take;
         if (jpeg->rows<MERGE_JPEG_ROWS) break;
+        __atomic_store_n(&post.failed,0,__ATOMIC_RELEASE);
         post_parallel(post_jpeg_half,2);
-        if (post.failed || !post_jpeg_join()) return 0;
+        if (__atomic_load_n(&post.failed,__ATOMIC_ACQUIRE) || !post_jpeg_join()) {
+            post.encoded_limit=strip.config->encoded_bytes;
+            return 0;
+        }
         jpeg->rows=0;
     }
+    post.encoded_limit=strip.config->encoded_bytes;
     return merge_jpeg_flush(0,jpeg);
 }
 
@@ -388,7 +410,8 @@ static unsigned post_init(struct merge_post_buffer *buffer)
         if (post.jpeg->width!=MERGE_WIDTH*c->scale || post.jpeg->rows || post.jpeg->used)
             return 0;
         /* The right half needs its worst case beside the worst case of the left half. */
-        if (c->encoded_bytes<(MERGE_WIDTH*c->scale>>4)*MERGE_JPEG_MCU_MAX+MERGE_JPEG_BUFFER) return 0;
+        if (c->encoded_bytes<(width>>4)*MERGE_JPEG_MCU_MAX+MERGE_JPEG_BUFFER+post_right_worst(width))
+            return 0;
         ps_copy(&post_jpeg_right,post.jpeg,offsetof(struct merge_jpeg,buffer));
     }
     return 1;
@@ -541,6 +564,7 @@ unsigned merge_post_slave_work(struct merge_post_buffer *buffer,unsigned bytes)
     if (action==MERGE_POST_INIT) return post_init(buffer);
     if (post.buffer!=buffer) return 0;
     post.encoded=0;
+    post.encoded_limit=c->encoded_bytes;
     buffer->reply.bytes=buffer->reply.rows=buffer->reply.pushed=0;
     if (action==MERGE_POST_LINK) {
         buffer->reply.pushed=post_link(buffer);

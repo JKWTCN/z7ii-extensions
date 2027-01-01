@@ -14,6 +14,30 @@ static u32 series_status(void) { return LOAD(series_on) ? 0xd2u : 0xd1u; }
 static void load_series(void)
 {
     STORE(series_on,z72_feature_active(open_gate) && extension_settings_select(&series_config)==1);
+    if (extension_settings_select(&silent_backup)==1) {
+        restore_silent=1;
+        STORE(silent_restore_pending,1);
+    }
+}
+
+static void restore_boot_silent(void)
+{
+    if (!LOAD(silent_restore_pending) || LOAD(enabled) || LOAD(state)!=IDLE ||
+        z72_photo_powering_off() || !z72_photo_capture_idle()) return;
+    u32 tick=CALL(0x1062e59du,u32,void)();
+    if (silent_retry_after && (int)(tick-silent_retry_after)<0) return;
+    if (z72_photo_property(Z72_PHOTO_SILENT)==1 &&
+        !z72_photo_set_property(Z72_PHOTO_SILENT,0)) {
+        silent_retry_after=tick+1000u;
+        return;
+    }
+    if (!extension_settings_save(&silent_backup,0)) {
+        silent_retry_after=tick+1000u;
+        return;
+    }
+    restore_silent=0;
+    STORE(silent_restore_pending,0);
+    silent_retry_after=0;
 }
 
 static void install(void)
@@ -40,6 +64,7 @@ static u32 save_series(u32 value)
     }
     if (ok) {
         if (!value) {
+            if (restore_silent || LOAD(silent_restore_pending)) clear_silent_backup();
             restore_silent=0;
             STORE(enabled,0);
             leave_mode();
@@ -91,5 +116,6 @@ static const struct z72_feature_setup series_menu={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_c_series_switch={
-    .setup=&series_menu,.load_settings=load_series
+    .setup=&series_menu,.load_settings=load_series,
+    .after_live=restore_boot_silent,.after_live_idle=restore_boot_silent
 };

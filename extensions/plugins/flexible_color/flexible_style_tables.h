@@ -65,18 +65,32 @@ static inline int z72_style_ram(uintptr_t address, size_t size)
 
 static inline void z72_style_copy(void *destination, const void *source, size_t size)
 {
-    volatile uint8_t *out = (volatile uint8_t *)destination;
-    const volatile uint8_t *in = (const volatile uint8_t *)source;
+    uint8_t *out = (uint8_t *)destination;
+    const uint8_t *in = (const uint8_t *)source;
     if (!(((uintptr_t)out | (uintptr_t)in) & 3u)) {
+#if defined(__arm__)
+        size_t chunks = size >> 4;
+        if (chunks) {
+            __asm__ volatile(
+                "1: ldmia %1!, {r2-r5}\n"
+                "stmia %0!, {r2-r5}\n"
+                "subs %2, %2, #1\n"
+                "bne 1b"
+                : "+&r"(out), "+&r"(in), "+&r"(chunks)
+                : : "r2", "r3", "r4", "r5", "cc", "memory");
+            size &= 15u;
+        }
+#endif
         typedef uint32_t __attribute__((may_alias)) copy_word;
-        volatile copy_word *to = (volatile copy_word *)out;
-        const volatile copy_word *from = (const volatile copy_word *)in;
+        copy_word *to = (copy_word *)out;
+        const copy_word *from = (const copy_word *)in;
         size_t words = size / sizeof(copy_word);
         for (size_t i = 0; i < words; ++i)
             to[i] = from[i];
-        out += words * sizeof(copy_word);
-        in += words * sizeof(copy_word);
-        size %= sizeof(copy_word);
+        size_t done = words * sizeof(copy_word);
+        out += done;
+        in += done;
+        size -= done;
     }
     for (size_t i = 0; i < size; ++i)
         out[i] = in[i];

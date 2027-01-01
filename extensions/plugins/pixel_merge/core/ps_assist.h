@@ -37,6 +37,8 @@ typedef struct ps_assist {
     void *ctx;
     unsigned a, b;
     ps_trial *trial;             /* optional, only accessed by the producer */
+    void (*wake)(void *);        /* optional helper wake callback */
+    void *wake_ctx;
 } ps_assist;
 
 enum { PS_ASLEEP, PS_IDLE, PS_READY, PS_RUNNING };
@@ -44,6 +46,12 @@ enum { PS_ASLEEP, PS_IDLE, PS_READY, PS_RUNNING };
 static inline unsigned ps_assist_state(const ps_assist *q)
 {
     return __atomic_load_n(&q->state, __ATOMIC_ACQUIRE);
+}
+
+static inline void ps_assist_set_state(ps_assist *q, unsigned next)
+{
+    __atomic_store_n(&q->state, next, __ATOMIC_RELEASE);
+    if (next != PS_ASLEEP && q->wake) q->wake(q->wake_ctx);
 }
 
 static inline void ps_assist_offer(ps_assist *q, void (*run)(void *, unsigned, unsigned),
@@ -54,6 +62,7 @@ static inline void ps_assist_offer(ps_assist *q, void (*run)(void *, unsigned, u
     q->a = a;
     q->b = b;
     __atomic_store_n(&q->state, PS_READY, __ATOMIC_RELEASE);
+    if (q->wake) q->wake(q->wake_ctx);
 }
 
 /* The producer can always reclaim a pending offer without waiting. */

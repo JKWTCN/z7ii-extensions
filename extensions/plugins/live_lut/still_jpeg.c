@@ -98,7 +98,7 @@ static int decode(u32 descriptor,struct surface *surface)
     /* Cached padding belongs to the same image but cache lines cannot
      * straddle this image and a different writer. */
     if (cached_y<0 || cached_uv<0 || overlap(y,y_size,uv,uv_size) ||
-        (cached_y && (pitch_y&31u)) || (cached_uv && (pitch_uv&31u))) return 0;
+        (cached_y && (pitch_y&63u)) || (cached_uv && (pitch_uv&63u))) return 0;
     *surface=(struct surface){y,uv,pitch_y,pitch_uv,width,height,cached_y,cached_uv,
                               {0,0,0,FILM_GRAIN_FINE,FILM_GRAIN_BIAS_DEFAULT}};
     return 1;
@@ -159,7 +159,11 @@ void z72_jpeg_reserve(void)
             reserve_columns();
             shared.allocation.address=addr;
             int id=CALL(0x1003bc3cu,int,const void *)(&warm_task);
-            if(id>0) CALL(0x1003c2f0u,int,int,u32)(id,0);
+            if(id>0) {
+                z72_slave_wake_register_lut(id);
+                if(CALL(0x1003c2f0u,int,int,u32)(id,0)<0)
+                    z72_slave_wake_register_lut(0);
+            }
             break;
         }
         CALL(0x10069e07u,void,void *)(owner);
@@ -173,7 +177,7 @@ static u32 capture_direct;
 /* Serialize the idle reaper and the JPEG owner, never lock out native
  * JPEG dispatch. A frame racing retirement can use the compressed path. */
 /* Both slave cores share the C 1.70 48 MHz physical counter. */
-enum { HEARTBEAT_TIMEOUT_TICKS=48000000u };
+enum { HEARTBEAT_TIMEOUT_TICKS=2u*48000000u };
 static u32 lease_guard,last_beat,heartbeat_tick;
 
 static u32 heartbeat_now(void)
@@ -267,6 +271,29 @@ static int still_selected(void)
     return shared.control.enabled!=0;
 }
 
+static void warm_wait(u32 delay_ticks)
+{
+    int armed=z72_slave_wake_armed();
+    if(loan.lease) {
+        if(armed && CALL(0x1003edd0u,int,int)(200)>=0) return;
+        CALL(0x10036009u,int,u32)(100);
+        return;
+    }
+    if(delay_ticks) {
+        u32 ms=delay_ticks*25u;
+        if(armed && CALL(0x1003edd0u,int,int)((int)ms)>=0) return;
+        CALL(0x10036009u,int,u32)(ms);
+        return;
+    }
+    if(__atomic_load_n(&processing,__ATOMIC_ACQUIRE)) {
+        if(armed && CALL(0x1003edd0u,int,int)(50)>=0) return;
+        CALL(0x10036009u,int,u32)(50);
+        return;
+    }
+    if(armed && CALL(0x1003edd0u,int,int)(-1)>=0) return;
+    CALL(0x10036009u,int,u32)(50);
+}
+
 /* This task has its own stack and never borrows the AF worker for
  * decoding. Announce ownership before rechecking the control line so
  * the master cannot upload another selection while this task reads. */
@@ -274,54 +301,56 @@ static void warm_worker(void)
 {
     u32 generation=0,attempts=0,delay=0;
     for(;;) {
-        CALL(0x10036009u,int,u32)(25);
-        check_lease_owner();
-        z72_slave_peer_invalidate(&shared.stream,sizeof(shared.stream));
-        u32 ticket=shared.stream.ticket;
-        if(ticket) {
-            if(ticket==shared.ack.ticket || loan.lease ||
-               __atomic_exchange_n(&lease_guard,1,__ATOMIC_ACQUIRE)) continue;
-            raw_ticket=ticket;
+        do {
+            check_lease_owner();
+            z72_slave_peer_invalidate(&shared.stream,sizeof(shared.stream));
+            u32 ticket=shared.stream.ticket;
+            if(ticket) {
+                if(ticket==shared.ack.ticket || loan.lease ||
+                   __atomic_exchange_n(&lease_guard,1,__ATOMIC_ACQUIRE)) break;
+                raw_ticket=ticket;
+                shared.resident.held=1;
+                z72_slave_peer_clean(&shared.resident,sizeof(shared.resident));
+                if(raw_live()) direct_begin(0,RAW_BYTES,raw_live);
+                heartbeat_tick=heartbeat_now();
+                publish_lease();
+                raw_finish(direct_state==9);
+                __atomic_store_n(&lease_guard,0,__ATOMIC_RELEASE);
+                break;
+            }
+            if(!still_selected() || shared.control.bytes==RAW_BYTES) { generation=0; break; }
+            if(generation!=shared.control.generation) {
+                generation=shared.control.generation;
+                attempts=delay=0;
+            }
+            if(__atomic_load_n(&direct_ready,__ATOMIC_ACQUIRE)) {
+                attempts=delay=0;
+                break;
+            }
+            if(attempts>=4 || __atomic_load_n(&processing,__ATOMIC_ACQUIRE)) break;
+            z72_slave_peer_invalidate(&shared.heartbeat,4);
+            if(!shared.heartbeat || __atomic_exchange_n(&lease_guard,1,__ATOMIC_ACQUIRE)) break;
+            if(shared.resident.release_cause==3 && shared.heartbeat==last_beat) {
+                __atomic_store_n(&lease_guard,0,__ATOMIC_RELEASE);
+                break;
+            }
             shared.resident.held=1;
             z72_slave_peer_clean(&shared.resident,sizeof(shared.resident));
-            if(raw_live()) direct_begin(0,RAW_BYTES,raw_live);
-            heartbeat_tick=heartbeat_now();
+            if(still_selected() && shared.control.bytes!=RAW_BYTES && !loan.lease && !__atomic_load_n(&processing,__ATOMIC_ACQUIRE)) {
+                /* A transient pool miss or cancelled build must not disable
+                 * warming for the rest of this selection. */
+                ++attempts;
+                delay=10u*attempts;
+                z72_slave_peer_invalidate(jpeg_table,shared.control.bytes);
+                raw_ticket=0;
+                direct_begin(jpeg_table,shared.control.bytes,still_selected);
+                heartbeat_tick=heartbeat_now();
+            }
             publish_lease();
-            raw_finish(direct_state==9);
             __atomic_store_n(&lease_guard,0,__ATOMIC_RELEASE);
-            continue;
-        }
-        if(!still_selected() || shared.control.bytes==RAW_BYTES) { generation=0; continue; }
-        if(generation!=shared.control.generation) {
-            generation=shared.control.generation;
-            attempts=delay=0;
-        }
-        if(__atomic_load_n(&direct_ready,__ATOMIC_ACQUIRE)) {
-            attempts=delay=0;
-            continue;
-        }
-        if(delay) { --delay; continue; }
-        if(attempts>=4 || __atomic_load_n(&processing,__ATOMIC_ACQUIRE)) continue;
-        z72_slave_peer_invalidate(&shared.heartbeat,4);
-        if(!shared.heartbeat || __atomic_exchange_n(&lease_guard,1,__ATOMIC_ACQUIRE)) continue;
-        if(shared.resident.release_cause==3 && shared.heartbeat==last_beat) {
-            __atomic_store_n(&lease_guard,0,__ATOMIC_RELEASE);
-            continue;
-        }
-        shared.resident.held=1;
-        z72_slave_peer_clean(&shared.resident,sizeof(shared.resident));
-        if(still_selected() && shared.control.bytes!=RAW_BYTES && !loan.lease && !__atomic_load_n(&processing,__ATOMIC_ACQUIRE)) {
-            /* A transient pool miss or cancelled build must not disable
-             * warming for the rest of this selection. */
-            ++attempts;
-            delay=10u*attempts;
-            z72_slave_peer_invalidate(jpeg_table,shared.control.bytes);
-            raw_ticket=0;
-            direct_begin(jpeg_table,shared.control.bytes,still_selected);
-            heartbeat_tick=heartbeat_now();
-        }
-        publish_lease();
-        __atomic_store_n(&lease_guard,0,__ATOMIC_RELEASE);
+        } while(0);
+        warm_wait(delay);
+        delay=0;
     }
 }
 
@@ -416,8 +445,8 @@ static void transfer_tile(const struct surface *s,u32 first,int commit,unsigned 
             unsigned char *row=tile+i*s->width;
             unsigned char *y=(void *)(s->y+(first+i)*s->pitch_y);
             unsigned char *uv=(void *)(s->uv+(first+i)*s->pitch_uv);
-            if(s->cached_y) z72_slave_peer_invalidate(y,s->width);
-            if(chroma && s->cached_uv) z72_slave_peer_invalidate(uv,s->width);
+            if(s->cached_y) z72_slave_peer_clean_invalidate(y,s->width);
+            if(chroma && s->cached_uv) z72_slave_peer_clean_invalidate(uv,s->width);
             if(commit) {
                 copy_line(y,row,s->width);
                 if(chroma) copy_line(uv,row+plane,s->width);
@@ -431,11 +460,13 @@ static void transfer_tile(const struct surface *s,u32 first,int commit,unsigned 
     }
     if(!commit && lane) {
         if(!moved) full_tile_sync(tile,bytes,1);
-        lane->job.width=s->width;
-        lane->job.rows=rows;
-        lane->job.weight=capture_weight;
+        lane->job.width=(uint16_t)s->width;
+        lane->job.rows=(uint16_t)rows;
+        lane->job.weight=(uint16_t)capture_weight;
+        lane->job.reserved=0;
         lane->job.grain=film_grain_offset(s->grain,first);
-        ++lane->job.serial;
+        __asm__ volatile("dmb sy" ::: "memory");
+        __atomic_store_n(&lane->job.serial,lane->job.serial+1u,__ATOMIC_RELEASE);
         z72_slave_peer_clean(&lane->job,sizeof(lane->job));
     }
 }
@@ -460,7 +491,8 @@ static void adapt_columns(const struct surface *s)
        s->width<4096 || s->height<256) return;
     for(unsigned i=0;i<2;++i)
         if(__atomic_load_n(&shared.helper[i].value,__ATOMIC_ACQUIRE)!=IDLE) return;
-    for(unsigned i=0;i<65536;++i) ((volatile unsigned *)frequency)[i]=0;
+    extern void __aeabi_memclr4(void *,uint32_t);
+    __aeabi_memclr4(frequency,sizeof(frequency));
     /* Stagger the horizontal phase between sampled lines. Read from
      * the untouched main UV plane, before any DMA or worker dispatch. */
     for(unsigned y=8;y<s->height;y+=16) {
@@ -732,7 +764,7 @@ static void grade_grain_rows(const struct surface *s,u32 first,u32 count)
         unsigned char *original=(void *)address;
         unsigned char *pixels=alias ? (void *)alias : original;
         if(alias) full_tile_sync(pixels,s->width,0);
-        else if(s->cached_y) z72_slave_peer_invalidate(pixels,s->width);
+        else if(s->cached_y) z72_slave_peer_clean_invalidate(pixels,s->width);
         /* Keep per-pixel loads in cache even when the stock surface
          * is uncached and a temporary alias could not be mapped. */
         if(!alias && s->cached_y!=1) {
@@ -741,7 +773,7 @@ static void grade_grain_rows(const struct surface *s,u32 first,u32 count)
         }
         film_grain_row(pixels,s->width,film_grain_offset(s->grain,row));
         if(pixels==capture_rows.data) copy_line(original,pixels,s->width);
-        if(alias) full_tile_sync(pixels,s->width,1);
+        if(alias) z72_slave_peer_clean_invalidate(pixels,s->width);
         else if(s->cached_y) z72_slave_peer_clean(original,s->width);
     }
     __asm__ volatile("dsb sy" ::: "memory");
@@ -749,8 +781,12 @@ static void grade_grain_rows(const struct surface *s,u32 first,u32 count)
 
 static void apply_glow(const struct surface *s,struct glow_settings glow)
 {
-    film_glow_apply(&glow_field,(void *)s->y,s->width,s->height,s->pitch_y,s->cached_y,glow,
-                    capture_rows.data,copy_line,z72_slave_peer_invalidate,z72_slave_peer_clean);
+    u32 alias=mapped_surface==s ? plane_alias(s->y,s->pitch_y*s->height) : 0;
+    unsigned char *pixels=alias ? (void *)alias : (void *)s->y;
+    int cached=alias ? 1 : s->cached_y;
+    film_glow_apply(&glow_field,pixels,s->width,s->height,s->pitch_y,cached,glow,
+                    capture_rows.data,copy_line,z72_slave_peer_clean_invalidate,
+                    alias ? z72_slave_peer_clean_invalidate : z72_slave_peer_clean);
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
@@ -793,6 +829,7 @@ static int grade_lut_surfaces(struct surface *surfaces,u32 count,u32 sequence,st
         shared.busy=grain ? LUT_COMBINED_GRADING : LUT_GLOW_COMBINED_GRADING;
         z72_slave_peer_clean(&shared.busy,4);
     }
+    wbwa_begin(&surfaces[0],1);
     if(glow.mode) apply_glow(&surfaces[0],glow);
     u32 core=core_id();
     static u32 generation,fallback_generation;
@@ -813,7 +850,6 @@ static int grade_lut_surfaces(struct surface *surfaces,u32 count,u32 sequence,st
     }
     dma_check();
     if(!__atomic_load_n(&direct_ready,__ATOMIC_ACQUIRE)) adapt_columns(&surfaces[0]);
-    wbwa_begin(&surfaces[0],1);
     grade_parallel(&surfaces[0],count);
     wbwa_release();
     for (u32 index=1;index<count;++index) {
@@ -879,14 +915,15 @@ static enum lut_jpeg_gate grade_capture(u32 request,u32 level,u32 size,u32 bias,
         capture_weight=0;
         shared.busy=level ? LUT_FILM_GRADING : LUT_GLOW_GRADING;
         z72_slave_peer_clean(&shared.busy,4);
-        if(glow.mode) apply_glow(&surfaces[0],glow);
-        if(!level) return LUT_JPEG_GRADED;
-        if(surfaces[0].height>=2*HELPER_ROWS && !(surfaces[0].width&3u)) {
-            start_helper(core_id());
-            dma_check();
-        }
         wbwa_begin(&surfaces[0],0);
-        grade_parallel(&surfaces[0],1);
+        if(glow.mode) apply_glow(&surfaces[0],glow);
+        if(level) {
+            if(surfaces[0].height>=2*HELPER_ROWS && !(surfaces[0].width&3u)) {
+                start_helper(core_id());
+                dma_check();
+            }
+            grade_parallel(&surfaces[0],1);
+        }
         wbwa_release();
     }
     return LUT_JPEG_GRADED;

@@ -2,6 +2,7 @@
 /* C 1.70. The adjustment app and photo i-menu share the release value
  * table (0x2e), but use different scene IDs and display descriptors. */
 #include "feature_labels.h"
+#include "extension_settings.h"
 #include "icons.h"
 #include "live_draw.h"
 #include "display_state.h"
@@ -294,7 +295,21 @@ static u32 release_init(void)
 }
 
 /* The release choice outlives each burst, including playback and C-to-C changes. */
-static u32 restore_silent;
+static u32 restore_silent,silent_restore_pending,silent_retry_after;
+static int silent_backup_valid(u32 value) { return value<=1; }
+static struct extension_settings_file silent_backup=
+    Z72_EXTENSION_SETTINGS("CSILENT",0x314c5343u,silent_backup_valid);
+
+static void clear_silent_backup(void)
+{
+    if (extension_settings_save(&silent_backup,0)) {
+        restore_silent=0;
+        STORE(silent_restore_pending,0);
+        silent_retry_after=0;
+    } else {
+        STORE(silent_restore_pending,1);
+    }
+}
 
 static int choose_release(u32 index)
 {
@@ -306,18 +321,28 @@ static int choose_release(u32 index)
             if (z72_photo_property(Z72_PHOTO_BRACKETING_TYPE)==Z72_PHOTO_FLASH_BRACKETING &&
                 (z72_photo_property(Z72_PHOTO_BRACKETING_COUNT) ||
                  z72_photo_property(Z72_PHOTO_BRACKETING_PROGRAM))) return 0;
+            /* Persist intent before toggling Silent so a power-off in C mode
+             * never strands Silent Photography ON at next boot. */
+            int backed=extension_settings_save(&silent_backup,1);
             if (!z72_photo_set_property(Z72_PHOTO_SILENT,1)) {
                 if (z72_photo_property(Z72_PHOTO_SILENT)==1)
                     z72_photo_set_property(Z72_PHOTO_SILENT,0);
+                if (backed) extension_settings_save(&silent_backup,0);
                 return 0;
             }
             restore_silent=1;
+            STORE(silent_restore_pending,0);
+        } else if (LOAD(silent_restore_pending)) {
+            restore_silent=1;
+            STORE(silent_restore_pending,0);
         }
         STORE(enabled,index-FIRST_C+1);
         STORE(selected,1);
+        wake_worker();
     } else {
         if (restore_silent && z72_photo_property(Z72_PHOTO_SILENT)==1 &&
             !z72_photo_set_property(Z72_PHOTO_SILENT,0)) return 0;
+        if (restore_silent || LOAD(silent_restore_pending)) clear_silent_backup();
         restore_silent=0;
         STORE(enabled,0);
         leave_mode();

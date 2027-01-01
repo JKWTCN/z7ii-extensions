@@ -45,8 +45,7 @@ static z72_u32 body_queue_save(z72_u32 slot)
         z72_u32 job=body_pre_jobs[slot][media];
         if (!job) continue;
         --job;
-        STORE(card_queue_frames[job].discard,0); /* The ID may now be opened. */
-        z72_u32 result=store_native(slot,card_jobs[job][3]);
+        z72_u32 result=store_native(slot,card_jobs[job][3],&card_queue_frames[job].discard);
         if (result) return result;
     }
     return 0;
