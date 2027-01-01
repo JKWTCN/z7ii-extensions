@@ -77,7 +77,7 @@ C 1.70 的菜单图片表原有 5604 项。项数过多时，在取景中用 i �
 - 自定义设定中的扩展项不能加入[我的菜单](my-menu.md)。
 - 「我的菜单」中的原厂自定义设定项目仍显示原厂编号。
 - 扩展项第一页以下的子页面使用设定菜单样式的标题，不显示编号。
-- 图片表位置有限。一次开机中用过 7 种合成数值（含 `32`）后，其他合成数值显示为短文字。
+- 图片表位置有限。全部功能开启时，一次开机中用过 7 种合成数值（含 `32`）后，其他合成数值显示为短文字。
 - 原厂菜单表与 C 1.70 不符，或剩余位置不足以显示全部编号时，扩展项退回照片拍摄和设定菜单中的固定位置。
 - 扩展编号最大为 a29、d29 和 f20。
 - 重设时若有设置无法写入存储卡，模块会恢复之前的扩展设置，原厂重设也不执行。确认页仍会关闭，没有提示。编号旁仍有星号，说明没有重设。
@@ -160,7 +160,7 @@ In v0.49.0, with every feature on, the places are used like this.
 - Extension rows in Custom Settings cannot be added to [My Menu](my-menu.md#english).
 - Nikon's Custom Settings items in My Menu keep Nikon's own codes.
 - Pages below the first page of an extension use a Setup-style title without a code.
-- The picture table has few places. After seven different composed values since power-on, including the `32`, other composed values appear as short text.
+- The picture table has few places. With every feature on, after seven different composed values since power-on, including the `32`, other composed values appear as short text.
 - If Nikon's menu tables do not match C 1.70, or too few places remain for all codes, the rows return to fixed slots in the Photo Shooting and Setup menus.
 - Extension codes end at a29, d29, and f20.
 - If a setting cannot be saved to the card during a reset, the module restores the previous extension settings and Nikon's reset is not run. The confirmation page still closes without a message. Asterisks that remain beside the codes show that nothing was reset.
