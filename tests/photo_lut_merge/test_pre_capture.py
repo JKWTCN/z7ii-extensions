@@ -518,11 +518,71 @@ Z72_TEST(test_item6d_pre_capture_worker_0hz_idle) {
     Z72_ASSERT_GT(mock_wake_signals, 0u);
 }
 
+Z72_TEST(test_post_error_recovery_allows_clean_second_capture) {
+    reset_state();
+    mock_reg_words[IDX_CARD_SLOT] = (z72_u32)(uintptr_t)card_dispatch;
+    /* 1. Trigger an af_capture() != 0x1d error and verify full teardown recovery. */
+    mock_props[Z72_PHOTO_SILENT] = 1u;
+    mock_props[Z72_PHOTO_RELEASE_MODE] = 1u;
+    pre_capture_saved_settings[0] = 0u;
+    pre_capture_saved_settings[2] = 0u;
+    pre_capture_restore_mask = (1u << 0) | (1u << 2);
+    enabled = 1;
+    half = half_latch = 1;
+    jpeg_sw1_down = 1;
+    control = 8u;
+    session_control = 8u;
+    destination_phase = 2u;
+    destination_before = 2u;
+    destination_target = 0u;
+    destination_restore_result = 0xffffffffu;
+    mock_dest_prop = 0u;
+
+    mock_af_capture_rc = 0x12u;
+    worker_step();
+    Z72_ASSERT_EQ(LOAD(in_flight), 0u);
+    Z72_ASSERT_EQ(LOAD(enabled), 0u);
+
+    jpeg_sw1_down = 0; half = half_latch = 0;
+    for (int i = 0; i < 6; ++i) {
+        mock_tick_val += 50u;
+        worker_step();
+    }
+    Z72_ASSERT_EQ(mock_dest_prop, 2u);
+    Z72_ASSERT_EQ(LOAD(control), 0u);
+    Z72_ASSERT_EQ(LOAD(pre_capture_restore_mask), 0u);
+
+    /* 2. WITHOUT resetting global state, re-enable pre-capture and run a clean second capture! */
+    pre_capture_request_switch(1);
+    for (int i = 0; i < 4; ++i) {
+        mock_tick_val += 50u;
+        worker_step();
+    }
+    Z72_ASSERT_EQ(LOAD(enabled), 1u);
+
+    mock_af_capture_rc = 0u; /* Success on second capture */
+    mock_reg_words[IDX_ACCEPTED] = 1u;
+    z72_u32 calls_before = mock_af_capture_calls;
+    /* Half-press starts a fresh generation (control = 16u) after 100ms debounce. */
+    control = 16u;
+    half = half_latch = 1;
+    jpeg_sw1_down = 1;
+    for (int i = 0; i < 4 && !LOAD(in_flight); ++i) {
+        mock_tick_val += 150u;
+        worker_step();
+    }
+    Z72_ASSERT_EQ(mock_af_capture_calls, calls_before + 1u);
+    Z72_ASSERT_EQ(LOAD(enabled), 1u);
+    Z72_ASSERT_EQ(LOAD(in_flight), 1u);
+    Z72_ASSERT_EQ(LOAD(gate_fault), 0u);
+}
+
 int main(void) {
     Z72_RUN(test_item1_af_capture_nonzero_error_no_lockup_or_shutter_swallow);
     Z72_RUN(test_item1_card_stream_drain_defensive_phase0_fallback);
     Z72_RUN(test_item2_mid_burst_save_failure_no_pool_or_dcf_leak);
     Z72_RUN(test_item6d_pre_capture_worker_0hz_idle);
+    Z72_RUN(test_post_error_recovery_allows_clean_second_capture);
     return z72_test_summary();
 }
 """

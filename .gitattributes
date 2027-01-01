@@ -5,3 +5,4 @@ releases/v*/** -text
 /releases/menu-font-license.txt -text
 /extensions/plugins/browser_gallery/gallery.html text eol=lf
 /extensions/plugins/composition_reference/editor.html text eol=lf
+/Makefile text eol=lf

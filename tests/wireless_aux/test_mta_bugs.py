@@ -504,7 +504,8 @@ enum sim_scenario {
     SCEN_NONE,
     SCEN_EARLY_CANCEL,
     SCEN_SLOW_TEARDOWN_22S,
-    SCEN_TIMEOUT_TLS_WIPE
+    SCEN_TIMEOUT_TLS_WIPE,
+    SCEN_COMPLETE_TRANSFER
 };
 static enum sim_scenario g_scen = SCEN_NONE;
 static int g_early_cancel_reply_sent = 0;
@@ -577,6 +578,10 @@ static u32 mock_scan_submit(void (*cb)(u32, u32, u32)) {
         g_rep.phase = SEND_STREAMING;
         cb(0x2004u, 0u, 0u);
         mta_sender_cancel();
+    } else if (g_scen == SCEN_COMPLETE_TRANSFER) {
+        /* Normal BLE->AP->TLS transfer reaches SEND_STREAMING and completes cleanly. */
+        g_rep.phase = SEND_STREAMING;
+        cb(0x2004u, 0u, 0u);
     }
     return 2u; /* IPC_QUEUED */
 }
@@ -599,6 +604,9 @@ static void mock_pause(u32 ms) {
             g_rep.outcome = MTA_SEND_CANCELLED;
             g_rep.phase = SEND_DONE;
         }
+    } else if (g_scen == SCEN_COMPLETE_TRANSFER && g_rep.phase == SEND_STREAMING) {
+        g_rep.outcome = MTA_SEND_OK;
+        g_rep.phase = SEND_DONE;
     }
 }
 
@@ -710,10 +718,43 @@ Z72_TEST(test_unconditional_tls_wipe_on_timeout_exit) {
     Z72_ASSERT_EQ(nonzero, 0u);
 }
 
+Z72_TEST(test_early_cancel_then_reconnect_and_consecutive_transfers_succeed) {
+    reset_send_state();
+    /* 1. First attempt: user cancels immediately during early scan IPC. */
+    g_scen = SCEN_EARLY_CANCEL;
+    Z72_ASSERT_EQ(run_send(), MTA_SEND_CANCELLED);
+    Z72_ASSERT_EQ(restore_failed, 0u);
+    Z72_ASSERT_EQ(fake_scan_route, 0xb1600001u);
+
+    /* 2. Reconnect without resetting restore_failed/route: full transfer MUST succeed! */
+    memset((void *)&g_req, 0, sizeof(g_req));
+    memset((void *)&g_rep, 0, sizeof(g_rep));
+    request_stop = 0u;
+    job_count = 1u;
+    job_ids[0] = 2u;
+    phase = SEND_STARTING;
+    g_scen = SCEN_COMPLETE_TRANSFER;
+    Z72_ASSERT_EQ(run_send(), MTA_SEND_OK);
+    Z72_ASSERT_EQ(restore_failed, 0u);
+    Z72_ASSERT_EQ(fake_scan_route, 0xb1600001u);
+
+    /* 3. Consecutive transfer immediately after: MUST also succeed cleanly! */
+    memset((void *)&g_req, 0, sizeof(g_req));
+    memset((void *)&g_rep, 0, sizeof(g_rep));
+    request_stop = 0u;
+    job_count = 1u;
+    job_ids[0] = 3u;
+    phase = SEND_STARTING;
+    Z72_ASSERT_EQ(run_send(), MTA_SEND_OK);
+    Z72_ASSERT_EQ(restore_failed, 0u);
+    Z72_ASSERT_EQ(fake_scan_route, 0xb1600001u);
+}
+
 int main(void) {
     Z72_RUN(test_early_cancel_waits_for_scan_reply_and_no_brick);
     Z72_RUN(test_22s_teardown_does_not_brick_restore_failed);
     Z72_RUN(test_unconditional_tls_wipe_on_timeout_exit);
+    Z72_RUN(test_early_cancel_then_reconnect_and_consecutive_transfers_succeed);
     return z72_test_summary();
 }
 """

@@ -1,4 +1,6 @@
 /artifacts/
+/build/
+/compile_commands.json
 __pycache__/
 /.vscode/
 /tools/build-master/target/

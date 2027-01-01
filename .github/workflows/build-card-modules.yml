@@ -27,34 +27,25 @@ jobs:
         with:
           version: '20'
           directory: ${{ runner.temp }}/llvm
-      - name: Verify LLVM toolchain
+      - name: Install 32-bit C runtime
         run: |
-          clang --version
-          for tool in clang ld.lld; do
-            command -v "$tool" >/dev/null || { echo "Missing required LLVM tool: $tool" >&2; exit 1; }
-          done
-      - name: Build main and companion modules
-        run: |
-          python3 -B extensions/build_modules.py --output artifacts/ci/Z72APP.BIN --slave-output artifacts/ci/Z72SLV.BIN
-      - name: Verify both card modules
-        run: |
-          for file in Z72APP.BIN Z72SLV.BIN; do
-            test -s "artifacts/ci/$file" || { echo "$file is empty" >&2; exit 1; }
-          done
-      - name: Package main and companion modules for independent memory
-        run: |
-          python3 -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir artifacts/ci --output-dir artifacts/ci-release
-      - name: Verify packaged card modules
-        run: |
-          for file in Z72APP.BIN Z72MAIN.BIN Z72SLV.BIN Z72SMAIN.BIN; do
-            test -s "artifacts/ci-release/$file" || { echo "$file is empty" >&2; exit 1; }
-          done
-          (cd artifacts/ci-release && sha256sum --strict -c SHA256SUMS)
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+      - name: Verify toolchain
+        run: make doctor
+      - name: Build and package card modules
+        run: make package OUT_DIR=artifacts/ci-work
+      - name: Enforce size and RAM budgets
+        run: make budget OUT_DIR=artifacts/ci-work
+      - name: Audit ARM stack usage
+        run: make stack
+      - name: Guard flashed host firmware
+        run: make guard-host
       - uses: actions/upload-artifact@v7
         if: ${{ !inputs.compile-only }}
         with:
           name: z72-card-package
-          path: artifacts/ci-release/
+          path: artifacts/ci-work/card-release/
           if-no-files-found: error
 
   test:
@@ -77,10 +68,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+      - name: Verify toolchain
+        run: make doctor
       - name: Run automated tests
-        run: |
-          clang --version
-          for tool in clang ld.lld llvm-objdump llvm-nm; do
-            command -v "$tool" >/dev/null || { echo "Missing required LLVM tool: $tool" >&2; exit 1; }
-          done
-          python3 -B tests/run_tests.py --show-toolchain
+        run: make test TEST_ARGS="--show-toolchain"
