@@ -63,7 +63,7 @@ S2_ORDER = [
 ]
 
 
-def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, runner_layers: dict) -> None:
+def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, runner_layers: dict, stem_in_max: int = 512) -> None:
     parts = [
         "/* SPDX-License-Identifier: MIT */",
         f"#ifndef {guard}",
@@ -86,7 +86,7 @@ def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, ru
         shift = int(fl.shift)
         assert shift >= 11, f"{key} weight_shift={shift} < 11"
         assert int(np.abs(w_np).max()) <= 32767
-        in_max = 512 if idx == 0 else 8191
+        in_max = stem_in_max if idx == 0 else 8191
         worst_acc = in_max * np.abs(w_np).reshape(w_np.shape[0], -1).sum(axis=1) + np.abs(b_np) + (1 << (shift - 1))
         assert int(worst_acc.max()) < 2147483647, f"{key} 32-bit accumulator overflow"
 
@@ -148,6 +148,7 @@ def main() -> None:
         "people_ts_s1",
         S1_ORDER,
         r1.layers,
+        stem_in_max=1020,
     )
 
     ck2 = torch.load(args.stage2, map_location="cpu", weights_only=False)
@@ -161,6 +162,7 @@ def main() -> None:
         "people_ts_s2",
         S2_ORDER,
         r2.layers,
+        stem_in_max=512,
     )
 
 

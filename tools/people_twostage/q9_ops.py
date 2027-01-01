@@ -35,31 +35,44 @@ INT32_LIMIT = 1 << 31
 # ---------------------------------------------------------------------------
 # Feature Extractors (Bit-Exact to Firmware C/ARM)
 # ---------------------------------------------------------------------------
-def extract_s4_unshuffle_int(frames_u8: np.ndarray) -> np.ndarray:
-    """Bit-exact S4 (96x64 x 4ch) Q9 integer features matching C/ARM stem:
-    1) 2x2 average downsample 384x256 -> 192x128: avg = (p00+p01+p10+p11+2) >> 2
-    2) 2x2 pixel-unshuffle 192x128 -> 96x64 x 4ch in Q9: 4 * (avg - 128).
+def extract_s4_sad8_int(frames_u8: np.ndarray) -> np.ndarray:
+    """Bit-exact S4-SAD8 (96x64 x 8ch) Q9 integer features matching C/ARM stem:
+      ch[0..3]: 4 x 2x2 sub-cell means in Q9: 4 * (((sum + 2) >> 2) - 128) in [-512, 508]
+      ch[4..6]: ARMv7 usada8 1px horizontal/vertical/diagonal SAD >> 2 in [0, 765]
+      ch[7]   : 4 * (max - min) across all 16 pixels in the 4x4 cell in [0, 1020].
     """
-    n = frames_u8.shape[0]
-    u16 = frames_u8.astype(np.int32).reshape(n, 128, 2, 192, 2)
-    avg = (u16.sum(axis=(2, 4)) + 2) >> 2
-    q = 4 * (avg - 128)
-    return np.stack(
-        [q[:, 0::2, 0::2], q[:, 0::2, 1::2], q[:, 1::2, 0::2], q[:, 1::2, 1::2]],
-        axis=1,
-    ).astype(np.int32)
+    x = np.asarray(frames_u8, dtype=np.int32)
+    b = x.shape[0]
+    blk = x.reshape(b, 64, 4, 96, 4).transpose(0, 1, 3, 2, 4)
+    f0 = 4 * (((blk[:, :, :, 0:2, 0:2].sum(axis=(3, 4)) + 2) >> 2) - 128)
+    f1 = 4 * (((blk[:, :, :, 0:2, 2:4].sum(axis=(3, 4)) + 2) >> 2) - 128)
+    f2 = 4 * (((blk[:, :, :, 2:4, 0:2].sum(axis=(3, 4)) + 2) >> 2) - 128)
+    f3 = 4 * (((blk[:, :, :, 2:4, 2:4].sum(axis=(3, 4)) + 2) >> 2) - 128)
+    gx = np.clip(np.abs(blk[:, :, :, :, 0:3] - blk[:, :, :, :, 1:4]).sum(axis=(3, 4)) >> 2, 0, 1020)
+    gy = np.clip(np.abs(blk[:, :, :, 0:3, :] - blk[:, :, :, 1:4, :]).sum(axis=(3, 4)) >> 2, 0, 1020)
+    blk_s = np.concatenate([blk[:, :, :, :, 1:4], blk[:, :, :, :, 3:4]], axis=4)
+    gd = np.clip(np.abs(blk[:, :, :, 1:4, :] - blk_s[:, :, :, 0:3, :]).sum(axis=(3, 4)) >> 2, 0, 1020)
+    flat = blk.reshape(b, 64, 96, 16)
+    rng = 4 * (flat.max(axis=3) - flat.min(axis=3))
+    return np.stack([f0, f1, f2, f3, gx, gy, gd, rng], axis=1).astype(np.int32)
 
 
-def extract_s4_unshuffle_gpu_q9(frames_u8: torch.Tensor) -> torch.Tensor:
-    """GPU version of extract_s4_unshuffle_int returning float32 (B, 4, 64, 96) in Q9 units."""
+def extract_s4_sad8_gpu_q9(frames_u8: torch.Tensor) -> torch.Tensor:
+    """GPU version of extract_s4_sad8_int returning float32 (B, 8, 64, 96) in Q9 units."""
     x = frames_u8.to(torch.int32)
     b = x.shape[0]
-    avg = (x.view(b, 128, 2, 192, 2).sum(dim=(2, 4)) + 2) >> 2
-    q = 4 * (avg - 128)
-    u = torch.stack(
-        [q[:, 0::2, 0::2], q[:, 0::2, 1::2], q[:, 1::2, 0::2], q[:, 1::2, 1::2]],
-        dim=1,
-    )
+    blk = x.view(b, 64, 4, 96, 4).permute(0, 1, 3, 2, 4)
+    f0 = 4 * (((blk[:, :, :, 0:2, 0:2].sum(dim=(3, 4)) + 2) >> 2) - 128)
+    f1 = 4 * (((blk[:, :, :, 0:2, 2:4].sum(dim=(3, 4)) + 2) >> 2) - 128)
+    f2 = 4 * (((blk[:, :, :, 2:4, 0:2].sum(dim=(3, 4)) + 2) >> 2) - 128)
+    f3 = 4 * (((blk[:, :, :, 2:4, 2:4].sum(dim=(3, 4)) + 2) >> 2) - 128)
+    gx = (torch.abs(blk[:, :, :, :, 0:3] - blk[:, :, :, :, 1:4]).sum(dim=(3, 4)) >> 2).clamp(0, 1020)
+    gy = (torch.abs(blk[:, :, :, 0:3, :] - blk[:, :, :, 1:4, :]).sum(dim=(3, 4)) >> 2).clamp(0, 1020)
+    blk_s = torch.cat([blk[:, :, :, :, 1:4], blk[:, :, :, :, 3:4]], dim=4)
+    gd = (torch.abs(blk[:, :, :, 1:4, :] - blk_s[:, :, :, 0:3, :]).sum(dim=(3, 4)) >> 2).clamp(0, 1020)
+    flat = blk.reshape(b, 64, 96, 16)
+    rng = 4 * (flat.max(dim=3).values - flat.min(dim=3).values)
+    u = torch.stack([f0, f1, f2, f3, gx, gy, gd, rng], dim=1)
     return u.to(torch.float32) * (1.0 / Q9_SCALE)
 
 

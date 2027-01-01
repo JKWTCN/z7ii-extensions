@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Two-stage pure-integer Q9 People AF models.
 
-Stage 1: 23-layer full-frame S4 (96x64x4) dual-scale wide-P4 detector with P4 residual context.
+Stage 1: 23-layer full-frame S4-SAD8 (96x64x8) dual-scale wide-P4 detector with P4 residual context.
 Stage 2: 18-layer single-branch ConvNorm (16/24/48, NO RepDW) 48x48 refiner with P2 residual
          context and decoupled depthwise box/objectness and eye/visibility task heads.
 """
@@ -25,7 +25,7 @@ from q9_ops import (
     apply_folded,
     audit_model_fixed_point,
     ensure_deployed_copy,
-    extract_s4_unshuffle_int,
+    extract_s4_sad8_int,
     fold_cn,
     fold_linear_conv,
     pw,
@@ -161,7 +161,7 @@ class SingleDSResBlock(nn.Module):
 
 
 class PeopleStage1S4(nn.Module):
-    """23-layer full-frame S4 (96x64x4) dual-scale wide-P4 head+face detector with P4 context."""
+    """23-layer full-frame S4-SAD8 (96x64x8) dual-scale wide-P4 head+face detector with P4 context."""
 
     def __init__(
         self,
@@ -188,7 +188,7 @@ class PeopleStage1S4(nn.Module):
         self.dual_head = dual_head
         self.qat = False
 
-        self.stem = pw(4, s4_ch)
+        self.stem = pw(8, s4_ch)
         self.s4_dw = rep_dw(s4_ch, stride=1, deploy=deploy) if use_s4_dw else None
         self.p3 = DSBlock(s4_ch, p3_ch, stride=2, deploy=deploy)
         self.p4 = DSBlock(p3_ch, p4_ch, stride=2, deploy=deploy)
@@ -329,7 +329,7 @@ def deploy_people_stage1(model: PeopleStage1S4) -> PeopleStage1S4:
     ).cpu().eval()
     src = ensure_deployed_copy(src_copy).cpu().eval()
     dep.load_state_dict(src.state_dict(), strict=True)
-    x64 = torch.randn(2, 4, 64, 96, dtype=torch.float64)
+    x64 = torch.randn(2, 8, 64, 96, dtype=torch.float64)
     with torch.no_grad():
         y_ref = src_copy.double()(x64)
         y_dep = dep.double()(x64)
@@ -389,7 +389,7 @@ class FixedPeopleStage1Runner:
         L = self.layers
         for i in range(0, n, batch_size):
             batch = np.asarray(frames_u8[i : i + batch_size], dtype=np.uint8)
-            x = torch.from_numpy(extract_s4_unshuffle_int(batch).astype(np.int64)).to(self.device)
+            x = torch.from_numpy(extract_s4_sad8_int(batch).astype(np.int64)).to(self.device)
             s = apply_folded(apply_folded(x, L["stem"]), L["s4_dw"])
             p3 = apply_folded(apply_folded(s, L["p3.0"]), L["p3.1"])
             p4 = apply_folded(apply_folded(p3, L["p4.0"]), L["p4.1"])

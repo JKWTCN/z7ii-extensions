@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Train and QAT Stage 1 (23-layer full-frame S4 dual-scale wide-P4 + P4 context) for People AF."""
+"""Train and QAT Stage 1 (23-layer full-frame S4-SAD8 dual-scale wide-P4 + P4 context) for People AF."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from model import (
 from q9_ops import (
     IMAGE_H,
     IMAGE_W,
-    extract_s4_unshuffle_gpu_q9,
+    extract_s4_sad8_gpu_q9,
     shift_safe_folded_weight_reg,
     update_ema,
 )
@@ -220,7 +220,7 @@ def main() -> None:
         for _ in range(args.steps):
             fr, recs_l, isn = _batch()
             x_u8 = apply_portrait_gain_gpu(torch.from_numpy(fr).to(device))
-            feats = extract_s4_unshuffle_gpu_q9(x_u8)
+            feats = extract_s4_sad8_gpu_q9(x_u8)
             t3, t4, is_neg_t = _encode_dual_head_face(recs_l, isn, device)
             opt.zero_grad(set_to_none=True)
             o3, o4 = model(feats)
@@ -256,7 +256,7 @@ def main() -> None:
             qm.eval()
             for _ in range(max(120, args.steps // 2)):
                 fr, recs_l, isn = _batch()
-                feats = extract_s4_unshuffle_gpu_q9(apply_portrait_gain_gpu(torch.from_numpy(fr).to(device)))
+                feats = extract_s4_sad8_gpu_q9(apply_portrait_gain_gpu(torch.from_numpy(fr).to(device)))
                 t3, t4, is_neg_t = _encode_dual_head_face(recs_l, isn, device)
                 opt_q.zero_grad(set_to_none=True)
                 o3, o4 = qm(feats)
