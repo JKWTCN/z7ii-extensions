@@ -148,13 +148,17 @@ static void og_after_live(void)
 {
     const u32 stage=load(&state);
     if (WORD(0xb202f728u)==0xb1821b1cu && !load(&deadline)) {
-        if (stage==PRIME && BYTE(MENU_RASTER)!=MENU_CLASS)
+        if (stage==PRIME && BYTE(MENU_RASTER)!=MENU_CLASS) {
             store(&deadline,clock_us()+SWITCH_WINDOW_US);
-        else if (stage==SUSPENDED) {
-            if (!og_mode_selected() && !og_burst(load(&og_active_choice))) store(&og_stock_requested,1u);
-            else if (profile() && geometry()==STOCK_VIEW && !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) &&
+            og_worker_signal();
+        } else if (stage==SUSPENDED) {
+            if (!og_mode_selected() && !og_burst(load(&og_active_choice))) {
+                store(&og_stock_requested,1u);
+                og_worker_signal();
+            } else if (profile() && geometry()==STOCK_VIEW && !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) &&
                      !WORD(PENDING_STOP) && four_slots()) {
                 store(&deadline,clock_us()+SWITCH_WINDOW_US);
+                og_worker_signal();
                 og_i_request_reapply();
             }
         }

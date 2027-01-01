@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "services.h"
 #include "features.h"
+#include "task_wake.h"
 #include "../c_series/c_series.h"
 #include "extension_settings.h"
 #include "i_menu.h"
@@ -110,6 +111,8 @@ static void reset_recording_setup(void);
 
 static u32 load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void store(u32 *p,u32 value) { __atomic_store_n(p,value,__ATOMIC_RELEASE); }
+static struct z72_task_wake og_worker_wake;
+static void og_worker_signal(void) { z72_task_wake_signal(&og_worker_wake); }
 
 static int og_valid_choice(u32 value) { return value<=OG_CHOICES; }
 static struct extension_settings_file og_settings=Z72_EXTENSION_SETTINGS("OPENGATE",0x3130474fu,og_valid_choice);
@@ -127,7 +130,8 @@ static int og_confirm_choice(u32 choice)
     if (og_save_choice(choice)) return 1;
     if (!load(&og_preference)) {
         u32 expected=PRIME;
-        __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        if (__atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED))
+            og_worker_signal();
     }
     return 0;
 }
@@ -268,6 +272,7 @@ static void restore_input(int stopped)
             set_geometry(STOCK_HEIGHT,RAW_HEIGHT);
     }
     if (load(&state)==WIDE) store(&state,RESTORED);
+    og_worker_signal();
 }
 
 static u32 send_window(u32 selector,u32 context)
@@ -335,7 +340,7 @@ static u32 send_window(u32 selector,u32 context)
         }
         const u32 result=CALL(0x10367fe1u,u32,const u8 *,u32)(data,bytes);
         if (result) {
-
+            restore_input(1);
             return result;
         }
 
@@ -391,6 +396,7 @@ static u32 start_sensor(u32 native,u32 shadow,u32 mode)
             store(&view_frames,0u);
             store(&deadline,0u);
             store(&state,SUSPENDED);
+            og_worker_signal();
         }
         restore_input(wait_ok);
         return CALL(native,u32,u32)(mode);
@@ -403,8 +409,14 @@ static u32 start_sensor(u32 native,u32 shadow,u32 mode)
         if (HALF(readout)==TEST_HEIGHT) HALF(readout)=STOCK_HEIGHT;
         __asm__ volatile("dmb sy" ::: "memory");
     }
-    /* After a partial sensor transfer, wait for a native stopped restart. */
-    store(&state,result || !start_window_sent ? DECLINED : WIDE);
+    if (result || !start_window_sent) {
+        /* Unwind partial sensor transfer state so worker can leave DECLINED -> IDLE. */
+        restore_input(wait_ok);
+        store(&state,DECLINED);
+    } else {
+        store(&state,WIDE);
+    }
+    og_worker_signal();
     return result;
 }
 
@@ -447,7 +459,10 @@ static void sensor_task(u32 events)
         wait_ok=1;
         dispatch_sensor((u32)(sensor_code+2)|1u,events);
         release_sync_row();
-        if (load(&state)==STARTING) store(&state,DECLINED);
+        if (load(&state)==STARTING) {
+            store(&state,DECLINED);
+            og_worker_signal();
+        }
         og_trace_sample(OG_TRACE_SENSOR_END,events);
         return;
     }
@@ -515,6 +530,7 @@ static int replay_return_window(u32 waited)
     wide_resource=resource;
     store(&wide_input,1u);
     store(&state,WIDE);
+    og_worker_signal();
 
     CALL(0x1026c1d5u,void,u32)(result);
     return 1;
@@ -589,6 +605,7 @@ static int enter_standby_view(u32 waited,u32 target)
     store(&view_frames,0u);
     store(&wide_input,1u);
     store(&state,WIDE);
+    og_worker_signal();
     CALL(0x1026c1d5u,void,u32)(result);
     return 1;
 }
@@ -614,13 +631,16 @@ __attribute__((used,noinline)) static void resume_replay(u32 driver,u32 delay)
         store(&view_frames,0u);
         store(&deadline,0u);
         store(&state,SUSPENDED);
+        og_worker_signal();
     }
     if (target==RECORD_CLASS && keep_recording_window(waited)) return;
     restore_input(waited!=0u);
     const u32 result=CALL(0x102d9929u,u32,void)();
     CALL(0x1026c1d5u,void,u32)(result);
-    if (load(&state)==STARTING)
+    if (load(&state)==STARTING) {
         store(&state,menu_return && !result && !load(&og_stock_requested) ? SUSPENDED : DECLINED);
+        og_worker_signal();
+    }
 }
 
 __attribute__((used,noinline)) static u32 restoring_replay(void)
@@ -964,14 +984,33 @@ static void worker(void *arg)
             store(&state,IDLE);
             z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);
         }
-        const u32 sleep=stage==WIDE && load(&live_codec_active) && !load(&og_full_disabled) ? 2u : 50u;
-        CALL(0x103dc539u,void,u32)(sleep);
+        const u32 cur=load(&state);
+        if (load(&og_full_job)==OG_FULL_OFFERED) continue;
+        if (cur==IDLE) {
+            if (load(&og_record_timeout) && !load(&live_codec_active))
+                z72_task_wake_wait(&og_worker_wake,20u);
+            else if (load(&og_record_pool_retiring))
+                z72_task_wake_wait(&og_worker_wake,50u);
+            else
+                z72_task_wake_wait(&og_worker_wake,Z72_WAKE_FOREVER);
+        } else if (cur==WIDE) {
+            if (load(&og_i_refresh_pending) || load(&og_record_pool_retiring) ||
+                (load(&return_attempt) && !load(&recording_buffers_ready)))
+                z72_task_wake_wait(&og_worker_wake,50u);
+            else if (load(&og_record_timeout) && !load(&live_codec_active))
+                z72_task_wake_wait(&og_worker_wake,20u);
+            else
+                z72_task_wake_wait(&og_worker_wake,Z72_WAKE_FOREVER);
+        } else {
+            z72_task_wake_wait(&og_worker_wake,50u);
+        }
     }
 }
 
 static int start_worker(void)
 {
     if (worker_running) return 1;
+    z72_task_wake_init(&og_worker_wake);
     if (!task_control[0]) {
         const u32 *source=CALL(0x103d3dffu,const u32 *,u32)(0x10005u);
         const u32 address=(u32)source;
@@ -1026,6 +1065,7 @@ static int arm_expand(u32 choice)
     store(&og_i_retry_used,0u);
     store(&og_active_choice,choice);
     store(&state,PRIME);
+    og_worker_signal();
     return 1;
 
 failed:
@@ -1053,6 +1093,7 @@ static int og_start_live_choice(u32 choice)
         BYTE(SENSOR_MODE)!=FX_HD_SENSOR_MODE || !og_sensor_period_matches(rate) || geometry()!=STOCK_VIEW ||
         load(&state)!=IDLE || WORD(PENDING_STOP) || !four_slots() || !og_i_arm(choice)) return 0;
     store(&og_i_refresh_pending,1u);
+    og_worker_signal();
     og_i_request_reapply();
     return 1;
 }
@@ -1068,10 +1109,13 @@ static int og_restore_choice(const u32 *words,u32 count)
     if (!wanted) {
         if (stage==PRIME) {
             u32 expected=PRIME;
-            __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+            if (__atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED))
+                og_worker_signal();
         } else if (stage==SUSPENDED || stage==WIDE) {
-            if (!__atomic_exchange_n(&og_stock_requested,1,__ATOMIC_ACQ_REL) && stage==WIDE)
-                og_i_request_reapply();
+            if (!__atomic_exchange_n(&og_stock_requested,1,__ATOMIC_ACQ_REL)) {
+                og_worker_signal();
+                if (stage==WIDE) og_i_request_reapply();
+            }
         }
         return 0;
     }
@@ -1104,10 +1148,13 @@ int z72_og_burst_retire(void)
     if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE)) return 0;
     if (stage==PRIME) {
         u32 expected=PRIME;
-        __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        if (__atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED))
+            og_worker_signal();
     } else if (stage==SUSPENDED || stage==WIDE) {
-        if (!__atomic_exchange_n(&og_stock_requested,1,__ATOMIC_ACQ_REL) && stage==WIDE)
-            og_i_request_reapply();
+        if (!__atomic_exchange_n(&og_stock_requested,1,__ATOMIC_ACQ_REL)) {
+            og_worker_signal();
+            if (stage==WIDE) og_i_request_reapply();
+        }
     }
     return 0;
 }

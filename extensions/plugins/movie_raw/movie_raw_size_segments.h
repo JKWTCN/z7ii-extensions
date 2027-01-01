@@ -105,7 +105,15 @@ static int emit_group(int fd,unsigned long long *position,u32 first,u32 count)
     CALL(0x10360facu,void,void *,const void *,u32)(media_page,h,64);
     struct write_sample *rows=(struct write_sample *)(media_page+16);
     for (u32 i=0;i<count;++i) rows[i]=writes[(meta_done+i)%FRAME_LIMIT];
-    if (n) CALL(0x10360facu,void,void *,const void *,u32)(rows+count,pcm_data,4u*n);
+    if (n) {
+        const u32 first=RAW_PCM_FRAMES-pcm_clip.read_pos;
+        const u32 chunk1=n<first ? n : first;
+        CALL(0x10360facu,void,void *,const void *,u32)(
+            rows+count,pcm_data+4u*pcm_clip.read_pos,4u*chunk1);
+        if (n>chunk1)
+            CALL(0x10360facu,void,void *,const void *,u32)(
+                (unsigned char *)(rows+count)+4u*chunk1,pcm_data,4u*(n-chunk1));
+    }
     if (synced) {
         u32 *mapping=media_page+pcm_end/4u;
         for (u32 i=0;i<count;++i) mapping[i]=sync_movie_frame(mov_sync.first_ordinal+meta_done+i);
@@ -123,9 +131,12 @@ static int emit_group(int fd,unsigned long long *position,u32 first,u32 count)
         pcm_clip.active=1;
         pcm_clip.anchor=timeline_anchor+frame_elapsed_ms(meta_done);
     } else {
-        /* The source can overlap the destination. Copy forward in sample order. */
         pcm_clip.frames-=n;
-        if (n) for (u32 i=0;i<4u*pcm_clip.frames;++i) pcm_data[i]=pcm_data[4u*n+i];
+        if (n) {
+            u32 next=pcm_clip.read_pos+n;
+            if (next>=RAW_PCM_FRAMES) next-=RAW_PCM_FRAMES;
+            pcm_clip.read_pos=next;
+        }
         pcm_clip.lead-=lead;
     }
     return 1;

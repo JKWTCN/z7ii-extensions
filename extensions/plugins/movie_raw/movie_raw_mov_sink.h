@@ -49,12 +49,16 @@ static int mov_sink_open(const void *context,u32 mode)
     ) {
         u32 expected=MOV_SINK_WAITING;
         if (__atomic_compare_exchange_n(&mov_sink_state,&expected,MOV_SINK_ACTIVE,0,
-                                        __ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) return MOV_SINK_HANDLE;
+                                        __ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) {
+            z72_task_wake_signal(&card_wake);
+            return MOV_SINK_HANDLE;
+        }
     }
     const int handle=CALL(mov_original[0],int,const void *,u32)(context,mode);
     if (movie_open && handle>=0 && !(load(&raw_settings)&0x11u)) {
         publish(&mov_fs_token,mov_file_token((u32)handle));
         publish(&mov_open_handle,(u32)handle+1u);
+        z72_task_wake_signal(&card_wake);
     }
     return handle;
 }
@@ -67,6 +71,8 @@ static int mov_sink_close(int handle)
     }
     if (handle!=MOV_SINK_HANDLE) return CALL(mov_original[1],int,int)(handle);
     publish(&mov_sink_state,MOV_SINK_CLOSED);
+    z72_task_wake_signal(&card_wake);
+    z72_task_wake_signal(&capture_wake);
     return 0;
 }
 

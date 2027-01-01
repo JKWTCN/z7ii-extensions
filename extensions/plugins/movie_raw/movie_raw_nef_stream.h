@@ -95,6 +95,8 @@ static void nef_callback(u32 code,u32 context)
         log.nef_terminal.ordinal=(nef_source_job.token>>RAW_TOKEN_SHIFT)-1u;
         publish(&nef_complete,code);
         if (notify) CALL(0x103610cdu,void,u32 *,u32)(&nef_event,1u);
+        z72_task_wake_signal(&capture_wake);
+        z72_task_wake_signal(&card_wake);
     }
 }
 
@@ -329,6 +331,7 @@ static u32 nef_encode(struct packet *packet,u32 token,struct z72_raw_status *sta
         if (!private_input) {
             publish(&nef_prefetch_tick,packet->start_tick);
             publish(&nef_prefetch_ordinal,packet->ordinal);
+            z72_task_wake_signal(&prefetch_wake);
         }
         publish(&nef_pending,1);
         if (nef_source_job.late) ++log.handoff.late_submits;

@@ -101,6 +101,7 @@ static void live_codec_task(u32 events)
                 for (u32 i=0;i<4u;++i) WORD(LIVE_LAYOUT+8u+4u*i)=live_layout_before[i];
             }
             og_record_retire_native_slots();
+            og_worker_signal();
         }
         return;
     }
@@ -258,6 +259,14 @@ static void live_trace_rejected_group(u32 status,u32 accepted)
         store(&og_record_trace[OG_REC_OUTPUT_VCL_BYTES],WORD(frame+(nals==2u ? 0x14u : 0x2cu)));
 }
 
+static void live_invalidate_span(u32 address,u32 bytes)
+{
+    if (!bytes) return;
+    const u32 start=address&~63u;
+    const u32 last_line=(address+bytes-1u)&~63u;
+    CALL(0x1034fa29u,void,u32,u32)(start,(last_line-start)+64u);
+}
+
 static void live_output(u32 event,u32 bundle)
 {
     const int active=load(&live_codec_active);
@@ -273,6 +282,10 @@ static void live_output(u32 event,u32 bundle)
             const u32 second=WORD(bundle+0x3d8u), rest=WORD(bundle+0x3dcu);
             if (!load(&live_sps_size) && bytes<=LIVE_NAL_LIMIT && rest<=LIVE_NAL_LIMIT-bytes &&
                 live_output_span(first,bytes) && (!rest || live_output_span(second,rest))) {
+                /* The H.264 encoder writes LIVE_OUTPUT_RING via DMA; invalidate
+                 * cache-line-aligned spans before reading SPS bytes. */
+                live_invalidate_span(first,bytes);
+                if (rest) live_invalidate_span(second,rest);
                 for (u32 i=0;i<bytes;++i) live_sps[i]=BYTE(first+i);
                 for (u32 i=0;i<rest;++i) live_sps[bytes+i]=BYTE(second+i);
                 store(&live_sps_size,bytes+rest);

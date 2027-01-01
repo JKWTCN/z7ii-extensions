@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "raw.h"
 #include "movie_capture.h"
+#include "task_wake.h"
 #define Z72_RAW_MOVIE_RECORDER 1
 #define Z72_RAW_AUTO_25P 1
 #define Z72_RAW_NEF_60S 1
@@ -104,6 +105,8 @@ static _Alignas(64) struct stream_footer {
 struct worker_task { u32 control[8], descriptor[7]; int started; };
 static struct worker_task capture_task, card_task;
 static struct worker_task prefetch_task;
+static struct z72_task_wake capture_wake, card_wake, prefetch_wake;
+static u32 raw_mode_claimed;
 static int start_worker(struct worker_task *task,void (*entry)(void *),u32 core_mask);
 static struct z72_buffer prefetch_storage;
 static u32 prefetched_address;
@@ -253,6 +256,10 @@ static u32 raw_irq(u32 a,u32 b,u32 c,u32 d)
             if (tracking) publish(&mov_sync.tails[(next>>RAW_TOKEN_SHIFT)%SYNC_SLOTS],next);
             if (z72_mode==&z72_uhd) publish(&nef_previous_tail,previous);
             publish(&tail_token,next);
+            z72_task_wake_signal(&capture_wake);
+        } else if (phase==WAIT_PROFILE && !movie_started &&
+                   (BYTE(MOVIE_PHASE) || BYTE(RECORDER_PHASE))) {
+            z72_task_wake_signal(&card_wake);
         }
     }
     const u32 result=CALL(RAW_IRQ_NATIVE,u32,u32,u32,u32,u32)(a,b,c,d);
@@ -391,6 +398,7 @@ static void reserve_prefetch_buffer(void)
     if (!z72_buffer_acquire_local(&prefetch_storage,span,WRITE_ALIGNMENT,0) &&
         !z72_movie_frame_native(&prefetch_storage,span,WRITE_ALIGNMENT,0u,0x80000u)) return;
     const u32 page=(u32)prefetch_storage.data,addr=page+64u;
+    z72_task_wake_init(&prefetch_wake);
     if (!start_worker(&prefetch_task,prefetch_worker,1u)) {
         z72_buffer_release(&prefetch_storage);
         return;
@@ -575,6 +583,8 @@ static void finish(u32 reason)
     timing_header[15]=load(&mov_discarded_bytes);
     z72_movie_hook_replace(RAW_IRQ_SLOT,(u32)raw_irq,RAW_IRQ_NATIVE);
     publish(&state,FINISHED);
+    z72_task_wake_signal(&card_wake);
+    z72_task_wake_signal(&capture_wake);
 }
 
 static int native_movie_ended(void)
@@ -784,6 +794,7 @@ static void capture_step(void)
         else if (packet->reserved[7]==MIXED_NEF) ++log.mixed.nef_frames;
     }
     publish(&produced,count+1u);
+    z72_task_wake_signal(&card_wake);
     if (!PCM_STREAM_MODE)
     if (count+1u==CLIP_VALUE(limit,REFERENCE_VALUE(FRAME_LIMIT,LINEAR_LIMIT))) finish(COMPLETE);
 }
@@ -814,7 +825,14 @@ static void capture_worker(void *arg)
             load(&produced)!=before
             && load(&tail_token)!=last_attempt
         ) continue;
-        CALL(0x103dc539u,void,u32)(load(&state)==ARMED ? (STAGED_NEF_LIVE ? 1u : 2u) : 20u);
+        const u32 cur=load(&state);
+        if (cur==ARMED) {
+            z72_task_wake_wait(&capture_wake,STAGED_NEF_LIVE ? 1u : 2u);
+        } else if (load(&nef_pending) || load(&dma_pending_channel)) {
+            z72_task_wake_wait(&capture_wake,5u);
+        } else {
+            z72_task_wake_wait(&capture_wake,Z72_WAKE_FOREVER);
+        }
     }
 }
 
@@ -1309,6 +1327,11 @@ static void record_write_time(u32 row,u32 start,u32 depth)
     if (elapsed>footer.max_write_ms) footer.max_write_ms=elapsed;
 }
 
+static int raw_drive_is_fat32(u32 drive)
+{
+    return drive<2u && BYTE(FS_VOLUMES+136u*drive+0x3au)!=4u;
+}
+
 static void writer_step(void)
 {
     const u32 current=load(&state);
@@ -1389,9 +1412,13 @@ static void writer_step(void)
         if (WORD(MOVIE_PROGRESS_MS)<START_DELAY_MS &&
             (log.route.descriptor_valid!=1u || log.route.descriptor_slot!=1u)) return;
         /* The menu remains editable in WAIT_PROFILE. Latch once per REC,
-         * after the native recorder and its frame source are ready. */
+         * after the native recorder and its frame source are ready.
+         * Auto-cap FAT32 targets at <= 0xFFFFF000 so ZRV splits before 4 GiB. */
         const u32 split=load(&raw_split_choice);
+        const u32 target_drive=(load(&raw_settings)&4u) ? 0u : 1u;
         file_cap=split ? 1ull<<(31u+split) : 0;
+        if (raw_drive_is_fat32(target_drive) && (!file_cap || file_cap>0xfffff000ull))
+            file_cap=0xfffff000ull;
         log.recording.selection=split+1u;
         log.recording.cap_low=(u32)file_cap;
         log.recording.cap_high=(u32)(file_cap>>32);
@@ -1480,6 +1507,11 @@ static void writer_step(void)
         }
         file=open_clip();
         if (file<0) { prepare_error=OPEN_FAILED_LABEL; finish(WRITE_FAILED); return; }
+        if (raw_drive_is_fat32((u32)file>>16) && (!file_cap || file_cap>0xfffff000ull)) {
+            file_cap=0xfffff000ull;
+            log.recording.cap_low=(u32)file_cap;
+            log.recording.cap_high=(u32)(file_cap>>32);
+        }
         log.nef_segment.open_progress_ms=WORD(MOVIE_PROGRESS_MS);
         header[4]=header[11]=z72_mode->width;
         header[5]=header[12]=z72_mode->height;
@@ -1509,6 +1541,7 @@ static void writer_step(void)
             }
             RAW_TRACE(wait_stage,RAW_RECORDING);
             publish(&state,ARMED);
+            z72_task_wake_signal(&capture_wake);
             return;
         }
         if (z72_mode==&z72_uhd && same_card_cfexpress()) {
@@ -1522,6 +1555,7 @@ static void writer_step(void)
             return;
         }
         publish(&state,ARMED);
+        z72_task_wake_signal(&capture_wake);
         return;
     }
     const u32 written=load(&consumed);
@@ -1553,12 +1587,14 @@ static void writer_step(void)
         if (!saved) {
             log.session.failure=5;
             publish(&card_error,1u);
+            z72_task_wake_signal(&capture_wake);
             return;
         }
         record_write_time(written-first,start,ready-written);
         if (!written && z72_mode==&z72_uhd && RECORD_ONLY() && clip_path[0]=='A')
             snapshot_nvme_admin(NVME_ADMIN_FIRST_WRITE);
         publish(&consumed,written+1u);
+        z72_task_wake_signal(&capture_wake);
         if (volume_lock_held) {
             const u32 next=written+1u,depth=load(&produced)-next,begin=tick();
             if (frame_needs_file(next)) {
@@ -1570,10 +1606,12 @@ static void writer_step(void)
             if (!ok) {
                 log.session.failure=5;
                 publish(&card_error,1u);
+                z72_task_wake_signal(&capture_wake);
             }
             else {
                 record_write_time(next-first,begin,depth);
                 publish(&consumed,next+1u);
+                z72_task_wake_signal(&capture_wake);
             }
         }
         return;
@@ -1612,7 +1650,10 @@ static void card_worker(void *arg)
     u32 last_check=0;
     for (;;) {
         const u32 phase=load(&state);
-        if ((phase==IDLE || (phase==WAIT_PROFILE && !movie_started && tick()-last_check>=20u)) &&
+        const int need_cancel=phase==WAIT_PROFILE && !movie_started &&
+            (!raw_enabled() || load(&stop_requested) || !movie_selected());
+        if ((phase==IDLE || need_cancel ||
+             (phase==WAIT_PROFILE && !movie_started && tick()-last_check>=20u)) &&
             !BYTE(MOVIE_PHASE) && !BYTE(RECORDER_PHASE) && load(&mov_sink_state)!=MOV_SINK_ACTIVE) {
             last_check=tick();
             const int enabled=movie_selected() && raw_enabled();
@@ -1630,9 +1671,36 @@ static void card_worker(void *arg)
         const u32 before=load(&consumed);
         if (load(&state)==ARMED) pcm_poll(PCM_LIMIT);
         writer_step();
+        if (!raw_enabled() && load(&state)==IDLE && !BYTE(MOVIE_PHASE) &&
+            !BYTE(RECORDER_PHASE) && load(&mov_sink_state)!=MOV_SINK_ACTIVE) {
+            mov_sink_uninstall();
+            if (!mov_sink_installed && !raw_irq_installed() &&
+                __atomic_exchange_n(&raw_mode_claimed,0u,__ATOMIC_ACQ_REL)) {
+                z72_movie_mode_release(Z72_MOVIE_RAW);
+            }
+        }
         const u32 after=load(&consumed);
         if (before!=after && after<load(&produced)) continue;
-        CALL(0x103dc539u,void,u32)(load(&state)==IDLE ? 20u : 1u);
+        const u32 cur=load(&state);
+        if (cur==OPENING) continue;
+        if (cur==IDLE) {
+            const int want=movie_selected() && raw_enabled() && raw_format_supported();
+            if (want && phase!=IDLE) continue;
+            if (want || (load(&raw_mode_claimed) && !raw_enabled()))
+                z72_task_wake_wait(&card_wake,20u);
+            else
+                z72_task_wake_wait(&card_wake,Z72_WAKE_FOREVER);
+        } else if (cur==WAIT_PROFILE) {
+            if (!movie_started && !BYTE(MOVIE_PHASE) && !BYTE(RECORDER_PHASE) &&
+                load(&mov_sink_state)!=MOV_SINK_ACTIVE && !load(&stop_requested) &&
+                raw_enabled() && movie_selected() && raw_format_supported()) {
+                z72_task_wake_wait(&card_wake,Z72_WAKE_FOREVER);
+            } else {
+                z72_task_wake_wait(&card_wake,5u);
+            }
+        } else {
+            z72_task_wake_wait(&card_wake,2u);
+        }
     }
 }
 
@@ -1660,6 +1728,8 @@ static int start_worker(struct worker_task *task,void (*entry)(void *),u32 core_
 
 static int start_workers(void)
 {
+    z72_task_wake_init(&capture_wake);
+    z72_task_wake_init(&card_wake);
     const int ready=start_worker(&capture_task,capture_worker,1u) && start_worker(&card_task,card_worker,2u);
     if (!ready) RAW_TRACE(arm_status,RAW_ARM_WORKER);
     return ready;
@@ -1667,7 +1737,16 @@ static int start_workers(void)
 
 void raw_update_live(void)
 {
-    if (movie_selected() && raw_enabled()) start_workers();
+    const int want=movie_selected() && raw_enabled();
+    if (want) start_workers();
+    if (card_task.started) {
+        const u32 phase=load(&state);
+        const int active=want && raw_format_supported();
+        if ((active && phase==IDLE) ||
+            (!active && (phase==WAIT_PROFILE || mov_sink_installed || load(&raw_mode_claimed))) ||
+            (phase==WAIT_PROFILE && (BYTE(MOVIE_PHASE) || BYTE(RECORDER_PHASE))))
+            z72_task_wake_signal(&card_wake);
+    }
 }
 
 static void arm_mode(void)
@@ -1704,7 +1783,10 @@ void raw_movie_ui(u32 events,void (*next)(u32))
     }
     const u32 settings=load(&raw_settings);
     /* C 1.70 handles REC start on bit 4 in 0x104584ce. */
-    if (events&0x10u) raw_trace_request();
+    if (events&0x10u) {
+        raw_trace_request();
+        z72_task_wake_signal(&card_wake);
+    }
 
     /* The factory recorder still runs when its MOV handle is virtual.
      * Give that session the slot that actually receives the RAW clip. */
@@ -1756,7 +1838,12 @@ int raw_apply_options(u32 options,int persist)
         load(&state)==ARMED || load(&state)==FINISHED) return 0;
     if (unchanged) return raw_save_options(options);
     const int enable=!(options&1u) && !raw_enabled();
-    if (enable && !z72_movie_mode_claim(Z72_MOVIE_RAW)) return 0;
+    int claimed_now=0;
+    if (enable && !load(&raw_mode_claimed)) {
+        if (!z72_movie_mode_claim(Z72_MOVIE_RAW)) return 0;
+        publish(&raw_mode_claimed,1u);
+        claimed_now=1;
+    }
     if (!(options&1u) && movie_selected() && !start_workers()) goto failed;
     if (persist && !raw_save_options(options)) goto failed;
     if (options&1u) publish(&stop_requested,1);
@@ -1765,9 +1852,20 @@ int raw_apply_options(u32 options,int persist)
     publish(&raw_compression_choice,(options&~RAW_CFG_SYNC_OFF)>>24);
     publish(&raw_mov_sync_choice,(options&RAW_CFG_SYNC_OFF) ? RAW_MOV_SYNC_OFF : RAW_MOV_SYNC_ON);
     publish(&raw_settings,options&255u);
-    if (options&1u) z72_movie_mode_release(Z72_MOVIE_RAW);
+    if (options&1u) {
+        if (!card_task.started && load(&state)==IDLE && !mov_sink_installed && !raw_irq_installed()) {
+            if (__atomic_exchange_n(&raw_mode_claimed,0u,__ATOMIC_ACQ_REL))
+                z72_movie_mode_release(Z72_MOVIE_RAW);
+        } else {
+            z72_task_wake_signal(&card_wake);
+            z72_task_wake_signal(&capture_wake);
+        }
+    } else {
+        z72_task_wake_signal(&card_wake);
+    }
     return 1;
 failed:
-    if (enable) z72_movie_mode_release(Z72_MOVIE_RAW);
+    if (claimed_now && __atomic_exchange_n(&raw_mode_claimed,0u,__ATOMIC_ACQ_REL))
+        z72_movie_mode_release(Z72_MOVIE_RAW);
     return 0;
 }

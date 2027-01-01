@@ -65,6 +65,7 @@ static void og_i_reapply_capture(void)
         /* The stock capture transition can still own the template when the menu closes. */
         if (can_retry && !__atomic_exchange_n(&og_i_retry_used,1u,__ATOMIC_ACQ_REL)) {
             store(&og_i_retry_at,(clock_us()+200000u)|1u);
+            og_worker_signal();
             return;
         }
         goto failed;
@@ -89,7 +90,8 @@ failed:
     if (leaving) store(&og_stock_requested,0u);
     else {
         u32 expected=stage;
-        __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        if (__atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED))
+            og_worker_signal();
     }
 }
 
@@ -264,6 +266,7 @@ static u32 og_i_page_confirm(void)
     CALL(0x1060263bu,void,u32)(column);
     const u32 result=og_i_commit_choice();
     store(&og_i_refresh_pending,1u);
+    og_worker_signal();
     return result;
 }
 
@@ -346,6 +349,7 @@ static u32 og_i_input(u32 key)
         const u32 previous=og_i_setting_signature();
         const int confirm_frame=frame && key==0x1bu;
         const u32 requested=__atomic_exchange_n(&og_stock_requested,1u,__ATOMIC_ACQ_REL);
+        if (!requested) og_worker_signal();
         result=Z72_I_NATIVE_INPUT(key);
         const int leaving=confirm_frame && !og_i_page_open();
         if ((leaving || og_i_setting_signature()!=previous) && load(&og_preference) && og_save_choice(0) &&

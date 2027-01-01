@@ -74,6 +74,7 @@ static const struct z72_feature_setup slow_menu={
 __attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter={
     .setup=&slow_menu,
     .settings_profiles=z72_slow_shutter_profiles,
+    .update_live=z72_slow_shutter_update_live,
     .movie_timing=&z72_slow_timing,
     .diagnostics=&z72_slow_shutter_diagnostics,
 };

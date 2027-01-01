@@ -6,12 +6,12 @@
 enum { PCM_RING=0xb21e26f0u, PCM_MUTEX=0xb1864708u, MOVIE_AUDIO_FORMAT=0xb1f59931u,
        PCM_LIMIT=1920u*75u };
 /* Preserve the suffix of the descriptor straddling a file boundary. */
-enum { RAW_PCM_BYTES=4u*PCM_LIMIT+192000u };
+enum { RAW_PCM_FRAMES=PCM_LIMIT+48000u, RAW_PCM_BYTES=4u*RAW_PCM_FRAMES };
 static unsigned char *pcm_data;
 static u32 *media_page;
 static struct z72_buffer raw_media;
 static struct {
-    u32 active,anchor,lead,frames,blocks,last_slot,last_tick,last_bytes,error;
+    u32 active,anchor,lead,frames,read_pos,blocks,last_slot,last_tick,last_bytes,error;
     u32 last_address;
 } pcm_clip;
 
@@ -99,10 +99,21 @@ static void pcm_poll_blocks(u32 limit,int include_head)
             }
             if (!pcm_pool_span(addr,bytes)) { pcm_clip.error=4; break; }
             const u32 room=limit-pcm_clip.lead-pcm_clip.frames;
+            const u32 avail=RAW_PCM_FRAMES-pcm_clip.frames;
             u32 take=bytes/4u-skip;
-            CALL(0x10360facu,void,void *,const void *,u32)(pcm_data+4u*pcm_clip.frames,
-                                                            (const void *)(addr+4u*skip),4u*take);
-            pcm_clip.frames+=take;
+            if (take>avail) take=avail;
+            if (take) {
+                u32 write_pos=pcm_clip.read_pos+pcm_clip.frames;
+                if (write_pos>=RAW_PCM_FRAMES) write_pos-=RAW_PCM_FRAMES;
+                const u32 first=RAW_PCM_FRAMES-write_pos;
+                const u32 chunk1=take<first ? take : first;
+                CALL(0x10360facu,void,void *,const void *,u32)(
+                    pcm_data+4u*write_pos,(const void *)(addr+4u*skip),4u*chunk1);
+                if (take>chunk1)
+                    CALL(0x10360facu,void,void *,const void *,u32)(
+                        pcm_data,(const void *)(addr+4u*(skip+chunk1)),4u*(take-chunk1));
+                pcm_clip.frames+=take;
+            }
             pcm_clip.last_bytes=bytes;
             pcm_clip.last_address=addr;
             pcm_clip.last_slot=slot;
@@ -141,6 +152,15 @@ static int pcm_write_track(u32 count)
     const u32 n=pcm_track_header(wanted,h);
     if (h[10]) ++log.session.pcm_partial;
     clean_bytes(h,sizeof(h));
-    if (n) clean_bytes(pcm_data,4u*n);
-    return write_bytes(h,sizeof(h)) && (!n || write_bytes(pcm_data,4u*n));
+    if (!write_bytes(h,sizeof(h))) return 0;
+    if (!n) return 1;
+    const u32 first=RAW_PCM_FRAMES-pcm_clip.read_pos;
+    const u32 chunk1=n<first ? n : first;
+    clean_bytes(pcm_data+4u*pcm_clip.read_pos,4u*chunk1);
+    if (!write_bytes(pcm_data+4u*pcm_clip.read_pos,4u*chunk1)) return 0;
+    if (n>chunk1) {
+        clean_bytes(pcm_data,4u*(n-chunk1));
+        return write_bytes(pcm_data,4u*(n-chunk1));
+    }
+    return 1;
 }
