@@ -327,8 +327,13 @@ static z72_u32 combo_orient_native(unsigned short *entry, const z72_u32 *metadat
 }
 static z72_u32 combo_roll_level_check(const z72_u32 *angles, z72_u32 mode)
 {
-    (void)angles; (void)mode;
-    return 0; /* not straight up/down */
+    /* Exact match to stock C 1.70 ROM 0x103d41c4 for mode==3 (angles[1] pitch). */
+    if (mode == 3u) {
+        z72_u32 pitch = angles[1];
+        if ((z72_u32)(pitch - 0x002d0001u) < 0x0059ffffu) return 1u;
+        if ((z72_u32)(pitch - 0x00e10001u) < 0x0059ffffu) return 2u;
+    }
+    return 0;
 }
 static z72_u32 combo_jpeg_mode_ok(z72_u32 p) { (void)p; return 1; }
 static z72_u32 combo_encode_stub(z72_u32 req)
@@ -508,6 +513,13 @@ struct stamp_plan_summary {
 extern int ds_harness_plan_stamp(const struct z72_xpan_nv16 *s, const struct stamp_style *style,
                                  const unsigned char *date, z72_u32 orientation, int preview,
                                  struct stamp_plan_summary *out);
+extern z72_u32 ds_harness_resolve_orientation(z72_u32 meta);
+extern int ds_harness_transfer(const struct z72_xpan_nv16 *s, const struct stamp_style *style,
+                               const unsigned char *date, z72_u32 orientation, int preview,
+                               unsigned char *backup, z72_u32 backup_bytes, int restore);
+extern z72_u32 ds_harness_stamp_encode_real(z72_u32 request, struct stamp_jpeg *job);
+extern z72_u32 ds_harness_stamp_previews_real(z72_u32 request, z72_u32 (*native)(z72_u32),
+                                              const struct stamp_style *style);
 
 /* Real wrapped TU symbols from photo_orientation/photo_file.c */
 extern void po_harness_write(unsigned short *entry, const z72_u32 *metadata, void *writer);
@@ -908,32 +920,73 @@ static int test_release_mode_timer_and_burst_switch(void)
     return 0;
 }
 
+static unsigned char g_enc_y_plane[320 * 240];
+static unsigned char g_enc_uv_plane[320 * 240];
+static unsigned char g_enc_y_snapshot[320 * 240];
+static unsigned char g_enc_uv_snapshot[320 * 240];
+static unsigned char g_enc_y_expected[320 * 240];
+static int g_enc_saw_top_left;
+static int g_enc_saw_bottom_right;
+
+static z72_u32 inspect_top_left_encoder(z72_u32 req)
+{
+    (void)req;
+    g_enc_saw_top_left = 0;
+    g_enc_saw_bottom_right = 0;
+    for (unsigned r = 0; r < 120; ++r)
+        for (unsigned c = 0; c < 160; ++c)
+            if (g_enc_y_plane[r * 320 + c] != 40) g_enc_saw_top_left = 1;
+    for (unsigned r = 120; r < 240; ++r)
+        for (unsigned c = 160; c < 320; ++c)
+            if (g_enc_y_plane[r * 320 + c] != 40) g_enc_saw_bottom_right = 1;
+    return 1u;
+}
+
 static int test_bug_date_stamp_photo_orientation_inverted(void)
 {
-    /* Demonstrates real mismatch between photo_orientation/photo_file.c:25-33
-     * and date_stamp/render.c:140,474:
-     *   - photo_orientation promotes pose==0 or pose==4 + roll_inverted -> EXIF 3 (180 deg)
-     *   - date_stamp rejects orientation>2 (drops stamp for pose==3 and pose==4)
-     *     and ignores roll_inverted for pose==0 (stamps upside-down at unrotated corner) */
+    /* Verify parity between photo_orientation/photo_file.c:25-33 and
+     * date_stamp/render.c (resolve_orientation, plan_stamp, transfer,
+     * stamp_encode, and z72_stamp_encode_previews). */
     reset_suite1();
-    unsigned char capture[0x2d00];
-    z72_u32 angles[0x6c / 4];
-    memset(capture, 0, sizeof(capture));
-    memset(angles, 0, sizeof(angles));
-    angles[0] = 180u << 16; /* upside-down roll */
-    angles[1] = 0;
-    capture[0x2855] = 0;
-    *(z72_u32 *)(capture + 0x2c70) = 0x6cu;
-    *(z72_u32 *)(capture + 0x2c74) = (z72_u32)(uintptr_t)angles;
-    z72_u32 metadata[4] = { 0, 0, (z72_u32)(uintptr_t)capture, 0 };
-    unsigned short ifd_entry[8] = {0};
-    po_harness_write(ifd_entry, metadata, 0);
-    ASSERT_EQ(ifd_entry[4], 3u); /* photo_orientation sets EXIF 3 (180 deg) */
+    static unsigned char capture[0x2d00];
+    static z72_u32 angles[0x6c / 4];
+    static unsigned char ds_meta_date[7] = { 0xeb, 0x07, 1, 2, 12, 0, 0 };
+    struct {
+        z72_u32 pose, roll, pitch, size;
+        int pass_angles;
+        z72_u32 exp_exif, exp_stamp;
+    } cases[] = {
+        { 0, 180u << 16,   0u << 16, 0x6cu, 1, 3u, 3u }, /* pose 0 + inverted -> 180 */
+        { 4, 180u << 16,   0u << 16, 0x6cu, 1, 3u, 3u }, /* pose 4 + inverted -> 180 */
+        { 4,   0u << 16,   0u << 16, 0x6cu, 1, 1u, 0u }, /* pose 4 upright -> 0 */
+        { 3,   0u << 16,   0u << 16, 0x6cu, 1, 3u, 3u }, /* explicit pose 3 -> 180 */
+        { 0, 180u << 16,  90u << 16, 0x6cu, 1, 1u, 0u }, /* straight up excluded */
+        { 0, 180u << 16, 270u << 16, 0x6cu, 1, 1u, 0u }, /* straight down excluded */
+        { 0, 180u << 16,   0u << 16, 0x68u, 1, 1u, 0u }, /* wrong angles size */
+        { 0, 180u << 16,   0u << 16, 0x6cu, 0, 1u, 0u }, /* null angles */
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        memset(capture, 0, sizeof(capture));
+        memset(angles, 0, sizeof(angles));
+        memcpy(capture + 0x2864, ds_meta_date, sizeof(ds_meta_date));
+        capture[0x2855] = (unsigned char)cases[i].pose;
+        angles[0] = cases[i].roll;
+        angles[1] = cases[i].pitch;
+        *(z72_u32 *)(capture + 0x2c70) = cases[i].size;
+        *(z72_u32 *)(capture + 0x2c74) = cases[i].pass_angles ? (z72_u32)(uintptr_t)angles : 0u;
+        z72_u32 metadata[4] = { 0, 0, (z72_u32)(uintptr_t)capture, 0 };
+        unsigned short ifd_entry[8] = {0};
+        po_harness_write(ifd_entry, metadata, 0);
+        ASSERT_EQ(ifd_entry[4], cases[i].exp_exif);
+        ASSERT_EQ(ds_harness_resolve_orientation((z72_u32)(uintptr_t)capture), cases[i].exp_stamp);
+    }
 
     struct stamp_style style;
     memset(&style, 0, sizeof(style));
-    style.enabled = 1; style.size = 3; style.margin = 2; style.opacity = 255;
+    style.enabled = 1; style.size = 4; style.margin = 5; style.opacity = 255;
     style.horizontal = 100; style.vertical = 100;
+    style.font = STAMP_SEGMENTS;
+    style.y = 240; style.cb = 160; style.cr = 90;
     style.format[0] = STAMP_YEAR;
     const unsigned char date[7] = { 0xeb, 0x07, 1, 2, 12, 0, 0 };
     struct z72_xpan_nv16 frame = {
@@ -941,12 +994,99 @@ static int test_bug_date_stamp_photo_orientation_inverted(void)
         .width = 6000, .height = 4000,
         .y = 0xb6000000u, .uv = 0xb8000000u
     };
-    struct stamp_plan_summary p3, p4;
-    int ok3 = ds_harness_plan_stamp(&frame, &style, date, 3, 0, &p3);
-    int ok4 = ds_harness_plan_stamp(&frame, &style, date, 4, 0, &p4);
-    /* Desired contract: pose==3 (EXIF 3 inverted) and pose==4 (C 1.70 ROM horizontal)
-     * must not silently drop the date stamp. */
-    ASSERT_TRUE(ok3 && ok4);
+    struct stamp_plan_summary p0, p3, p4;
+    ASSERT_TRUE(ds_harness_plan_stamp(&frame, &style, date, 0, 0, &p0));
+    ASSERT_TRUE(ds_harness_plan_stamp(&frame, &style, date, 3, 0, &p3));
+    ASSERT_TRUE(ds_harness_plan_stamp(&frame, &style, date, 4, 0, &p4));
+    ASSERT_EQ(p3.orientation, 3u);
+    ASSERT_EQ(p4.orientation, 0u);
+    /* orient 4 matches orient 0 (bottom-right) */
+    ASSERT_EQ(p4.left, p0.left); ASSERT_EQ(p4.right, p0.right);
+    ASSERT_EQ(p4.top, p0.top);   ASSERT_EQ(p4.bottom, p0.bottom);
+    /* orient 3 is top-left of sensor (180-deg mirrored from orient 0) */
+    ASSERT_TRUE(p3.right < frame.width / 2 && p3.bottom < frame.height / 2);
+    ASSERT_EQ(p3.left + p0.right, frame.width);
+    ASSERT_EQ(p3.right + p0.left, frame.width);
+    ASSERT_EQ(p3.top + p0.bottom, frame.height);
+    ASSERT_EQ(p3.bottom + p0.top, frame.height);
+
+    /* Pixel-level 180-degree rotation & bit-exact undo check (both glow=0 and glow=1) */
+    static unsigned char backup[128 * 1024];
+    struct z72_xpan_nv16 small = {
+        .format = 1, .pitch_y = 320, .pitch_uv = 320,
+        .width = 320, .height = 240,
+        .y = (z72_u32)(uintptr_t)g_enc_y_plane, .uv = (z72_u32)(uintptr_t)g_enc_uv_plane
+    };
+    style.size = 6; style.margin = 5;
+    for (int glow = 0; glow <= 1; ++glow) {
+        style.glow = (uint8_t)glow;
+        style.opacity = glow ? 200u : 255u;
+        memset(g_enc_y_plane, 40, sizeof(g_enc_y_plane));
+        memset(g_enc_uv_plane, 128, sizeof(g_enc_uv_plane));
+        memcpy(g_enc_y_snapshot, g_enc_y_plane, sizeof(g_enc_y_plane));
+        memcpy(g_enc_uv_snapshot, g_enc_uv_plane, sizeof(g_enc_uv_plane));
+        ASSERT_TRUE(ds_harness_transfer(&small, &style, date, 0, 0, backup, sizeof(backup), 0));
+        memcpy(g_enc_y_expected, g_enc_y_plane, sizeof(g_enc_y_plane));
+        ASSERT_TRUE(ds_harness_transfer(&small, &style, date, 0, 0, backup, sizeof(backup), 1));
+        ASSERT_EQ(memcmp(g_enc_y_plane, g_enc_y_snapshot, sizeof(g_enc_y_plane)), 0);
+        ASSERT_EQ(memcmp(g_enc_uv_plane, g_enc_uv_snapshot, sizeof(g_enc_uv_plane)), 0);
+
+        ASSERT_TRUE(ds_harness_transfer(&small, &style, date, 3, 0, backup, sizeof(backup), 0));
+        int ink_diffs = 0;
+        for (unsigned r = 0; r < 240; ++r) {
+            for (unsigned c = 0; c < 320; ++c) {
+                unsigned char a = g_enc_y_expected[r * 320 + c];
+                unsigned char b = g_enc_y_plane[(239 - r) * 320 + (319 - c)];
+                ASSERT_EQ(b, a);
+                if (b != 40) ++ink_diffs;
+            }
+        }
+        ASSERT_TRUE(ink_diffs > 20);
+        ASSERT_TRUE(ds_harness_transfer(&small, &style, date, 3, 0, backup, sizeof(backup), 1));
+        ASSERT_EQ(memcmp(g_enc_y_plane, g_enc_y_snapshot, sizeof(g_enc_y_plane)), 0);
+        ASSERT_EQ(memcmp(g_enc_uv_plane, g_enc_uv_snapshot, sizeof(g_enc_uv_plane)), 0);
+    }
+
+    /* End-to-end stamp_encode() and z72_stamp_encode_previews() with pose=4 + inverted */
+    style.glow = 0; style.opacity = 255;
+    memset(capture, 0, sizeof(capture));
+    memcpy(capture + 0x2864, ds_meta_date, sizeof(ds_meta_date));
+    capture[0x2855] = 4;
+    angles[0] = 180u << 16; angles[1] = 0;
+    *(z72_u32 *)(capture + 0x2c70) = 0x6cu;
+    *(z72_u32 *)(capture + 0x2c74) = (z72_u32)(uintptr_t)angles;
+    static z72_u32 owner[0x500 / 4];
+    static z72_u32 req[0x30 / 4];
+    static unsigned char previews[0x68];
+    memset(owner, 0, sizeof(owner));
+    memset(req, 0, sizeof(req));
+    memset(previews, 0, sizeof(previews));
+    owner[0x4f4 / 4] = (z72_u32)(uintptr_t)capture;
+    owner[0x418 / 4] = (z72_u32)(uintptr_t)previews;
+    req[0] = (z72_u32)(uintptr_t)&small;
+    struct stamp_jpeg job = {
+        .encoder = 0x102b3363u,
+        .owner = (z72_u32)(uintptr_t)owner,
+        .style = style
+    };
+    memset(g_enc_y_plane, 40, sizeof(g_enc_y_plane));
+    memset(g_enc_uv_plane, 128, sizeof(g_enc_uv_plane));
+    /* Temporarily inspect inside stamp_encode via combo_encode_stub? Use previews native directly first. */
+    *(z72_u32 *)(previews + 8) = 1u;
+    memcpy(previews + 0x14, &small, sizeof(small));
+    req[0x0c / 4] = (z72_u32)(uintptr_t)owner;
+    ASSERT_EQ(ds_harness_stamp_previews_real((z72_u32)(uintptr_t)req, inspect_top_left_encoder, &style), 1u);
+    ASSERT_TRUE(g_enc_saw_top_left && !g_enc_saw_bottom_right);
+    /* And after return, previews plane is restored bit-exactly */
+    ASSERT_EQ(memcmp(g_enc_y_plane, g_enc_y_snapshot, sizeof(g_enc_y_plane)), 0);
+    ASSERT_EQ(memcmp(g_enc_uv_plane, g_enc_uv_snapshot, sizeof(g_enc_uv_plane)), 0);
+
+    /* Also confirm stamp_encode() runs cleanly on pose=4 + inverted and restores planes */
+    req[0] = (z72_u32)(uintptr_t)&small;
+    req[0x0c / 4] = 0;
+    ASSERT_EQ(ds_harness_stamp_encode_real((z72_u32)(uintptr_t)req, &job), 1u);
+    ASSERT_EQ(memcmp(g_enc_y_plane, g_enc_y_snapshot, sizeof(g_enc_y_plane)), 0);
+    ASSERT_EQ(memcmp(g_enc_uv_plane, g_enc_uv_snapshot, sizeof(g_enc_uv_plane)), 0);
     return 0;
 }
 
@@ -1287,6 +1427,18 @@ static int test_trap_focus_and_auto_capture(void)
     ASSERT_EQ(ac_harness_focus_waits(), 1u);
     ASSERT_EQ(pr_harness_half_hold(), 1u);
 
+    /* Confirm auto capture does NOT block itself when firing burst while holding focus */
+    g_tick_ms += 50;
+    pr_harness_set_focus_seen((g_tick_ms << 2) | TRAP_FOCUS_READY);
+    setup_fake_job(seq++, 1);
+    ac_harness_observe((z72_u32)(uintptr_t)g_fake_job);
+    ASSERT_EQ(ac_harness_triggers(), 1u);
+    ASSERT_EQ(pr_harness_remaining(), 2u); /* AC_DEFAULT=3 shots; 1st shot submitted immediately */
+    ASSERT_EQ(pr_harness_auto_batch(), 1u);
+    /* End the synthetic burst cleanly before testing manual override */
+    trap_cancel_burst();
+    pr_harness_maintain_input();
+
     /* Manual shutter HALF_DOWN overrides auto capture immediately */
     pr_harness_shutter_event(0x1022aa83u);
     ASSERT_EQ(pr_harness_half_hold(), 0u);
@@ -1403,11 +1555,8 @@ static int test_hplus_and_subject_af(void)
 
 static int test_bug_auto_capture_ignores_photo_capture_owner(void)
 {
-    /* Real bug: auto_capture/capture.c:85-90 (blocker) and
-     * sdk/core/photo_release.c:371-376 (trap_auto_can_start) do NOT check
-     * z72_photo_capture_owned(...). When pre_capture / pixel_shift / c_series
-     * owns capture and native shot phase is momentarily idle, auto_capture
-     * unpauses and injects AFON_DOWN / HALF_DOWN / FULL_DOWN directly. */
+    /* Verify auto_capture/capture.c blocker() and sdk/core/photo_release.c
+     * trap_auto_can_start() both respect z72_photo_capture_owned(...). */
     reset_suite2();
     ASSERT_EQ(auto_arm(), 1);
     pc_harness_set_enabled(1); /* pre_capture owns photo capture! */
@@ -1419,8 +1568,32 @@ static int test_bug_auto_capture_ignores_photo_capture_owner(void)
         setup_fake_job(seq++, 1);
         ac_harness_observe((z72_u32)(uintptr_t)g_fake_job);
     }
-    /* Desired contract per docs/feature-compatibility.md: auto capture MUST stay paused! */
     ASSERT_EQ(ac_harness_paused(), 1u);
+    ASSERT_EQ(ac_harness_focus_waits(), 0u);
+    ASSERT_EQ(pr_harness_half_hold(), 0u);
+
+    /* Direct trap_hold_half / trap_request_burst while pre_capture owns capture
+     * must also be rejected by trap_auto_can_start(). */
+    trap_hold_half(1, trap_manual_epoch());
+    ASSERT_EQ(pr_harness_half_hold(), 0u);
+    trap_request_burst(1, trap_manual_epoch());
+    ASSERT_EQ(pr_harness_auto_batch(), 0u);
+    ASSERT_EQ(pr_harness_remaining(), 0u);
+
+    /* When unpaused and pre_capture then takes ownership, blocker transitions to AC_PAUSE_CAPTURE. */
+    pc_harness_set_enabled(0);
+    for (int i = 0; i < 6; ++i) {
+        g_tick_ms += 300;
+        setup_fake_job(seq++, 0);
+        ac_harness_observe((z72_u32)(uintptr_t)g_fake_job);
+    }
+    ASSERT_EQ(ac_harness_paused(), 0u);
+    pc_harness_set_enabled(1);
+    g_tick_ms += 100;
+    setup_fake_job(seq++, 1);
+    ac_harness_observe((z72_u32)(uintptr_t)g_fake_job);
+    ASSERT_EQ(ac_harness_paused(), 1u);
+    ASSERT_EQ(ac_harness_last_pause(), (z72_u32)AC_PAUSE_CAPTURE);
     ASSERT_EQ(ac_harness_focus_waits(), 0u);
     ASSERT_EQ(pr_harness_half_hold(), 0u);
     return 0;

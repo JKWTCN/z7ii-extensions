@@ -990,7 +990,8 @@ static void pre_capture_install(void)
         return;
     }
     for (z72_u32 i=0;i<28;++i) task_descriptor[i]=original[i];
-    task_descriptor[0]=1; *(z72_u32 *)(task_descriptor+8)=16384;
+    task_descriptor[0]=1; *(z72_u32 *)(task_descriptor+4)=30u;
+    *(z72_u32 *)(task_descriptor+8)=16384;
     *(unsigned short *)(task_descriptor+26)=0;
     z72_task_wake_init(&worker_wake);
     CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task_control,worker,task_descriptor);

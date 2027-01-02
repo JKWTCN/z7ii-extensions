@@ -133,15 +133,47 @@ static void glyph(byte rows[ROWS],char ch,u32 font)
     else if (ch=='/') for (unsigned i=0;i<8;++i) rows[i+1]=1u<<(6u-i/2u);
 }
 
+static inline int vertical(const struct stamp_plan *p)
+{
+    return p->orientation==1 || p->orientation==2;
+}
+
+/* Matches photo_roll_inverted() and C 1.70 ROM 0x103d41c5(..., 3) in pure
+ * arithmetic so the same check runs safely on both Master and Slave. */
+static int roll_inverted(const u32 *angles)
+{
+    u32 roll=angles[0],pitch=angles[1];
+    return roll>(135u<<16) && roll<=(225u<<16) && pitch<(360u<<16) &&
+           (u32)(pitch-0x002d0001u)>=0x0059ffffu &&
+           (u32)(pitch-0x00e10001u)>=0x0059ffffu;
+}
+
+static u32 resolve_orientation(u32 meta)
+{
+    const byte *data=(const void *)meta;
+    u32 pose=data[0x2855];
+    if ((pose==0 || pose==4) &&
+        z72_xpan_jpeg_ram(meta,0x2c78u,CONTEXT_START,CONTEXT_END)) {
+        u32 size=WORD(meta+0x2c70),angles=WORD(meta+0x2c74);
+        if (size==0x6cu &&
+            z72_xpan_jpeg_ram(angles,0x6cu,CONTEXT_START,CONTEXT_END) &&
+            roll_inverted((const u32 *)angles))
+            return 3;
+    }
+    return pose==4 ? 0 : pose;
+}
+
 static __attribute__((target("hwdiv"))) int plan_stamp(struct stamp_plan *p,
     const struct z72_xpan_nv16 *s,const struct stamp_style *style,const byte *date,u32 orientation,int preview)
 {
     char text[TEXT_MAX];
     int count=date_text(date,style,text);
-    if (!count || orientation>2 || !style->size || style->size>6 || style->margin>15 ||
+    if (!count || orientation>4 || !style->size || style->size>6 || style->margin>15 ||
         style->horizontal>100 || style->vertical>100) return 0;
-    u32 w=orientation ? s->height : s->width;
-    u32 h=orientation ? s->width : s->height;
+    if (orientation==4) orientation=0;
+    int swapped=orientation==1 || orientation==2;
+    u32 w=swapped ? s->height : s->width;
+    u32 h=swapped ? s->width : s->height;
     u32 span=w<h ? w : h;
     u32 margin=span*style->margin/100u;
     u32 unit=(span*style->size+500u)/1000u;
@@ -165,6 +197,9 @@ static __attribute__((target("hwdiv"))) int plan_stamp(struct stamp_plan *p,
     } else if (orientation==2) {
         p->left=y; p->right=y+dy;
         p->top=s->height-x-dx; p->bottom=s->height-x;
+    } else if (orientation==3) {
+        p->left=s->width-x-dx; p->right=s->width-x;
+        p->top=s->height-y-dy; p->bottom=s->height-y;
     } else {
         p->left=x; p->right=x+dx;
         p->top=y; p->bottom=y+dy;
@@ -190,7 +225,8 @@ static inline unsigned dot(const struct stamp_plan *p,u32 x,u32 y)
  * can put the next cell a pixel past an integer multiple of unit. */
 static void prepare_scan(const struct stamp_plan *p)
 {
-    u32 cells=p->orientation ? ROWS : p->columns;
+    int swapped=vertical(p);
+    u32 cells=swapped ? ROWS : p->columns;
     u32 length=cells*p->unit,cell=0;
     uint16_t *edge=p->scan->edge;
     edge[0]=0;
@@ -200,12 +236,12 @@ static void prepare_scan(const struct stamp_plan *p)
 
     /* At each vertex store the two adjacent dots on the fixed axis. The
      * four possible interpolation results only depend on the row phase. */
-    u32 bands=p->orientation ? p->columns : ROWS;
+    u32 bands=swapped ? p->columns : ROWS;
     byte *v=p->scan->vertex;
     for (u32 r=0;r<bands;++r) {
         for (u32 k=0;k<cells;++k)
-            *v++=p->orientation ? dot(p,r,k)+2*dot(p,r+1,k)
-                                : dot(p,k,r)+2*dot(p,k,r+1);
+            *v++=swapped ? dot(p,r,k)+2*dot(p,r+1,k)
+                         : dot(p,k,r)+2*dot(p,k,r+1);
         *v++=0;
     }
 }
@@ -216,7 +252,7 @@ static void prepare_scan(const struct stamp_plan *p)
 static u32 band_spans(const struct stamp_plan *p,u32 band,u32 gap)
 {
     struct stamp_scan *scan=p->scan;
-    u32 cells=p->orientation ? ROWS : p->columns;
+    u32 cells=vertical(p) ? ROWS : p->columns;
     const byte *v=scan->vertex+band*(cells+1);
     u32 n=0,k=0;
     while (k<cells) {
@@ -224,7 +260,7 @@ static u32 band_spans(const struct stamp_plan *p,u32 band,u32 gap)
         u32 first=scan->edge[k];
         do { ++k; } while (k<cells && (v[k]|v[k+1]));
         u32 end=scan->edge[k];
-        if (p->orientation==1) {
+        if (p->orientation==1 || p->orientation==3) {
             u32 length=scan->edge[cells],tmp=first;
             first=length-end;
             end=length-tmp;
@@ -239,10 +275,11 @@ static u32 band_spans(const struct stamp_plan *p,u32 band,u32 gap)
 static void coverage(const struct stamp_plan *p,u32 fixed,uint16_t *out)
 {
     const uint16_t *edge=p->scan->edge;
-    u32 cells=p->orientation ? ROWS : p->columns;
+    int swapped=vertical(p);
+    u32 cells=swapped ? ROWS : p->columns;
     u32 gy=(fixed*p->step+128u)>>8,row=gy>>8,fy=gy&255u;
-    u32 reverse=p->orientation==1,length=edge[cells];
-    if (row>=(p->orientation ? p->columns : ROWS)) {
+    u32 reverse=p->orientation==1 || p->orientation==3,length=edge[cells];
+    if (row>=(swapped ? p->columns : ROWS)) {
         for (u32 i=0;i<length;++i) out[i]=0;
         return;
     }
@@ -297,7 +334,7 @@ static void paint(const struct stamp_plan *p,const struct stamp_style *style,
 {
     const struct stamp_scan *scan=p->scan;
     const uint16_t *core=scan->core+PAD;
-    u32 unit=p->unit,length=(p->orientation ? ROWS : p->columns)*unit;
+    u32 unit=p->unit,length=(vertical(p) ? ROWS : p->columns)*unit;
     for (u32 x=span.begin;x<span.end;x+=2) {
         unsigned a=core[x],b=core[x+1],weight;
         if (!style->glow) {
@@ -419,7 +456,9 @@ static void transfer(const struct stamp_surface *image,const struct stamp_plan *
     const struct z72_xpan_nv16 *s=&image->shape;
     u32 width=p->right-p->left,offset=0;
     u32 start=p->orientation==1 ? s->width-p->origin_y-ROWS*p->unit :
-              p->orientation==2 ? p->origin_y : p->origin_x;
+              p->orientation==2 ? p->origin_y :
+              p->orientation==3 ? s->width-p->origin_x-p->columns*p->unit :
+              p->origin_x;
     u32 gap=start-p->left,band=UINT32_MAX,count=1;
     /* Small previews have short runs. Glow extends beyond the ink, so it
      * also uses the entire width. Each preview rebuilds its own grid. */
@@ -428,7 +467,7 @@ static void transfer(const struct stamp_surface *image,const struct stamp_plan *
     struct stamp_span *spans=p->scan->spans;
     spans[0]=(struct stamp_span){0,width};
     for (u32 row=p->top;row<p->bottom;++row,offset+=width) {
-        u32 fixed=p->orientation==2 ? p->bottom-1-row : row-p->top;
+        u32 fixed=(p->orientation==2 || p->orientation==3) ? p->bottom-1-row : row-p->top;
         u32 grid=(fixed*p->step+128u)>>16;
         if (sparse && grid!=band) {
             band=grid;
@@ -471,7 +510,7 @@ static u32 stamp_encode(u32 request,const struct stamp_jpeg *job,u32 *used,int p
     if (preview && !((int (*)(u32))JPEG_MODE)(meta+0x200)) return encode(request);
     struct stamp_plan p;
     const byte *data=(const void *)meta;
-    if (!plan_stamp(&p,&image.shape,&job->style,data+0x2864,data[0x2855],preview) ||
+    if (!plan_stamp(&p,&image.shape,&job->style,data+0x2864,resolve_orientation(meta),preview) ||
         __atomic_exchange_n(used,1,__ATOMIC_ACQUIRE)) return encode(request);
     u32 bytes=backup_plane_bytes(&p);
     z72_jpeg_backup storage={0};
@@ -528,12 +567,13 @@ uint32_t z72_stamp_encode_previews(u32 request,u32 (*native)(u32),const struct s
     /* The native action synchronously encodes all ready preview planes. One
      * plane can feed both file types, so apply it once and undo it on return. */
     const byte *data=(const void *)meta;
+    u32 orientation=resolve_orientation(meta);
     u32 count=0,used=0;
     for (unsigned i=0;i<PREVIEWS;++i) {
         const struct z72_xpan_nv16 *s=(const void *)(previews+descriptor[i]);
         struct preview_patch *patch=&patches[count];
         if (WORD(previews+8u+4u*i)!=1 || s->width>1920u || s->height>1280u ||
-            !surface(&patch->image,s) || !plan_stamp(&patch->plan,s,style,data+0x2864,data[0x2855],1)) continue;
+            !surface(&patch->image,s) || !plan_stamp(&patch->plan,s,style,data+0x2864,orientation,1)) continue;
         u32 previous=0;
         while (previous<count && !intersects(&patch->image,&patches[previous].image)) ++previous;
         u32 bytes=backup_plane_bytes(&patch->plan);

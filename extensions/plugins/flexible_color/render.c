@@ -856,6 +856,7 @@ void cloud_start_photo_init(void)
         return;
     for(u32 i=0;i<7;++i) descriptor[i]=source[i];
     descriptor[0]=(descriptor[0]&~255u)|1u;
+    descriptor[1]=30u;
     descriptor[2]=16384u;
     descriptor[6]&=0xffffu;
     FN(0x103dc46bu,int,void *,void (*)(void *),void *)(task,cloud_init_task,descriptor);

@@ -368,10 +368,22 @@ static void trap_native_focus_result(z72_u32 event,const unsigned char *report)
 
 struct trap_auto_request { z72_u32 value,manual_epoch; };
 
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_auto_capture;
+
+static int trap_auto_other_owned(void)
+{
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        if (feature!=&z72_photo_release && feature!=&z72_auto_capture &&
+            feature->owns_photo_capture && feature->owns_photo_capture()) return 1;
+    }
+    return 0;
+}
+
 static int trap_auto_can_start(const struct trap_auto_request *request)
 {
     return LOAD(trap_ready) && auto_armed() && request->manual_epoch==trap_manual_epoch() &&
-        !trap_manual_input() && z72_f2_photo_context();
+        !trap_manual_input() && z72_f2_photo_context() && !trap_auto_other_owned();
 }
 
 static void trap_begin_burst(const struct trap_auto_request *request)

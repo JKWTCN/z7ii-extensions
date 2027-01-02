@@ -144,6 +144,9 @@ static struct z72_services g_services_storage = {
 };
 const struct z72_services *const z72_services = &g_services_storage;
 
+static const struct z72_feature g_empty_feature;
+__attribute__((visibility("hidden"))) const struct z72_feature z72_auto_capture = {0};
+const struct z72_feature *z72_feature_registry[Z72_FEATURE_COUNT] = { &g_empty_feature };
 int z72_photo_capture_owned(const struct z72_feature *except) { (void)except; return 0; }
 int z72_shutter_input_ready(void) { return 1; }
 int z72_shutter_input_install(void) { return 1; }

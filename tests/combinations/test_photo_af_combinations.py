@@ -544,15 +544,41 @@ void sj_harness_set_table(z72_u32 *t) { jpeg_table = t; }
     )
     tus.append(sj_dest)
 
-    # 4. date_stamp/render.c — real plan_stamp
+    # 4. date_stamp/render.c — real plan_stamp, resolve_orientation, transfer, stamp_encode, previews
     def _ds_transform(src: str) -> str:
         src = src.replace('#include "../../sdk/abi/slave_peer.h"', '#include "slave_peer.h"')
-        src = src.replace('#include "../../sdk/core/jpeg_backup.h"', 'typedef struct { int unused; } z72_jpeg_backup;\nstatic inline unsigned char *z72_jpeg_backup_acquire(z72_jpeg_backup *s, uint32_t b){(void)s;(void)b;return 0;}\nstatic inline void z72_jpeg_backup_release(z72_jpeg_backup *s){(void)s;}')
+        src = src.replace(
+            '#include "../../sdk/core/jpeg_backup.h"',
+            'typedef struct { int unused; } z72_jpeg_backup;\n'
+            'static unsigned char ds_host_backup[256 * 1024];\n'
+            'static inline unsigned char *z72_jpeg_backup_acquire(z72_jpeg_backup *s, uint32_t b)'
+            '{(void)s; return b<=sizeof(ds_host_backup) ? ds_host_backup : 0;}\n'
+            'static inline void z72_jpeg_backup_release(z72_jpeg_backup *s){(void)s;}',
+        )
         src = src.replace(
             "#define WORD(a) (*(const volatile u32 *)(a))",
             "extern volatile z72_u32 *harness_word(z72_u32);\n#define WORD(a) (*harness_word(a))",
         )
         src = src.replace('__attribute__((target("hwdiv"))) ', "")
+        src = src.replace("CONTEXT_START,CONTEXT_END", "0x10000u,0xffffffffu")
+        src = src.replace(
+            "static int plane(u32 address,u32 bytes)\n{",
+            "static int ds_allow_host_plane;\nstatic int plane(u32 address,u32 bytes)\n{"
+            " if (ds_allow_host_plane) return 0;",
+        )
+        src = src.replace(
+            "static int table_ready(void)\n{",
+            "static int table_ready(void)\n{ if (ds_allow_host_plane) return 1;",
+        )
+        src = src.replace(
+            "((int (*)(u32))JPEG_MODE)(meta+0x200)",
+            "((int (*)(u32))harness_call(JPEG_MODE))(meta+0x200)",
+        )
+        src = src.replace(
+            "u32 (*encode)(u32)=(void *)job->encoder;",
+            "extern void *harness_call(z72_u32);\n"
+            "    u32 (*encode)(u32)=(u32 (*)(u32))harness_call(job->encoder);",
+        )
         src = src.replace(
             "uint32_t z72_stamp_encode(u32 request,void *context)\n{\n    return stamp_encode(request,context,&occupied,0);\n}",
             "extern void combo_trace(const char *);\nextern void *harness_call(z72_u32);\n"
@@ -579,6 +605,41 @@ int ds_harness_plan_stamp(const struct z72_xpan_nv16 *s, const struct stamp_styl
     out->unit = ok ? p.unit : 0;
     out->orientation = ok ? p.orientation : 0;
     return ok;
+}
+z72_u32 ds_harness_resolve_orientation(z72_u32 meta)
+{
+    return resolve_orientation(meta);
+}
+int ds_harness_transfer(const struct z72_xpan_nv16 *s, const struct stamp_style *style,
+                        const unsigned char *date, z72_u32 orientation, int preview,
+                        unsigned char *backup, z72_u32 backup_bytes, int restore)
+{
+    struct stamp_plan p;
+    if (!plan_stamp(&p, s, style, date, orientation, preview)) return 0;
+    u32 bytes = backup_plane_bytes(&p);
+    if (2u * bytes > backup_bytes) return 0;
+    struct stamp_surface img = {
+        .shape = *s,
+        .ybytes = (s->height - 1u) * s->pitch_y + s->width,
+        .uvbytes = (s->height - 1u) * s->pitch_uv + s->width,
+        .cy = 0, .cuv = 0,
+    };
+    transfer(&img, &p, style, backup, backup + bytes, restore);
+    return 1;
+}
+z72_u32 ds_harness_stamp_encode_real(z72_u32 request, struct stamp_jpeg *job)
+{
+    ds_allow_host_plane = 1;
+    u32 r = stamp_encode(request, job, &occupied, 0);
+    ds_allow_host_plane = 0;
+    return r;
+}
+z72_u32 ds_harness_stamp_previews_real(z72_u32 request, u32 (*native)(u32), const struct stamp_style *style)
+{
+    ds_allow_host_plane = 1;
+    u32 r = z72_stamp_encode_previews(request, native, style);
+    ds_allow_host_plane = 0;
+    return r;
 }
 """
         return src
@@ -1041,9 +1102,8 @@ class PhotoEffectCombinationTests(unittest.TestCase):
     def test_release_mode_timer_and_burst_switch(self) -> None:
         self._run("release_mode_timer_and_burst_switch")
 
-    @unittest.expectedFailure
     def test_bug_date_stamp_photo_orientation_inverted(self) -> None:
-        """Bug: date_stamp/render.c:140,474 drops orientation>2 and ignores photo_roll_inverted()."""
+        """date_stamp supports orient 3/4 and promotes inverted pose 0/4 matching photo_orientation."""
         self._run("bug_date_stamp_photo_orientation_inverted")
 
 
@@ -1076,14 +1136,12 @@ class ShutterAndAfArbitrationTests(unittest.TestCase):
     def test_hplus_and_subject_af(self) -> None:
         self._run("hplus_and_subject_af")
 
-    @unittest.expectedFailure
     def test_bug_auto_capture_ignores_photo_capture_owner(self) -> None:
-        """Bug: auto_capture/capture.c:85-90 & photo_release.c:371-376 ignore z72_photo_capture_owned()."""
+        """auto_capture blocker() & trap_auto_can_start() respect z72_photo_capture_owned()."""
         self._run("bug_auto_capture_ignores_photo_capture_owner")
 
-    @unittest.expectedFailure
     def test_bug_pixel_apply_profile_ignores_owner(self) -> None:
-        """Bug: pixel_shift/capture.c:107-118 pixel_apply_profile() ignores z72_photo_capture_owned()."""
+        """pixel_shift pixel_apply_profile() respects z72_photo_capture_owned()."""
         self._run("bug_pixel_apply_profile_ignores_owner")
 
 
