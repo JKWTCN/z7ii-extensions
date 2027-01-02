@@ -25,5 +25,7 @@ unsigned lcd_hold_settings(void);
 void lcd_hold_restore(void);
 void lcd_hold_install_saved(void);
 int lcd_hold_save(unsigned option,unsigned value);
+int lcd_hold_install_force_lcd(void);
+void lcd_hold_set_force_lcd(int active);
 
 #endif

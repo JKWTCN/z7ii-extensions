@@ -269,7 +269,7 @@ static u32 encode_frame(struct sample *s,struct packet *p)
     p->time=s->tick;
     p->width=WIDTH;
     p->height=HEIGHT;
-    p->fps_num=NLC_FPS;
+    p->fps_num=active_fps();
     p->fps_den=1;
     p->luma=s->luma;
     p->chroma=s->chroma;

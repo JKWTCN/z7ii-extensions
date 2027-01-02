@@ -3,7 +3,7 @@
  * each block. Like movie_raw, use only slots with a successor, under the
  * native mutex. The N-Log card task owns the cursor and both file handles. */
 enum { PCM_RING=0xb21e26f0u, PCM_MUTEX=0xb1864708u, PCM_POOL=0xb1f720a4u,
-       PCM_PAIRS=48000u/NLC_FPS, PCM_MAX=0x17760u };
+       PCM_MAX=0x17760u };
 _Static_assert(64u+PCM_MAX<=PCM_PAGE,"PCM page capacity");
 static struct {
     long long next,origin;
@@ -33,7 +33,7 @@ static u32 read_pcm(u32 *page,u32 first,u32 end,int finishing)
 {
     const u32 head=WORD(PCM_RING+0x60u),valid=WORD(PCM_RING+0x64u);
     if (head>=4u || valid<2u || valid>4u) return 0;
-    const long long base=(long long)first*PCM_PAIRS,limit=(long long)end*PCM_PAIRS;
+    const long long base=(long long)first*active_pcm_pairs(),limit=(long long)end*active_pcm_pairs();
     const u32 now=tick();
     for (u32 back=valid-1u;back;--back) {
         const u32 slot=(head+4u-back)%4u,entry=PCM_RING+slot*24u;
@@ -80,7 +80,7 @@ static int service_pcm(int finishing)
     const int previous=tail.fd>=0;
     struct part *part=previous ? &tail : &current;
     const u32 end=previous ? current.first : clip.frames;
-    if (pcm.next<(long long)part->first*PCM_PAIRS) pcm.next=(long long)part->first*PCM_PAIRS;
+    if (pcm.next<(long long)part->first*active_pcm_pairs()) pcm.next=(long long)part->first*active_pcm_pairs();
     if ((pcm.mode==1u || pcm.mode==2u) && (int)WORD(PCM_MUTEX)>0 &&
         CALL(0x10360f2fu,int,u32,u32)(PCM_MUTEX,0u)) {
         u32 *page=(u32 *)((u32)frame.data+PCM_OFFSET);
@@ -94,7 +94,7 @@ static int service_pcm(int finishing)
             if ((!file_cap || part->bytes+span<file_cap) && !append_block(part,page,span)) return 0;
         }
     }
-    if (previous && (pcm.next>=(long long)end*PCM_PAIRS || clip.frames-end>=NLC_FPS))
+    if (previous && (pcm.next>=(long long)end*active_pcm_pairs() || clip.frames-end>=active_fps()))
         return close_part(&tail);
     return 1;
 }
@@ -103,9 +103,9 @@ static int finish_pcm(void)
 {
     if (pcm.mode!=1u && pcm.mode!=2u) return 1;
     const u32 start=tick();
-    while (pcm.next<(long long)clip.frames*PCM_PAIRS) {
+    while (pcm.next<(long long)clip.frames*active_pcm_pairs()) {
         if (!service_pcm(1)) return 0;
-        if (pcm.next>=(long long)clip.frames*PCM_PAIRS || tick()-start>=650u) break;
+        if (pcm.next>=(long long)clip.frames*active_pcm_pairs() || tick()-start>=650u) break;
         sleep_ms(2);
     }
     return 1;

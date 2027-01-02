@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
-#include "movie_options.h"
+#include "setup_switch.h"
 #include "movie_capture.h"
 #include "photo_capture_state.h"
 #include "value_images.h"
@@ -14,6 +14,8 @@
 #include "extension_settings.h"
 #include "card_slots.h"
 #include "movie_raster.h"
+#include "log3g10_lut.h"
+#include "../lcd_hold/lcd_hold.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -57,12 +59,20 @@ static u32 source_size;
 static struct sample pending,jobs[JOBS];
 static u32 baseline[MAX_SLOTS][2];
 static u32 submitted[MAX_SLOTS],completed[MAX_SLOTS];
-static u32 stage,updates,previous,active,installed,wait_count,seen_count;
-static u32 range_active,source_pitch,stable,table_match;
+static u32 stage,updates,previous,active,wait_count,seen_count;
+static u32 range_active,source_pitch,stable,table_match,lut_override=LOG3G10_LUT_CALIBRATED;
+static u32 clip_fps=25u,dx_crop,raw_4d4,raw_4d6,raw_2795;
+static struct {
+    u32 stop,sub,stage,seen,task,rate,dx,r4d4,r2795,src_w,src_h,cadence,y,pend_y;
+} fail_snap;
+static u32 dup_slot_skips,dup_streak,last_cadence,enable_err,deferred_enable;
 static u32 session,stop_reason,issued,taken,produced,consumed,last_activity;
+static u32 evf_lock_ready;
 
 static u32 load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void publish(u32 *p,u32 v) { __atomic_store_n(p,v,__ATOMIC_RELEASE); }
+static u32 active_fps(void) { return load(&clip_fps)==30u ? 30u : 25u; }
+static u32 active_pcm_pairs(void) { return load(&clip_fps)==30u ? 1600u : 1920u; }
 
 static int mapped(u32 addr,u32 bytes,int cached)
 {
@@ -80,7 +90,20 @@ static void sleep_ms(u32 ms) { CALL(0x103dc539u,void,u32)(ms); }
 static void stop_stream(u32 reason)
 {
     u32 empty=0;
-    __atomic_compare_exchange_n(&stop_reason,&empty,reason,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+    if (__atomic_compare_exchange_n(&stop_reason,&empty,reason,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)
+        && reason!=USER) {
+        fail_snap.stop=reason;
+        fail_snap.stage=load(&stage);
+        fail_snap.seen=seen_count;
+        fail_snap.task=layout->task;
+        fail_snap.rate=load(&raw_4d6);
+        fail_snap.dx=load(&dx_crop);
+        fail_snap.r4d4=load(&raw_4d4);
+        fail_snap.r2795=load(&raw_2795);
+        fail_snap.src_w=source_size&0xffffu;
+        fail_snap.src_h=source_size>>16;
+        fail_snap.cadence=load(&last_cadence);
+    }
 }
 
 static int metadata(u32 addr,u32 bytes)
@@ -95,9 +118,11 @@ static u32 preview(u32 work)
     if (!mode || (load(&range_active) && mode!=layout)) return 0;
     const u32 c=WORD(work+0x144u);
     if (!metadata(c,0x2ce6u) || BYTE(c)!=1u || BYTE(c+1u) || WORD(c+0xacu)!=1u ||
-        BYTE(c+0x4d5u)!=mode->size || BYTE(c+0x4d6u)!=5u || BYTE(c+0x2ce5u)!=1u ||
+        BYTE(c+0x4d5u)!=mode->size || BYTE(c+0x2ce5u)!=1u ||
         BYTE(c+0x46cu)!=1u || BYTE(c+0x46eu) || BYTE(c+0x46fu) || BYTE(c+0x471u)) return 0;
-    if (mode==&hd && (BYTE(c+0x4d4u)!=4u || BYTE(c+0x2795u))) return 0;
+    const u32 rate=BYTE(c+0x4d6u);
+    if (rate!=5u && rate!=4u) return 0;
+    if (mode==&hd && BYTE(c+0x4d4u)!=4u && BYTE(c+0x4d4u)!=5u) return 0;
     return c;
 }
 
@@ -107,8 +132,8 @@ static u32 preview(u32 work)
 static void calibrate(const u32 *args,u32 *out)
 {
     CALL(0x102741e1u,void,const u32 *,u32 *)(args,out);
-    if (!load(&nlog_done_enabled)) return;
-    if (!load(&range_active) && (load(&stage)!=WARM || WORD(GRAPH+4u))) return;
+    if (!load(&l3g10_done_enabled)) return;
+    if (!load(&range_active) && !load(&source_pitch) && (load(&stage)!=WARM || WORD(GRAPH+4u))) return;
     if (out[0]==0xb273abb8u && !BYTE(out[0]+0x7au) && preview(args[0])) {
         BYTE(out[0]+0x7au)=1;
     }
@@ -118,7 +143,7 @@ static void calibrate(const u32 *args,u32 *out)
  * tables. Its parameter block can be reused before Graph 6 completes. */
 static void upload(u32 engine,u32 table)
 {
-    if (load(&nlog_done_enabled) && for_task(BYTE(0xb1864834u)) && !BYTE(engine+4u)) {
+    if (load(&l3g10_done_enabled) && for_task(BYTE(0xb1864834u)) && !BYTE(engine+4u)) {
         if (table) {
             u32 present=0,matched=0;
             for (u32 i=0;i<6u;++i) {
@@ -127,7 +152,21 @@ static void upload(u32 engine,u32 table)
                 present|=1u<<i;
                 u32 j=0;
                 while (j<205u && HALF(dst+j*2u)==HALF(src+j*2u)) ++j;
-                if (j==205u) matched|=1u<<i;
+                if (j==205u) {
+                    matched|=1u<<i;
+#if LOG3G10_LUT_CALIBRATED
+                    static const unsigned short (*const luts[3])[LOG3G10_LUT_ENTRIES]={
+                        z72_log3g10_luts,z72_slog3_luts,z72_flog2_luts
+                    };
+                    const u32 curve=load(&lut_override);
+                    if (curve>=1u && curve<=3u) {
+                        const unsigned short *src_lut=luts[curve-1u][i];
+                        for (u32 k=0;k<LOG3G10_LUT_ENTRIES;++k)
+                            HALF(dst+k*2u)=src_lut[k];
+                        CALL(0x1034f9edu,void,u32,u32)(dst,LOG3G10_LUT_ENTRIES*2u);
+                    }
+#endif
+                }
             }
             publish(&table_match,(load(&table_match)&~present)|matched);
         }
@@ -151,6 +190,7 @@ static struct {
     u32 maximum[4][2],shift[2],writer[4];
     unsigned char packing;
 } original;
+static u32 original_saved;
 
 /* 102B8774 computes the Graph 6 input ring depth and both plane heights.
  * Keep both planes within the first 92 rows in packed FX HD to avoid
@@ -173,26 +213,31 @@ static int ring_matches(u32 rows)
 
 static void set_range(int enable)
 {
+    const int save=enable && !original_saved;
+    if (!enable && !original_saved) {
+        publish(&range_active,0);
+        return;
+    }
     for (u32 i=0;i<4u;++i) {
         /* Graph 6 keeps bits 1 and 2 set alongside the 255 limits
          * at +74/+7C. Use the Graph 10 setting for packed input. */
         const u32 control=writers[i]+0x4cu, value=WORD(control);
         if (enable) {
-            original.writer[i]=value;
+            if (save) original.writer[i]=value;
             WORD(control)=value&~6u;
         } else if (!(value&6u)) {
             WORD(control)=value|(original.writer[i]&6u);
         }
         for (u32 j=0;j<4u;++j) {
             const u32 addr=limits[i]+0x44u+j*4u;
-            if (enable) original.limit[i][j]=HALF(addr);
-            else if (HALF(addr)!=4095u) continue;
+            if (save) original.limit[i][j]=HALF(addr);
+            else if (!enable && HALF(addr)!=4095u) continue;
             HALF(addr)=enable ? 4095u : original.limit[i][j];
         }
         for (u32 j=0;j<2u;++j) {
             const u32 addr=writers[i]+0x58u+j*8u;
-            if (enable) original.maximum[i][j]=WORD(addr);
-            else if (WORD(addr)!=4095u) continue;
+            if (save) original.maximum[i][j]=WORD(addr);
+            else if (!enable && WORD(addr)!=4095u) continue;
             WORD(addr)=enable ? 4095u : original.maximum[i][j];
         }
     }
@@ -200,23 +245,25 @@ static void set_range(int enable)
      * take the same four-bit reduction as the native packed video graph. */
     for (u32 i=0;i<2u;++i) {
         const u32 addr=writers[i+2u]+0x68u, value=WORD(addr);
-        if (enable) original.shift[i]=value&0xf0u;
-        else if ((value&0xf0u)!=0x40u) continue;
+        if (save) original.shift[i]=value&0xf0u;
+        else if (!enable && (value&0xf0u)!=0x40u) continue;
         WORD(addr)=(value&~0xf0u)|(enable ? 0x40u : original.shift[i]);
     }
     if (enable) {
         if (layout==&hd && WORD(NODES+0x1cu)==RING && ring_matches(2u*HD_ROWS) &&
             HALF(RING+0x16au)==1408u && HALF(RING+0x176u)==1408u) {
-            saved_rows=BYTE(RING+0x160u);
+            if (!saved_rows) saved_rows=BYTE(RING+0x160u);
             set_rows(HD_ROWS);
         }
     } else if (saved_rows) {
         if (ring_matches(HD_ROWS)) set_rows(saved_rows);
         saved_rows=0;
     }
-    if (enable) original.packing=BYTE(LINE_BUFFER+0x29u);
+    if (save) original.packing=BYTE(LINE_BUFFER+0x29u);
     if (enable || BYTE(LINE_BUFFER+0x29u)==1u)
         BYTE(LINE_BUFFER+0x29u)=enable ? 1u : original.packing;
+    if (enable) original_saved=1;
+    else original_saved=0;
     CALL(0x1034f9edu,void,u32,u32)(INPUT,AUX_WRITER+0xa0u-INPUT);
     publish(&range_active,enable);
 }
@@ -256,24 +303,20 @@ static int side_arena(const struct capture_layout *mode)
 /* C 1.70 builds the body and side lists separately. For the unconnected
  * HD side only, 5 -> 6 peeks at the head on every 24th step instead of
  * rotating it. Use the native 5 -> 5 list without editing the template. */
-static __attribute__((used,noinline)) void side_cadence(u32 source,u32 target,u32 count,
-                                                       u32 pool,u32 work)
+static void side_cadence(u32 source,u32 target,u32 count,u32 pool,u32 work)
 {
-    if (load(&nlog_done_enabled) && pool==0xb2362600u) {
+    if (load(&l3g10_done_enabled) && pool==0xb2362600u) {
         const u32 c=preview(work);
         if (c && BYTE(work+0xdu)==HD_TASK && source==5u && target==6u &&
-            BYTE(c+0xd4u)==target && count==hd.slots &&
-            side_arena(&hd) && WORD(0xb2bc8358u)==24u && WORD(0xb2bc835cu)==0x7fffffu &&
-            WORD(0xb2bc8350u)==1u && WORD(0xb2bc8354u)==1u)
-            target=source;
+            BYTE(c+0xd4u)==target && count==hd.slots) {
+            const u32 cad=WORD(0xb2bc8358u);
+            publish(&last_cadence,cad);
+            if (BYTE(c+0x4d6u)==5u && side_arena(&hd) && cad>0u && cad<=60u &&
+                WORD(0xb2bc835cu)==0x7fffffu && WORD(0xb2bc8350u)==1u && WORD(0xb2bc8354u)==1u)
+                target=source;
+        }
     }
     CALL(0x10265355u,void,u32,u32,u32,u32)(source,target,count,pool);
-}
-
-/* Both side-list calls in 1026563E keep the current work item in r4. */
-static __attribute__((naked)) void side_cadence_call(void)
-{
-    __asm__ volatile("push {r4,lr}\n bl side_cadence\n pop {r4,pc}\n");
 }
 
 static int source_bank(const struct capture_layout *mode,u32 d,u32 size)
@@ -300,10 +343,21 @@ static int prepare_writer(const struct capture_layout *mode,u32 first,u32 *pitch
         !source_arena(mode) || !side_arena(mode)) return 0;
     if (BYTE(capture+0x1508u)!=1u) return 0;
     if (WORD(GRAPH+4u) || !graph_nodes()) return 0;
+    const u32 r4d4=BYTE(capture+0x4d4u),r4d6=BYTE(capture+0x4d6u),r2795=BYTE(capture+0x2795u);
+    publish(&raw_4d4,r4d4);
+    publish(&raw_4d6,r4d6);
+    publish(&raw_2795,r2795);
+    publish(&clip_fps,r4d6==4u ? 30u : 25u);
+    publish(&dx_crop,(r4d4==5u) || (r2795!=0u));
     const u32 w=HALF(first+0x1eu),h=HALF(first+0x20u);
     source_size=w|(h<<16);
     if (mode==&hd) {
-        if (w!=1372u || h!=770u || WORD(ISP+0x370u)!=1u) return 0;
+        if (load(&dx_crop)) {
+            if (!((w==1350u && h==762u) || (w>0u && h>0u && w<=3840u && h<=2160u)) ||
+                WORD(ISP+0x370u)!=1u) return 0;
+        } else if (w!=1372u || h!=770u || WORD(ISP+0x370u)!=1u) return 0;
+    } else if (load(&dx_crop)) {
+        if (!w || !h || w>3840u || h>2160u) return 0;
     } else if (!((w==2064u && h==1160u) || (w==1352u && h==760u) || (w==3810u && h==2142u))) return 0;
     *pitch=(w*3u/2u+15u)&~15u;
     const u32 bytes=2u*(*pitch)*h;
@@ -322,7 +376,7 @@ static void configure_writer(u32 config,u32 params)
     const u32 first=ISP+0x1acu;
     const struct capture_layout *mode=for_task(BYTE(0xb1864834u));
     if (config==ISP) publish(&source_pitch,0);
-    if (!load(&nlog_done_enabled) || load(&stage)!=WARM || config!=ISP || !mode) {
+    if (!load(&l3g10_done_enabled) || load(&stage)!=WARM || config!=ISP || !mode) {
         CALL(0x102be8a1u,void,u32,u32)(config,params);
         return;
     }
@@ -365,7 +419,7 @@ static void build_graph(u32 config)
 {
     if (load(&range_active) && !WORD(GRAPH+4u)) set_range(0);
     const u32 pitch=load(&source_pitch);
-    const int selected=load(&nlog_done_enabled) && config==CONFIG && BYTE(0xb1864834u)==layout->task;
+    const int selected=load(&l3g10_done_enabled) && config==CONFIG && BYTE(0xb1864834u)==layout->task;
     const int packed=selected && pitch && !WORD(GRAPH+4u) &&
         WORD(GRAPH+0x88u)==NODES && BYTE(GRAPH+0x8cu)==18u &&
         source_bank(layout,config+0x18u,source_size);
@@ -477,21 +531,37 @@ static void observe(u32 work,u32 observed,u32 expected,u32 result)
     const u32 d=WORD(work+0xa0u);
     if (!side_descriptor(d)) return;
     const u32 y=WORD(d+0x2cu),uv=WORD(d+0x30u),index=slot(y),now=tick();
-    if (index>=layout->slots || uv!=y+layout->gap) { stop_stream(CHANGED); return; }
+    if (index>=layout->slots || uv!=y+layout->gap) {
+        fail_snap.sub=1u;
+        fail_snap.y=y;
+        fail_snap.pend_y=pending.y;
+        stop_stream(CHANGED);
+        return;
+    }
     publish(&last_activity,now);
-    /* The first reported slot still contains the previous preview. */
-    if (seen_count++<2u) return;
+    /* Skip the first four completed slots so ISP & DMA ring settle after LUT/REC start. */
+    if (!seen_count) { publish(&dup_slot_skips,0); dup_streak=0; fail_snap.sub=0; }
+    if (seen_count++<4u) return;
     if (BYTE(c+0x1508u)!=1u || load(&table_match)!=63u) { stop_stream(CURVES); return; }
     const u32 seq=WORD(work+8u);
     /* Keep the physical slot and timestamp of N until N+1 has completed
      * on a different slot. Never keep a pointer to the native work item. */
     publish(&completed[index],seq);
-    if (seen_count>3u) {
+    if (seen_count>5u) {
         if (seq!=pending.request+1u) { stop_stream(RESTART); return; }
         if (y==pending.y) {
-            stop_stream(CHANGED);
+            __atomic_add_fetch(&dup_slot_skips,1u,__ATOMIC_RELEASE);
+            if (++dup_streak>=6u) {
+                fail_snap.sub=2u;
+                fail_snap.y=y;
+                fail_snap.pend_y=pending.y;
+                stop_stream(CHANGED);
+                return;
+            }
+            pending=(struct sample){seq,now,y,uv,signature(y),signature(uv)};
             return;
         }
+        dup_streak=0;
         const u32 n=load(&issued);
         if (n-load(&taken)>=JOBS) { stop_stream(BACKLOG); return; }
         jobs[n%JOBS]=pending;
@@ -503,7 +573,7 @@ static void observe(u32 work,u32 observed,u32 expected,u32 result)
 static void on_wait(u32 work,u32 observed,u32 expected,u32 result)
 {
     __atomic_fetch_add(&active,1u,__ATOMIC_ACQ_REL);
-    if (load(&nlog_done_enabled)) observe(work,observed,expected,result);
+    if (load(&l3g10_done_enabled)) observe(work,observed,expected,result);
     __atomic_fetch_sub(&active,1u,__ATOMIC_RELEASE);
 }
 
@@ -614,13 +684,15 @@ static void process(u32 work)
     }
 }
 
-static __attribute__((used,noinline)) void submit(u32 graph,u32 config,u32 work)
+static void submit(u32 graph,u32 config,u32 work)
 {
-    if (graph!=6u || config!=CONFIG || !load(&nlog_done_enabled)) {
+    if (graph!=6u || config!=CONFIG || !load(&l3g10_done_enabled)) {
         native_update(graph,config);
         return;
     }
     __atomic_fetch_add(&active,1u,__ATOMIC_ACQ_REL);
+    if (load(&range_active) && !BYTE(0xb273abb8u+0x7au) && preview(work))
+        BYTE(0xb273abb8u+0x7au)=1;
     const u32 phase=load(&stage),pitch=load(&source_pitch);
     /* 10268F70 copies work+0xA0 into SIDE. This submission can lead or
      * lag the completion worker and is not a hardware frame counter. */
@@ -631,14 +703,9 @@ static __attribute__((used,noinline)) void submit(u32 graph,u32 config,u32 work)
     if (pitch && load(&range_active) && source_bank(layout,config+0x18u,source_size))
         set_bank(config+0x18u,0x0201u,pitch);
     if (phase==READY && load(&session)==OFF) next_stage(WARM);
-    if (load(&nlog_done_enabled) && load(&stage)>=WARM && load(&stage)<=RESTORE) process(work);
+    if (load(&l3g10_done_enabled) && load(&stage)>=WARM && load(&stage)<=RESTORE) process(work);
     else native_update(graph,config);
     __atomic_fetch_sub(&active,1u,__ATOMIC_RELEASE);
-}
-
-static __attribute__((naked)) void update_call(void)
-{
-    __asm__ volatile("mov r2, r6\n b submit\n");
 }
 
 static int recording_live(void)
@@ -657,56 +724,42 @@ static u32 red_rec_frame(void)
     return BYTE(view+0x31au)==1u && BYTE(view+0x19du)==1u && !WORD(view+0x1a8u);
 }
 
-static const struct {
-    struct z72_inline_site site;
-    u32 target;
-} hooks[]={
-    {{0x10274550u,0xfe46f7ffu,0x46294632u,0x100ff810u},(u32)calibrate},
-    {{0x1026916au,0xfd59f054u,0xb1206d68u,0x100ff818u},(u32)update_call},
-    {{0x102e4cb0u,0xfd3bf000u,0xb18e6e2eu,0x100ff820u},(u32)upload},
-    {{0x102c0b3au,0xfeb1f7fdu,0x46284621u,0x100ff828u},(u32)configure_writer},
-    {{0x1026506eu,0xf890f0fcu,0x48f74606u,0x100ff830u},(u32)wait_stop},
-    {{0x102bc24cu,0xfd9ef7ffu,0x221449d3u,0x100ff838u},(u32)build_graph},
-    {{0x10268d1cu,0xf99df7fbu,0xf898b1e8u,0x100ff840u},(u32)refresh_writer},
-    {{0x10265768u,0xfdf4f7ffu,0x30504854u,0x100ff848u},(u32)side_cadence_call},
-    {{0x1026592cu,0xfd12f7ffu,0xf0fb48f2u,0x100ff850u},(u32)side_cadence_call},
-    {{0x105534eau,0xfaf5f00au,0x2401b900u,0x100ff858u},(u32)red_rec_frame},
-    {{0x105534feu,0xfaebf00au,0x031bf886u,0x100ff860u},(u32)red_rec_frame}
+static const struct z72_movie_log_hooks log_hooks={
+    .calibrate=calibrate,.submit=submit,.upload=upload,
+    .configure_writer=configure_writer,.wait_stop=wait_stop,.build_graph=build_graph,
+    .refresh_writer=refresh_writer,.side_cadence=side_cadence,.red_rec_frame=red_rec_frame,
 };
 
 static int uninstall(void)
 {
+    lcd_hold_set_force_lcd(0);
     if (load(&source_pitch) || load(&range_active)) {
         if (WORD(GRAPH+4u) || WORD(0xb26b38c8u) || for_task(BYTE(0xb1864834u))) return 0;
         publish(&source_pitch,0);
         if (load(&range_active)) set_range(0);
     }
-    publish(&nlog_done_enabled,0);
-    z72_movie_hook_replace(HD_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE);
-    z72_movie_hook_replace(NLOG_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE);
-    while (installed) {
-        const u32 i=installed-1u;
-        if (z72_inline_call_restore(&hooks[i].site,hooks[i].target)!=Z72_INLINE_READY) break;
-        --installed;
-    }
-    return !installed && !load(&active);
+    publish(&l3g10_done_enabled,0);
+    z72_movie_hook_replace(HD_DONE_SLOT,(u32)l3g10_done_dispatch,L3G10_DONE_NATIVE);
+    z72_movie_hook_replace(L3G10_DONE_SLOT,(u32)l3g10_done_dispatch,L3G10_DONE_NATIVE);
+    const u32 start=tick();
+    while (load(&active) && tick()-start<500u) sleep_ms(1);
+    return z72_movie_log_hooks_uninstall(&log_hooks) && !load(&active);
 }
 
 static int install(void)
 {
-    if (!nlog_completion_watch_prepare(on_wait) ||
-        !z72_movie_hook_replace(NLOG_DONE_SLOT,NLOG_DONE_NATIVE,(u32)nlog_done_dispatch)) return 0;
-    if (!z72_movie_hook_replace(HD_DONE_SLOT,NLOG_DONE_NATIVE,(u32)nlog_done_dispatch)) {
-        z72_movie_hook_replace(NLOG_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE);
+    if (!l3g10_completion_watch_prepare(on_wait) ||
+        !z72_movie_hook_replace(L3G10_DONE_SLOT,L3G10_DONE_NATIVE,(u32)l3g10_done_dispatch)) return 0;
+    if (!z72_movie_hook_replace(HD_DONE_SLOT,L3G10_DONE_NATIVE,(u32)l3g10_done_dispatch)) {
+        z72_movie_hook_replace(L3G10_DONE_SLOT,(u32)l3g10_done_dispatch,L3G10_DONE_NATIVE);
         return 0;
     }
-    for (u32 i=0;i<sizeof(hooks)/sizeof(*hooks);++i) {
-        if (z72_inline_call_install(&hooks[i].site,hooks[i].target)!=Z72_INLINE_READY) {
-            uninstall();
-            return 0;
-        }
-        ++installed;
+    if (!z72_movie_log_hooks_install(&log_hooks)) {
+        uninstall();
+        return 0;
     }
+    publish(&evf_lock_ready,lcd_hold_install_force_lcd());
+    lcd_hold_set_force_lcd(1);
     return 1;
 }
 

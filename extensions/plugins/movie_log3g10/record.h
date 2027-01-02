@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /* Same task affinities and locked filesystem path as movie_raw/record.c.
  * Only the card task owns the file and reclaims completed output buffers. */
-static char directory[]="A:\\NLOG";
-static char clip_path[]="A:\\NLOG\\Z72NL000.NLC";
-enum { DIGITS=sizeof("A:\\NLOG\\Z72NL")-1u };
+static char directory[]="A:\\LOG3G10";
+static char clip_path[]="A:\\LOG3G10\\Z72LG000.NLC";
+enum { DIGITS=sizeof("A:\\LOG3G10\\Z72LG")-1u };
 static struct part { int fd; u32 first; unsigned long long bytes; } current={-1,0,0},tail={-1,0,0};
 static u32 split_choice,next_file,failed;
 static struct {
-    u32 capacity,frames,first_tick,io_error,elapsed_ms,timer_shown;
+    u32 capacity,frames,first_tick,io_error,elapsed_ms,timer_shown,sec_frames,elapsed_sec;
 } clip;
 static unsigned long long file_cap;
 static struct task { u32 control[8],descriptor[7],started; } producer,writer;
@@ -20,9 +20,12 @@ static void show_time(u32 ms)
 
 static void update_timer(void)
 {
-    const u32 frames=clip.frames;
-    if ((frames!=1u && frames%NLC_FPS) || load(&stop_reason) || BYTE(0xb188abd1u)) return;
-    const u32 seconds=frames/NLC_FPS;
+    const u32 frames=clip.frames,fps=active_fps();
+    if (frames==1u) { clip.sec_frames=1u; clip.elapsed_sec=0; }
+    else if (++clip.sec_frames>=fps) { clip.sec_frames=0; ++clip.elapsed_sec; }
+    else return;
+    if (load(&stop_reason) || BYTE(0xb188abd1u)) return;
+    const u32 seconds=clip.elapsed_sec;
     clip.elapsed_ms=seconds>359999u ? 359999000u : seconds*1000u;
     show_time(clip.elapsed_ms);
     clip.timer_shown=1;
@@ -102,15 +105,17 @@ static int write_packet(const struct packet *p)
 
 static void begin_recording(void)
 {
+    publish(&evf_lock_ready,lcd_hold_install_force_lcd());
+    lcd_hold_set_force_lcd(1);
     issued=taken=produced=consumed=seen_count=0;
-    clip.frames=clip.io_error=clip.timer_shown=0;
+    clip.frames=clip.io_error=clip.timer_shown=clip.sec_frames=clip.elapsed_sec=0;
     const u32 primary=BYTE(0xb189dab8u)==Z72_CARD_SD ? Z72_CARD_SD : Z72_CARD_CFB;
     char drive=z72_ready_drive(primary);
     if (!drive) drive=z72_ready_drive(primary^1u);
     directory[0]=clip_path[0]=drive;
     reset_pcm();
     const u32 split=load(&split_choice);
-    file_cap=split ? 1ull<<(31u+split) : 0;
+    file_cap=split==1u ? ((1ull<<32)-ALIGNMENT) : (split ? 1ull<<(31u+split) : 0);
     next_file=0;
     clip.capacity=allocate_buffers();
     if (clip.capacity<2u) stop_stream(BACKLOG);

@@ -6,7 +6,7 @@
 
 typedef z72_u32 u32;
 enum { MENU_STATE=0xb1824f0cu, PLAYBACK_STATE=0xb1828174u };
-static u32 enabled,pending;
+static u32 enabled,pending,force_lcd;
 static int valid(u32 value) { return value<(1u<<LCD_OPTIONS); }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("LCDHOLD",0x3144434cu,valid);
 
@@ -14,6 +14,7 @@ u32 lcd_hold_settings(void) { return __atomic_load_n(&enabled,__ATOMIC_ACQUIRE);
 
 static u32 lcd_monitor_mode(void)
 {
+    if (__atomic_load_n(&force_lcd,__ATOMIC_ACQUIRE)) return LCD_MONITOR_ONLY;
     u32 mode=((u32 (*)(void))0x10631501u)();
     u32 flags=lcd_hold_settings();
     if (!(flags&LCD_HOLD_MASK) || mode!=LCD_AUTOMATIC) return mode;
@@ -53,6 +54,7 @@ static enum z72_inline_result install_lcd(void)
  * forced-output checks. Do not synthesize activity or wake a sleeping panel. */
 static u32 gui_eye_sample(void)
 {
+    if (__atomic_load_n(&force_lcd,__ATOMIC_ACQUIRE)) return 0;
     if ((lcd_hold_settings()&EVF_HOLD_MASK) &&
         ((u32 (*)(void))0x10631927u)()==LCD_VIEWFINDER_ONLY &&
         ((u32 (*)(void))0x10631501u)()==LCD_VIEWFINDER_ONLY) return 1;
@@ -67,6 +69,18 @@ static enum z72_inline_result install_evf(void)
     static enum z72_inline_result result;
     if (result==Z72_INLINE_BUSY) result=z72_inline_call_install(&sample,(u32)gui_eye_sample);
     return result;
+}
+
+int lcd_hold_install_force_lcd(void)
+{
+    enum z72_inline_result lcd=install_lcd();
+    enum z72_inline_result evf=install_evf();
+    return lcd==Z72_INLINE_READY && evf==Z72_INLINE_READY;
+}
+
+void lcd_hold_set_force_lcd(int active)
+{
+    __atomic_store_n(&force_lcd,active ? 1u : 0u,__ATOMIC_RELEASE);
 }
 
 void lcd_hold_restore(void)

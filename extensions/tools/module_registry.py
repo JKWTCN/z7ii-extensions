@@ -49,7 +49,7 @@ MODULES = (
     (53, "slow_shutter", "Movie slow shutter", "视频慢门", "短片慢門"),
     (54, "open_gate open_gate_playback", "Open Gate", "Open Gate", "Open Gate"),
     (27, "movie_raw", "RAW video", "RAW 视频", "RAW 短片"),
-    (28, "movie_nlog", "N-Log", "N-Log", "N-Log"),
+    (28, "movie_log3g10", "Tone Mode", "色调模式", "色調模式"),
     (29, "movie_bitrate", "Video bitrate", "视频码率", "短片位元率"),
     (30, "movie_record_countup", "Recording count-up timer", "录制正计时", "錄製正計時"),
     (31, "custom_disp custom_movie_disp ev_display framing_grid histogram_horizon new_horizon battery_percent focal_length",
