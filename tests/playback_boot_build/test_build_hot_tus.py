@@ -26,8 +26,6 @@ EXPECTED_SLAVE_HOT_TUS = (
     "people_af/slave.c",
     "pet_af/head.c",
     "pixel_merge/post_slave.c",
-    "live_lut/still_jpeg.c",
-    "pixel_merge/core/ps_merge.c",
     "pixel_merge/core/ps_align.c",
 )
 
@@ -37,23 +35,18 @@ EXPECTED_MAIN_HOT_TUS = (
     "people_af/people.c",
     "aircraft_af/detector.c",
     "vehicle_af/detect.c",
-    "core/subject_af.c",
-    "pixel_merge/core/ps_merge.c",
     "pixel_merge/core/ps_align.c",
     "pixel_merge/core/ps_dng.c",
-    "pixel_merge/output.c",
-    "live_lut/master_grain.c",
-    "skin_softening/filter.c",
     "movie_open_gate/movie_open_gate.c",
 )
 
 # Tight per-function stack budgets audited against -Os baselines (zero dynamic stack).
-# All hot compute TU functions stay <= 1280 B except two pre-existing large worker frames
-# whose -O3 stack size is identical to -Os (people.c:worker=3048B, ps_merge.c:mg_peer_worker=5768B).
+# All 15 retained hot compute TU functions stay <= 1280 B except the pre-existing large
+# worker frame whose -O3 stack size matches -Os (people.c:worker=3048B). Reverted TUs
+# (incl. ps_merge.c:mg_peer_worker) remain audited by `make stack` / `dev_cli.py stack`.
 DEFAULT_HOT_TU_STACK_LIMIT = 1280
 EXPLICIT_FUNC_STACK_LIMITS = {
     ("MAIN", "people_af/people.c", "worker"): 3200,
-    ("SLAVE", "pixel_merge/core/ps_merge.c", "mg_peer_worker"): 6000,
 }
 
 

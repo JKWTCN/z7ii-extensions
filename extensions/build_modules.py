@@ -238,24 +238,30 @@ SLAVE_MODELS = (
 )
 
 # Hot compute TUs compiled for race-to-sleep throughput (-mcpu=cortex-a7 + -O3).
-# Verified against -Wall -Wextra -Werror, inline_hooks.check, size limits, and -fstack-usage.
+# Verified against -Wall -Wextra -Werror, inline_hooks.check, size limits, -fstack-usage,
+# and benchmarks/REPORT.md (-Os vs -O3 Unicorn/MCA audit on baseline 7465934).
+# Reverted to default -Os (bloat without speedup or measured regression):
+#   MAIN: sdk/core/subject_af.c (+32.1% .text, no Unicorn win, MCA +214.0%)
+#   MAIN: plugins/pixel_merge/core/ps_merge.c (+33.0% .text, Unicorn +1.66% regression)
+#   MAIN: plugins/pixel_merge/output.c (+42.0% .text / +23.5 KiB, no Unicorn win, MCA +20.0%)
+#   MAIN: plugins/live_lut/master_grain.c (+42.3% .text, 0.00% Unicorn gain on film_grain.h proxy)
+#   MAIN: plugins/skin_softening/filter.c (+25.9% .text, Unicorn +6.85% regression)
 MAIN_HOT_SOURCE_FLAGS = (
+    # Kept: -10.77% Unicorn dynamic insns, stack 952 B <= 1,280 B limit, +8.0 KiB .text.
     (EXTENSIONS / "plugins/unified_af/unified_af.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/bird_af/bird_af.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/people_af/people.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/aircraft_af/detector.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/vehicle_af/detect.c", ("-mcpu=cortex-a7", "-O3")),
-    (SDK / "core/subject_af.c", ("-mcpu=cortex-a7", "-O3")),
-    (EXTENSIONS / "plugins/pixel_merge/core/ps_merge.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/pixel_merge/core/ps_align.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/pixel_merge/core/ps_dng.c", ("-mcpu=cortex-a7", "-O3")),
-    (EXTENSIONS / "plugins/pixel_merge/output.c", ("-mcpu=cortex-a7", "-O3")),
-    (EXTENSIONS / "plugins/live_lut/master_grain.c", ("-mcpu=cortex-a7", "-O3")),
-    (EXTENSIONS / "plugins/skin_softening/filter.c", ("-mcpu=cortex-a7", "-O3")),
     # The Open Gate saturation loop uses r7 in its register list.
     (EXTENSIONS / "plugins/movie_open_gate/movie_open_gate.c", ("-mcpu=cortex-a7", "-O3", "-fomit-frame-pointer")),
 )
 
+# Reverted to default -Os:
+#   SLAVE: plugins/live_lut/still_jpeg.c (+31.8% .text, 0.00% Unicorn gain on film_grain.h proxy)
+#   SLAVE: plugins/pixel_merge/core/ps_merge.c (+38.3% .text, Unicorn +1.66% regression)
 SLAVE_HOT_SOURCE_FLAGS = (
     (EXTENSIONS / "plugins/bird_af/slave.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/aircraft_af/detector.c", ("-mcpu=cortex-a7", "-O3")),
@@ -263,8 +269,6 @@ SLAVE_HOT_SOURCE_FLAGS = (
     (EXTENSIONS / "plugins/people_af/slave.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/pet_af/head.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/pixel_merge/post_slave.c", ("-mcpu=cortex-a7", "-O3")),
-    (EXTENSIONS / "plugins/live_lut/still_jpeg.c", ("-mcpu=cortex-a7", "-O3")),
-    (EXTENSIONS / "plugins/pixel_merge/core/ps_merge.c", ("-mcpu=cortex-a7", "-O3")),
     (EXTENSIONS / "plugins/pixel_merge/core/ps_align.c", ("-mcpu=cortex-a7", "-O3")),
 )
 
