@@ -190,7 +190,7 @@ Z72_TEST(test_date_stamp_date_text_glyph_plan_and_transfer)
 
     /* Invalid orientation and backup-bounded preview mode. */
     struct stamp_plan bad_p;
-    Z72_ASSERT_EQ(plan_stamp(&bad_p, &shape, &st, leap, 3u, 0), 0);
+    Z72_ASSERT_EQ(plan_stamp(&bad_p, &shape, &st, leap, 5u, 0), 0);
     st.size = 6;
     Z72_ASSERT_EQ(plan_stamp(&bad_p, &shape, &st, leap, 0u, 1), 1);
 }

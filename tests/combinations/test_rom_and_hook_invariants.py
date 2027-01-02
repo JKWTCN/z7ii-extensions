@@ -66,52 +66,47 @@ EXPECTED_TASKS: list[tuple[int, str, int, int]] = [
     (0x1005B, "LVENC", 2, 16),
 ]
 
-# Core 2 workers confirmed to inherit template 0x10005 prio=12 (above all
-# native Core 2 movie tasks LVMIPU/LVENC/MOVS_RW=16, MRAP_M/BE_REC=24).
-CORE2_TASK_LAUNCHES: list[tuple[str, str, int | None]] = [
-    # (rel_path, worker_name, explicit_prio_or_None)
-    ("extensions/plugins/movie_open_gate/movie_open_gate.c", "worker", 30),
-    ("extensions/plugins/movie_nlog/record.h", "card_worker", None),
-    ("extensions/plugins/movie_raw/record.c", "card_worker", None),
-    ("extensions/plugins/pixel_merge/job.c", "merge_worker", None),
-    ("extensions/plugins/c_series/burst.c", "fx_input_worker", None),
-    ("extensions/plugins/movie_slow_shutter/movie_slow_shutter.c", "worker", None),
+# Core 2 plugin workers (all must run at priority >= 27, below native Core 2
+# movie tasks LVMIPU/LVENC/MOVS_RW/RF/RA/CM=16, AF_AREA=18, MOVS_RM/MOVFS_R=20,
+# MRAP_M/BE_REC=24, AWB=26). Priorities are parsed dynamically from C source.
+CORE2_TASK_LAUNCHES: list[tuple[str, str]] = [
+    # (rel_path, worker_name)
+    ("extensions/plugins/movie_open_gate/movie_open_gate.c", "worker"),
+    ("extensions/plugins/movie_nlog/record.h", "card_worker"),
+    ("extensions/plugins/movie_raw/record.c", "card_worker"),
+    ("extensions/plugins/pixel_merge/job.c", "merge_worker"),
+    ("extensions/plugins/c_series/burst.c", "fx_input_worker"),
+    ("extensions/plugins/movie_slow_shutter/movie_slow_shutter.c", "worker"),
 ]
 
-# Core 1 workers confirmed to inherit template 0x10005 prio=12 (above
-# SWSRV=20, GUISRV=26, APPLV=28, APPMENU=28, APPPLAY=28).
-CORE1_TASK_LAUNCHES: list[tuple[str, str, int | None]] = [
-    ("extensions/plugins/android_mta/send_main.c", "task", None),
-    ("extensions/plugins/browser_gallery/service.c", "gallery_worker", None),
-    ("extensions/plugins/burst_playback/index.h", "index_worker", None),
-    ("extensions/plugins/c_series/burst.c", "worker", None),
-    ("extensions/plugins/control_panel_battery/panel.c", "worker", None),
-    ("extensions/plugins/flexible_color/render.c", "cloud_init_task", None),
-    ("extensions/plugins/ftp_upload/service.c", "ftp_worker", None),
-    ("extensions/plugins/lens_exif/service.c", "lx_worker", None),
-    ("extensions/plugins/menu_scroll/trace.c", "worker", None),
-    ("extensions/plugins/movie_nlog/record.h", "capture_worker", 30),
-    ("extensions/plugins/movie_raw/record.c", "capture_worker", 30),
-    ("extensions/plugins/pixel_merge/job.c", "menu_watcher", None),
-    ("extensions/plugins/pixel_merge/job.c", "merge_helper", 30),
-    ("extensions/plugins/pixel_merge/link_platform.h", "worker", 30),
-    ("extensions/plugins/pixel_shift/capture.c", "pixel_worker", None),
-    ("extensions/plugins/pixel_shift/capture.c", "pixel_capture_worker", None),
-    ("extensions/plugins/pre_capture/capture.c", "worker", None),
-    ("extensions/plugins/screenshots/capture.c", "worker", None),
-    ("extensions/plugins/shoulder_countdown/countdown.c", "worker", None),
+# Core 1 plugin workers (all must run at priority >= 29, below native Core 1
+# tasks LENSSVC/BVRSVC=14, BE_COM/VRCALC=18, SWSRV=20, STGREC=22, BE_RECPC=24,
+# GUISRV/AESVC=26, APPLV/APPMENU/APPPLAY=28). Priorities are parsed dynamically.
+CORE1_TASK_LAUNCHES: list[tuple[str, str]] = [
+    ("extensions/plugins/android_mta/send_main.c", "control"),
+    ("extensions/plugins/browser_gallery/service.c", "gallery_worker"),
+    ("extensions/plugins/burst_playback/index.h", "index_worker"),
+    ("extensions/plugins/c_series/burst.c", "worker"),
+    ("extensions/plugins/control_panel_battery/panel.c", "worker"),
+    ("extensions/plugins/flexible_color/render.c", "cloud_init_task"),
+    ("extensions/plugins/ftp_upload/service.c", "ftp_worker"),
+    ("extensions/plugins/lens_exif/service.c", "lx_worker"),
+    ("extensions/plugins/menu_scroll/trace.c", "worker"),
+    ("extensions/plugins/movie_nlog/record.h", "capture_worker"),
+    ("extensions/plugins/movie_raw/record.c", "capture_worker"),
+    ("extensions/plugins/pixel_merge/job.c", "menu_watcher"),
+    ("extensions/plugins/pixel_merge/job.c", "merge_helper"),
+    ("extensions/plugins/pixel_merge/link_platform.h", "worker"),
+    ("extensions/plugins/pixel_shift/capture.c", "pixel_worker"),
+    ("extensions/plugins/pixel_shift/capture.c", "pixel_capture_worker"),
+    ("extensions/plugins/pre_capture/capture.c", "worker"),
+    ("extensions/plugins/screenshots/capture.c", "worker"),
+    ("extensions/plugins/shoulder_countdown/countdown.c", "worker"),
 ]
 
-# Confirmed blocking 0x10360f19 calls that cast the return value to void and
-# unconditionally unlock with 0x10360f13 even if acquire fails.
-MUTEX_SITES_IGNORING_RETURN: list[tuple[str, int, str]] = [
-    ("extensions/plugins/movie_limit/movie_limit.c", 92, "0xb188abd8u"),
-    ("extensions/plugins/movie_raw/record.c", 1408, "0xb188abd8u"),
-    ("extensions/plugins/movie_raw/record.c", 1807, "0xb188abdcu"),
-    ("extensions/plugins/movie_raw/record.c", 1811, "0xb188abdcu"),
-    ("extensions/plugins/movie_raw/movie_raw_directory.h", 16, "0xb188ac4cu"),
-    ("extensions/plugins/movie_raw/movie_raw_mov_sink.h", 24, "0xb188ac4cu"),
-]
+# All blocking 0x10360f19 calls across extensions/ must check their return value;
+# no void-cast callers are allowed.
+MUTEX_SITES_IGNORING_RETURN: list[tuple[str, int, str]] = []
 
 
 def _strip_comments_preserve_lines(text: str) -> str:
@@ -126,6 +121,98 @@ def _strip_comments_preserve_lines(text: str) -> str:
 
 def _parse_int(token: str) -> int:
     return int(token.strip().rstrip("uUlL"), 0)
+
+
+def _parse_c_int_defines(clean: str) -> dict[str, int]:
+    defines: dict[str, int] = {}
+    for m in re.finditer(r"^\s*#\s*define\s+([A-Za-z_]\w*)\s+((?:0[xX][0-9a-fA-F]+|\d+)[uUlL]*)\b", clean, re.M):
+        defines[m.group(1)] = _parse_int(m.group(2))
+    return defines
+
+
+def _resolve_c_int_expr(expr: str, defines: dict[str, int]) -> int | None:
+    token = expr.strip()
+    if re.fullmatch(r"(?:0[xX][0-9a-fA-F]+|\d+)[uUlL]*", token):
+        return _parse_int(token)
+    return defines.get(token)
+
+
+def _extract_native_task_start_priority() -> int | None:
+    clean = _strip_comments_preserve_lines(
+        (EXTENSIONS_DIR / "sdk/core/native_task.h").read_text(errors="replace")
+    )
+    sig = re.search(r"\bz72_native_task_start\s*\(", clean)
+    if not sig:
+        return None
+    pdepth = 1
+    pos = sig.end()
+    while pos < len(clean) and pdepth > 0:
+        if clean[pos] == "(":
+            pdepth += 1
+        elif clean[pos] == ")":
+            pdepth -= 1
+        pos += 1
+    if pdepth != 0:
+        return None
+    while pos < len(clean) and clean[pos].isspace():
+        pos += 1
+    if pos >= len(clean) or clean[pos] != "{":
+        return None
+    body_start = pos + 1
+    pos = body_start
+    depth = 1
+    while pos < len(clean) and depth > 0:
+        if clean[pos] == "{":
+            depth += 1
+        elif clean[pos] == "}":
+            depth -= 1
+        pos += 1
+    if depth != 0:
+        return None
+    body = clean[body_start : pos - 1]
+    defines = _parse_c_int_defines(clean)
+    m = re.search(
+        r"\*\s*\(\s*z72_u32\s*\*\s*\)\s*\(\s*descriptor\s*\+\s*4u?\s*\)\s*=\s*([A-Za-z0-9_]+)\s*;",
+        body,
+    )
+    return _resolve_c_int_expr(m.group(1), defines) if m else None
+
+
+def _extract_direct_task_priorities(rel: str) -> list[tuple[int, str, int | None]]:
+    """Return ``(lineno, desc_expr, byte_off_4_prio)`` for direct 0x103dc46b calls."""
+    clean = _strip_comments_preserve_lines((REPO_ROOT / rel).read_text(errors="replace"))
+    defines = _parse_c_int_defines(clean)
+    call_re = re.compile(
+        r"0x103dc46bu?\b[^;]*?\)\s*\(\s*[^,]+,\s*[^,]+,\s*([^,)]+)\s*\)",
+        re.S | re.I,
+    )
+    results: list[tuple[int, str, int | None]] = []
+    for m in call_re.finditer(clean):
+        lineno = clean[: m.start()].count("\n") + 1
+        desc = m.group(1).strip()
+        desc_pat = re.escape(desc)
+        # Accept explicit *(z72_u32 *)(desc+4) = val; regardless of backing array type.
+        cast_matches = re.findall(
+            rf"\*\s*\(\s*(?:z72_)?u32\s*\*\s*\)\s*\(\s*{desc_pat}\s*\+\s*4u?\s*\)\s*=\s*([A-Za-z0-9_]+)\s*;",
+            clean,
+        )
+        # Accept desc[1] = val; only when the descriptor identifier is declared as a u32 array.
+        field = desc.split("->")[-1].split(".")[-1].strip()
+        is_u32_array = bool(
+            re.search(rf"\b(?:z72_)?u32\b[^;]*\b{re.escape(field)}\s*\[\s*7u?\s*\]", clean)
+        )
+        idx_matches = (
+            re.findall(rf"\b{desc_pat}\s*\[\s*1u?\s*\]\s*=\s*([A-Za-z0-9_]+)\s*;", clean)
+            if is_u32_array
+            else []
+        )
+        all_exprs = cast_matches + idx_matches
+        if not all_exprs:
+            results.append((lineno, desc, None))
+            continue
+        for expr in all_exprs:
+            results.append((lineno, desc, _resolve_c_int_expr(expr, defines)))
+    return results
 
 
 def _parse_inline_site_body(body: str) -> dict[str, int] | None:
@@ -379,8 +466,8 @@ class TestTaskPriorityInvariants(unittest.TestCase):
         for path in sorted((EXTENSIONS_DIR / "plugins").rglob("*.[ch]")):
             if pat.search(path.read_text(errors="replace")):
                 discovered.add(path.relative_to(REPO_ROOT).as_posix())
-        expected = {p for p, _, _ in CORE2_TASK_LAUNCHES} | {
-            p for p, _, _ in CORE1_TASK_LAUNCHES
+        expected = {p for p, _ in CORE2_TASK_LAUNCHES} | {
+            p for p, _ in CORE1_TASK_LAUNCHES
         }
         self.assertEqual(
             discovered,
@@ -388,38 +475,75 @@ class TestTaskPriorityInvariants(unittest.TestCase):
             f"Plugin task-launch files changed: added={discovered - expected}, removed={expected - discovered}",
         )
 
-    @unittest.expectedFailure
-    def test_core2_workers_do_not_inherit_autoop_priority(self) -> None:
-        """Known bugs: 5 Core 2 workers inherit 0x10005 (AUTOOP, prio=12).
+    def _collect_worker_priority_violations(
+        self,
+        launches: list[tuple[str, str]],
+        min_prio: int,
+        core: int,
+    ) -> list[str]:
+        native_prio = _extract_native_task_start_priority()
+        self.assertEqual(
+            native_prio,
+            30,
+            "extensions/sdk/core/native_task.h must set *(z72_u32 *)(descriptor+4)=30u; in z72_native_task_start()",
+        )
+        violators: list[str] = []
+        checked_direct_files: set[str] = set()
+        for rel, worker in launches:
+            clean = _strip_comments_preserve_lines(
+                (REPO_ROOT / rel).read_text(errors="replace")
+            )
+            uses_sdk = bool(
+                re.search(
+                    rf"\bz72_native_task_start\s*\([^;]*,\s*{re.escape(worker)}\s*,\s*{core}u?\s*\)",
+                    clean,
+                    re.S,
+                )
+            )
+            if uses_sdk:
+                if native_prio is None or native_prio < min_prio:
+                    violators.append(
+                        f"{rel} ({worker}): z72_native_task_start prio={native_prio} < {min_prio} on Core {core}"
+                    )
+                continue
+            direct = _extract_direct_task_priorities(rel)
+            if not direct:
+                violators.append(
+                    f"{rel} ({worker}): no z72_native_task_start(..., {worker}, {core}) or direct 0x103dc46b call found"
+                )
+                continue
+            checked_direct_files.add(rel)
+            for lineno, desc, prio in direct:
+                if prio is None or prio < min_prio:
+                    violators.append(
+                        f"{rel}:{lineno} ({worker}, {desc}): offset +4 prio={prio} < {min_prio} on Core {core}"
+                    )
+        # Also ensure every direct 0x103dc46b caller under extensions/plugins/ sets offset +4 >= min_prio.
+        for path in sorted((EXTENSIONS_DIR / "plugins").rglob("*.[ch]")):
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            if rel in checked_direct_files:
+                continue
+            if not re.search(r"0x103dc46b", path.read_text(errors="replace"), re.I):
+                continue
+            for lineno, desc, prio in _extract_direct_task_priorities(rel):
+                if prio is None or prio < min_prio:
+                    violators.append(
+                        f"{rel}:{lineno} (direct {desc}): offset +4 prio={prio} < {min_prio} on Core {core}"
+                    )
+        return violators
 
-        Above Core 2 native movie tasks LVMIPU/LVENC/MOVS_RW/RF/RA/CM (16),
-        AF_AREA (18), MOVS_RM/MOVFS_R (20), MRAP_M/BE_REC (24), AWB (26):
-        - extensions/plugins/movie_nlog/record.h:268 (card_worker)
-        - extensions/plugins/movie_raw/record.c:1723 (card_worker)
-        - extensions/plugins/pixel_merge/job.c:244 (merge_worker)
-        - extensions/plugins/c_series/burst.c:247 (fx_input_worker)
-        - extensions/plugins/movie_slow_shutter/movie_slow_shutter.c:994 (worker)
-        """
-        violators = [
-            f"{rel} ({name}): inherits 0x10005 prio=12 on Core 2"
-            for rel, name, prio in CORE2_TASK_LAUNCHES
-            if prio is None or prio < 27
-        ]
+    def test_core2_workers_do_not_inherit_autoop_priority(self) -> None:
+        """All Core 2 plugin workers must explicitly set descriptor +4 priority >= 27."""
+        violators = self._collect_worker_priority_violations(
+            CORE2_TASK_LAUNCHES, min_prio=27, core=2
+        )
         self.assertEqual(violators, [], "\n".join(violators))
 
-    @unittest.expectedFailure
     def test_core1_workers_do_not_inherit_autoop_priority(self) -> None:
-        """Known issue: 14 Core 1 workers inherit 0x10005 (AUTOOP, prio=12).
-
-        Above Core 1 native tasks LENSSVC/BVRSVC (14), BE_COM/VRCALC (18),
-        SWSRV (20), STGREC (22), BE_RECPC (24), GUISRV/AESVC (26),
-        APPLV/APPMENU/APPPLAY (28).
-        """
-        violators = [
-            f"{rel} ({name}): inherits 0x10005 prio=12 on Core 1"
-            for rel, name, prio in CORE1_TASK_LAUNCHES
-            if prio is None or prio < 29
-        ]
+        """All Core 1 plugin workers must explicitly set descriptor +4 priority >= 29."""
+        violators = self._collect_worker_priority_violations(
+            CORE1_TASK_LAUNCHES, min_prio=29, core=1
+        )
         self.assertEqual(violators, [], "\n".join(violators))
 
 
@@ -456,18 +580,8 @@ class TestBlockingMutexInvariants(unittest.TestCase):
             "VIDEO_QUEUE+0x20 must be released before acquiring VIDEO_MUTEX",
         )
 
-    @unittest.expectedFailure
     def test_blocking_mutex_return_values_checked(self) -> None:
-        """Known bugs: 6 blocking 0x10360f19 calls ignore return value and unlock unconditionally.
-
-        0x10360f19 returns 1 on success and 0 on failure; casting to void and
-        calling 0x10360f13 unconditionally risks spurious unlock on error:
-        - movie_limit/movie_limit.c:92 (0xb188abd8u)
-        - movie_raw/record.c:1408 (0xb188abd8u, also Core 2 prio=12 vs Core 1 prio=28 inversion)
-        - movie_raw/record.c:1807, 1811 (0xb188abdcu)
-        - movie_raw/movie_raw_directory.h:16 (0xb188ac4cu)
-        - movie_raw/movie_raw_mov_sink.h:24 (0xb188ac4cu)
-        """
+        """All blocking 0x10360f19 calls must check return value before unlocking."""
         void_locks: list[str] = []
         for path in sorted(EXTENSIONS_DIR.rglob("*.[ch]")):
             rel = path.relative_to(REPO_ROOT).as_posix()
