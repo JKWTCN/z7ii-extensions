@@ -26,9 +26,11 @@
  * number than it should. */
 #include "panel.h"
 #include "diagnostics.h"
+#include "display_state.h"
 #include "inline_call.h"
 #include "native_task.h"
 #include "photo_capture_state.h"
+#include "task_wake.h"
 
 typedef z72_u32 u32;
 typedef unsigned char u8;
@@ -59,6 +61,9 @@ enum {
 enum state { PENDING, ACTIVE, RESTORED, UNSUPPORTED_HOST, TASK_UNAVAILABLE, HOOK_BUSY, HOOK_MISMATCH };
 
 static u32 status,hooks_active,resend_available,resend_pending,install_failures;
+static struct z72_task_wake wake;
+enum { WORKER_IDLE, WORKER_STARTING, WORKER_RUNNING };
+static u32 worker_state,standby_waiting;
 /* The number to show, 1..99, or 0 for none. */
 static u32 percent;
 /* The number in the panel's last frame, 0 for none. UNKNOWN while a frame is on
@@ -146,6 +151,11 @@ static __attribute__((noinline)) u32 edit_snapshot(void)
     return value;
 }
 
+static int display_standby(void)
+{
+    return !(WORD(Z72_ACTIVE_OUTPUT_BITS)&7u) && BYTE(CAPTURE_PHASE)==PHASE_STOPPED;
+}
+
 static u32 queue_hook(u32 channel,struct ex_out *out,u32 c,u32 d)
 {
     if (!is_snapshot(out)) return CALL(EX_QUEUE,u32,u32,struct ex_out *,u32,u32)(channel,out,c,d);
@@ -154,6 +164,7 @@ static u32 queue_hook(u32 channel,struct ex_out *out,u32 c,u32 d)
     const u32 result=CALL(EX_QUEUE,u32,u32,struct ex_out *,u32,u32)(channel,out,c,d);
     /* The queue returns 1 even when it drops the frame. Ask again then. */
     if (!WORD(EX_QUEUE_DROPS)) STORE(shown,value);
+    if (LOAD(standby_waiting) && !display_standby()) z72_task_wake_signal(&wake);
     return result;
 }
 
@@ -272,7 +283,7 @@ static __attribute__((noinline)) void service(void)
     const int on=panel_enabled();
     u32 now=now_us();
     if (!on) have_read=install_failures=0; /* Turned back on: read at once, and try busy call sites again. */
-    else if (!z72_photo_powering_off() && (!have_read || now-last_read>=READ_PERIOD_US)) {
+    else if (!z72_photo_powering_off() && !display_standby() && (!have_read || now-last_read>=READ_PERIOD_US)) {
         last_read=now;
         have_read=1;
         read_battery();
@@ -303,10 +314,45 @@ static u32 task_control[8];
 static void worker(void *argument)
 {
     (void)argument;
+    z72_task_wake_init(&wake);
     for (;;) {
         service();
-        CALL(SLEEP_MS,void,u32)(WORKER_MS);
+        if (!panel_enabled() && !LOAD(hooks_active) && !LOAD(resend_available)) {
+            STORE(standby_waiting,0u);
+            z72_task_wake_wait(&wake,Z72_WAKE_FOREVER);
+        } else if (panel_enabled() && display_standby() &&
+                   LOAD(hooks_active) && LOAD(resend_available)) {
+            STORE(standby_waiting,1u);
+            z72_task_wake_wait(&wake,1000u);
+            STORE(standby_waiting,0u);
+        } else {
+            STORE(standby_waiting,0u);
+            z72_task_wake_wait(&wake,WORKER_MS);
+        }
     }
+}
+
+static void ensure_worker(void)
+{
+    if (LOAD(worker_state)!=WORKER_IDLE) return;
+    u32 expected=WORKER_IDLE;
+    if (!__atomic_compare_exchange_n(&worker_state,&expected,WORKER_STARTING,0,
+                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
+    z72_task_wake_init(&wake);
+    const unsigned char *original=z72_native_task_template();
+    if (!original || !z72_native_task_start(original,task_descriptor,task_control,worker,1)) {
+        STORE(status,TASK_UNAVAILABLE);
+        STORE(worker_state,WORKER_IDLE);
+        return;
+    }
+    STORE(worker_state,WORKER_RUNNING);
+}
+
+void panel_wake(void)
+{
+    if (!panel_supported()) return;
+    if (panel_enabled() || LOAD(hooks_active) || LOAD(resend_available)) ensure_worker();
+    z72_task_wake_signal(&wake);
 }
 
 static void start(void)
@@ -315,9 +361,7 @@ static void start(void)
         STORE(status,UNSUPPORTED_HOST);
         return;
     }
-    const unsigned char *original=z72_native_task_template();
-    if (!original || !z72_native_task_start(original,task_descriptor,task_control,worker,1))
-        STORE(status,TASK_UNAVAILABLE);
+    if (panel_enabled()) ensure_worker();
 }
 
 /* --- Export log ----------------------------------------------------------- */

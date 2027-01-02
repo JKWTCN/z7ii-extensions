@@ -3,7 +3,9 @@
 #include "extension_settings_internal.h"
 #include "features.h"
 #include "inline_call.h"
+#include "menu_input.h"
 #include "movie_menu.h"
+#include "native_task.h"
 #include "photo_menu.h"
 
 typedef z72_u32 u32;
@@ -12,6 +14,7 @@ typedef z72_u32 u32;
 enum { SLOT_COUNT=Z72_SETTINGS_USER_SLOTS, PROFILE_COUNT=48 };
 enum { RESET_OTHER_HOOK, RESET_ACTIVE_HOOK, HOOK_COUNT };
 enum { SAVE_EVENTS=17, SAVE_OK=5, SAVE_TOUCH=14 };
+enum { REGULAR_SAMPLE_MS=50, REGULAR_RETRY_MS=1000, LOCK_WAIT_MS=500, LOCK_POLL_MS=4 };
 
 struct record {
     u32 count,words[Z72_SETTINGS_RECORD_WORDS];
@@ -22,14 +25,18 @@ struct profile_state {
     const struct z72_feature_setup *setup;
     struct record saved[SLOT_COUNT+1],current;
     int pending;
+    int regular_dirty;
     u32 retry_after;
 };
 
 static struct profile_state profiles[PROFILE_COUNT];
-static u32 profile_count,current_slot,busy,pending_hooks,requested_resets;
-static u32 restore_after;
-static int restore_waiting;
+static u32 profile_count,current_slot,busy,pending_hooks,requested_resets,reset_retry_after;
+static u32 pending_count,restore_after;
+static int restore_waiting,has_regular_snapshot;
 static int save_pages_ready;
+static u32 flush_event,flush_control[8];
+static _Alignas(4) unsigned char flush_descriptor[28];
+static int flush_worker_state;
 static const struct {
     u32 header,stock_maps,stock_confirm;
 } save_pages[SLOT_COUNT]={
@@ -60,11 +67,20 @@ static void copy_record(struct record *record,const u32 *words,u32 count)
     for (u32 i=0;i<count;++i) record->words[i]=words[i];
 }
 
+static void set_pending(struct profile_state *state,int value)
+{
+    int next=value!=0;
+    if (state->pending==next) return;
+    state->pending=next;
+    if (next) ++pending_count;
+    else --pending_count;
+}
+
 static void select_record(struct profile_state *state,const u32 *words,u32 count)
 {
     copy_record(&state->current,words,count);
     if (state->profile->apply) state->profile->apply(words,count);
-    else state->pending=1;
+    else set_pending(state,1);
 }
 
 static void refresh_status(const struct z72_feature_setup *setup)
@@ -114,32 +130,114 @@ static u32 read_slot(void)
     return mode>9 ? current_slot : mode>=7 ? mode-6 : 0;
 }
 
-static void snapshot_regular(int entering_user)
+static int try_lock(void) { return !__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE); }
+static void unlock(void) { __atomic_store_n(&busy,0,__ATOMIC_RELEASE); }
+
+static int acquire_lock(u32 max_wait_ms)
 {
+    if (try_lock()) return 1;
+    if (!max_wait_ms) return 0;
+    u32 start=CALL(0x1062e59du,u32,void)();
+    for (;;) {
+        u32 elapsed=CALL(0x1062e59du,u32,void)()-start;
+        if (elapsed>=max_wait_ms) return 0;
+        u32 wait=max_wait_ms-elapsed;
+        CALL(0x103dc539u,void,u32)(wait<LOCK_POLL_MS ? wait : LOCK_POLL_MS);
+        if (try_lock()) return 1;
+    }
+}
+
+static void flush_worker(void *unused)
+{
+    (void)unused;
+    for (;;) {
+        u32 bits=0;
+        CALL(0x103610dbu,void,u32 *,u32,u32 *)(&flush_event,1u,&bits);
+        CALL(0x103610d3u,void,u32 *,u32)(&flush_event,1u);
+        for (;;) {
+            if (!acquire_lock(LOCK_WAIT_MS)) continue;
+            u32 found=profile_count;
+            for (u32 i=0;i<profile_count;++i) {
+                if (profiles[i].regular_dirty) {
+                    found=i;
+                    break;
+                }
+            }
+            if (found==profile_count) {
+                unlock();
+                break;
+            }
+            struct profile_state *state=&profiles[found];
+            const struct extension_settings_profile *profile=state->profile;
+            u32 word=state->saved[0].words[0];
+            state->regular_dirty=0;
+            if (!extension_settings_write_slot(profile->file,&word,1,profile->valid,0)) {
+                u32 now=CALL(0x1062e59du,u32,void)();
+                state->retry_after=now+REGULAR_RETRY_MS;
+                if (!state->retry_after) state->retry_after=1; /* Zero means clean, including at clock wrap. */
+            } else {
+                state->retry_after=0;
+            }
+            unlock();
+        }
+    }
+}
+
+static int ensure_flush_worker(void)
+{
+    if (flush_worker_state) return flush_worker_state>0;
+    const unsigned char *original=z72_native_task_template();
+    if (!original) return 0;
+    if ((int)flush_event<=0) CALL(0x10361083u,void,u32 *)(&flush_event);
+    if ((int)flush_event<=0) return 0;
+    if (!z72_native_task_start(original,flush_descriptor,flush_control,flush_worker,1)) {
+        if (flush_control[0]) flush_worker_state=-1;
+        return 0;
+    }
+    flush_worker_state=1;
+    return 1;
+}
+
+static int snapshot_regular(int entering_user)
+{
+    if (!has_regular_snapshot) return 0;
     /* Both live display passes and menu events can request an update. */
-    enum { SAMPLE_MS=50, RETRY_MS=1000 };
     static u32 last_sample;
     u32 now=CALL(0x1062e59du,u32,void)();
-    if (!entering_user && last_sample && now-last_sample<SAMPLE_MS) return;
+    if (!entering_user && last_sample && now-last_sample<REGULAR_SAMPLE_MS) return 0;
     last_sample=now;
+    int wake_worker=0;
     for (u32 i=0;i<profile_count;++i) {
         struct profile_state *state=&profiles[i];
         const struct extension_settings_profile *profile=state->profile;
         if (!profile->regular_snapshot || state->pending) continue;
         if (!entering_user && state->retry_after && (int)(now-state->retry_after)<0) continue;
         u32 previous=state->saved[0].words[0],value=previous;
-        if (!profile->regular_snapshot(&value,entering_user) ||
-            (value==previous && !state->retry_after) || !record_valid(profile,&value,1)) continue;
-        /* Keep the return value in RAM even if the card fails. Retry only
-         * from a safe regular-mode sample, never from inside a U slot. */
-        state->saved[0].words[0]=value;
-        copy_record(&state->current,&value,1);
+        int sampled=profile->regular_snapshot(&value,entering_user) && record_valid(profile,&value,1);
+        int changed=sampled && value!=previous;
+        if (changed) {
+            /* Keep the return value in RAM even if the card fails. Retry only
+             * from a safe regular-mode sample, never from inside a U slot. */
+            state->saved[0].words[0]=value;
+            copy_record(&state->current,&value,1);
+        }
+        int need_write=changed || (sampled && state->retry_after) ||
+                       (entering_user && state->regular_dirty);
+        if (!need_write) continue;
         state->retry_after=0;
-        if (!extension_settings_write_slot(profile->file,&value,1,profile->valid,0)) {
-            state->retry_after=now+RETRY_MS;
-            if (!state->retry_after) state->retry_after=1; /* Zero means clean, including at clock wrap. */
+        if (!entering_user && ensure_flush_worker()) {
+            state->regular_dirty=1;
+            wake_worker=1;
+        } else {
+            state->regular_dirty=0;
+            u32 word=state->saved[0].words[0];
+            if (!extension_settings_write_slot(profile->file,&word,1,profile->valid,0)) {
+                state->retry_after=now+REGULAR_RETRY_MS;
+                if (!state->retry_after) state->retry_after=1; /* Zero means clean, including at clock wrap. */
+            }
         }
     }
+    return wake_worker;
 }
 
 static void update_slot(void)
@@ -152,36 +250,39 @@ static void update_slot(void)
 
 static void restore_pending(void)
 {
-    u32 now=0;
+    if (!pending_count) {
+        restore_waiting=0;
+        return;
+    }
     if (restore_waiting) {
-        now=CALL(0x1062e59du,u32,void)();
+        u32 now=CALL(0x1062e59du,u32,void)();
         if ((int)(now-restore_after)<0) return;
     }
-    int pending=0;
-    for (u32 i=0;i<profile_count;++i) {
+    for (u32 i=0;i<profile_count && pending_count;++i) {
         struct profile_state *state=&profiles[i];
         if (!state->pending) continue;
         if (state->profile->restore(state->current.words,state->current.count)) {
-            state->pending=0;
+            set_pending(state,0);
             refresh_status(state->setup);
-        } else pending=1;
+        }
     }
-    if (pending) restore_after=CALL(0x1062e59du,u32,void)()+100u;
-    restore_waiting=pending;
+    if (pending_count) restore_after=CALL(0x1062e59du,u32,void)()+100u;
+    restore_waiting=pending_count!=0;
 }
 
 u32 z72_user_settings_slot(void) { return current_slot; }
 
-static int lock(void) { return !__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE); }
-static void unlock(void) { __atomic_store_n(&busy,0,__ATOMIC_RELEASE); }
-
-static void finish_resets(void)
+static void finish_resets(int force)
 {
     if (!__atomic_load_n(&requested_resets,__ATOMIC_ACQUIRE)) return;
+    u32 retry=__atomic_load_n(&reset_retry_after,__ATOMIC_ACQUIRE);
+    if (!force && retry && (int)(CALL(0x1062e59du,u32,void)()-retry)<0) return;
     u32 requests=__atomic_exchange_n(&requested_resets,0,__ATOMIC_ACQ_REL);
+    u32 failed=0;
     for (u32 slot=1;slot<=SLOT_COUNT;++slot) {
         if (!(requests&(1u<<slot))) continue;
         int cleared=extension_settings_clear_slot(slot);
+        if (!cleared) failed|=1u<<slot;
         for (u32 i=0;i<profile_count;++i) {
             struct profile_state *state=&profiles[i];
             const struct extension_settings_profile *profile=state->profile;
@@ -191,12 +292,21 @@ static void finish_resets(void)
         }
         if (current_slot==slot) apply_slot(slot,1);
     }
+    if (failed) {
+        u32 prior=__atomic_fetch_or(&requested_resets,failed,__ATOMIC_RELEASE);
+        if (!(prior&~failed)) {
+            u32 next=CALL(0x1062e59du,u32,void)()+REGULAR_RETRY_MS;
+            __atomic_store_n(&reset_retry_after,next ? next : 1u,__ATOMIC_RELEASE);
+        }
+    } else {
+        __atomic_store_n(&reset_retry_after,0,__ATOMIC_RELEASE);
+    }
 }
 
 void z72_user_settings_finish_resets(void)
 {
-    if (!__atomic_load_n(&requested_resets,__ATOMIC_ACQUIRE) || !lock()) return;
-    finish_resets();
+    if (!__atomic_load_n(&requested_resets,__ATOMIC_ACQUIRE) || !acquire_lock(LOCK_WAIT_MS)) return;
+    finish_resets(1);
     unlock();
 }
 
@@ -205,6 +315,10 @@ static int write_profile(struct profile_state *state,const u32 *words,u32 count,
     const struct extension_settings_profile *profile=state->profile;
     if (!extension_settings_write_slot(profile->file,words,count,profile->valid,slot)) return 0;
     copy_record(&state->saved[slot],words,count);
+    if (!slot) {
+        state->regular_dirty=0;
+        state->retry_after=0;
+    }
     return 1;
 }
 
@@ -215,10 +329,11 @@ static int save_slot_profile(struct profile_state *state,u32 slot)
         return write_profile(state,state->current.words,state->current.count,slot);
     u32 words[Z72_SETTINGS_RECORD_WORDS];
     u32 count=profile->count;
-    if (!profile->snapshot(words,count) || !write_profile(state,words,count,slot)) return 0;
+    if (!profile->snapshot(words,count)) return 1;
+    if (!write_profile(state,words,count,slot)) return 0;
     if (slot==current_slot) {
         copy_record(&state->current,words,count);
-        state->pending=0;
+        set_pending(state,0);
     }
     return 1;
 }
@@ -231,8 +346,8 @@ static int save_profile(const struct extension_settings_file *file,const u32 *wo
     if (i==profile_count) return -1;
     struct profile_state *state=&profiles[i];
     if (count>state->profile->count || !extension_settings_record_valid(file,words,count,valid) ||
-        !record_valid(state->profile,words,count) || !lock()) return 0;
-    finish_resets();
+        !record_valid(state->profile,words,count) || !acquire_lock(LOCK_WAIT_MS)) return 0;
+    finish_resets(1);
     if (extension_settings_module_drive()) update_slot();
     int saved=1;
     int changed=!same_record(&state->current,words,count);
@@ -241,7 +356,7 @@ static int save_profile(const struct extension_settings_file *file,const u32 *wo
         copy_record(&state->current,words,count);
         if (state->profile->apply) state->profile->apply(words,count);
     }
-    if (saved) state->pending=0;
+    if (saved) set_pending(state,0);
     unlock();
     return saved;
 }
@@ -275,6 +390,7 @@ int z72_user_settings_load(void)
             struct profile_state *state=&profiles[profile_count++];
             state->profile=profile;
             state->setup=feature->setup;
+            has_regular_snapshot|=profile->regular_snapshot!=0;
             struct record *normal=&state->saved[0];
             normal->count=extension_settings_load_record(profile->file,normal->words,profile->count,profile->valid);
             if (!normal->count) copy_record(normal,profile->defaults,profile->count);
@@ -303,8 +419,8 @@ static u32 save_slot(u32 slot)
 {
     /* The native service releases its settings mutex before the CFG writes. */
     u32 (*native)(u32)=CALL(0x103e3e1du,u32,u32);
-    if (!lock()) return 0;
-    finish_resets();
+    if (!acquire_lock(LOCK_WAIT_MS)) return 0;
+    finish_resets(1);
     update_slot();
     u32 result=native(slot);
     if (result) {
@@ -356,8 +472,11 @@ __attribute__((naked)) static u32 native_reset_other(u32 slot __attribute__((unu
 static u32 reset_other(u32 slot)
 {
     u32 result=native_reset_other(slot);
-    if (result && slot && slot<=SLOT_COUNT)
+    if (result && slot && slot<=SLOT_COUNT) {
+        __atomic_store_n(&reset_retry_after,0,__ATOMIC_RELEASE);
         __atomic_fetch_or(&requested_resets,1u<<slot,__ATOMIC_RELEASE);
+        z72_user_settings_finish_resets();
+    }
     return result;
 }
 
@@ -366,8 +485,11 @@ static u32 reset_active(u32 request)
     u32 result=CALL(0x1042f1edu,u32,u32)(request);
     /* The reset worker dispatches operations 15–17 for U1–U3. */
     u32 operation=request&255u;
-    if (result && operation>=0x0fu && operation<=0x11u)
+    if (result && operation>=0x0fu && operation<=0x11u) {
+        __atomic_store_n(&reset_retry_after,0,__ATOMIC_RELEASE);
         __atomic_fetch_or(&requested_resets,1u<<(operation-0x0eu),__ATOMIC_RELEASE);
+        z72_menu_input_wake();
+    }
     return result;
 }
 
@@ -380,7 +502,7 @@ void z72_user_settings_update(void)
         [RESET_OTHER_HOOK]={&reset_other_site,reset_other},
         [RESET_ACTIVE_HOOK]={&reset_active_site,reset_active},
     };
-    if (!profile_count || !lock()) return;
+    if (!profile_count || !try_lock()) return;
     for (u32 i=0;pending_hooks && i<HOOK_COUNT;++i) {
         u32 bit=1u<<i;
         if (!(pending_hooks&bit)) continue;
@@ -390,11 +512,13 @@ void z72_user_settings_update(void)
         if (result==Z72_INLINE_BUSY) continue;
         pending_hooks&=~bit;
     }
-    finish_resets();
+    finish_resets(0);
+    int wake_worker=0;
     if (extension_settings_module_drive()) {
         update_slot();
-        if (!current_slot) snapshot_regular(0);
+        if (!current_slot) wake_worker=snapshot_regular(0);
     }
     restore_pending();
     unlock();
+    if (wake_worker) CALL(0x103610cdu,void,u32 *,u32)(&flush_event,1u);
 }

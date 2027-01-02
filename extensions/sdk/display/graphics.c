@@ -12,7 +12,8 @@ static u32 (*draw[Z72_FEATURE_COUNT])(volatile u32 *);
 static u32 (*content[Z72_FEATURE_COUNT])(volatile u32 *);
 static u32 (*lcd_layout)(volatile u32 *);
 static int (*lcd_backdrop_clear)(const short rect[4]);
-static const struct z72_lcd_overlay_layout *overlay_layout;
+static struct z72_lcd_overlay_layout overlay_storage;
+static u32 overlay_active,overlay_seq;
 
 void z72_graphics_bind_lcd_backdrop(int (*clear)(const short rect[4]))
 {
@@ -25,14 +26,39 @@ int z72_graphics_clear_lcd_backdrop(const short rect[4])
     return clear && clear(rect);
 }
 
-const struct z72_lcd_overlay_layout *z72_graphics_overlay_layout(void)
+int z72_graphics_overlay_snapshot(struct z72_lcd_overlay_layout *out)
 {
-    return __atomic_load_n(&overlay_layout,__ATOMIC_ACQUIRE);
+    for (u32 attempt=0;attempt<4u;++attempt) {
+        u32 s1=__atomic_load_n(&overlay_seq,__ATOMIC_ACQUIRE);
+        if (s1&1u) continue;
+        u32 active=overlay_active;
+        struct z72_lcd_overlay_layout copy=overlay_storage;
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&overlay_seq,__ATOMIC_ACQUIRE)==s1) {
+            if (!active) return 0;
+            *out=copy;
+            return 1;
+        }
+    }
+    return 0;
 }
 
-const struct z72_lcd_overlay_layout *z72_graphics_overlay_exchange(const struct z72_lcd_overlay_layout *layout)
+int z72_graphics_overlay_swap(const struct z72_lcd_overlay_layout *next,
+                              struct z72_lcd_overlay_layout *previous)
 {
-    return __atomic_exchange_n(&overlay_layout,layout,__ATOMIC_ACQ_REL);
+    u32 s=__atomic_load_n(&overlay_seq,__ATOMIC_RELAXED);
+    __atomic_store_n(&overlay_seq,s+1u,__ATOMIC_RELEASE);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    int had=(int)overlay_active;
+    if (had && previous) *previous=overlay_storage;
+    if (next) {
+        overlay_storage=*next;
+        overlay_active=1u;
+    } else {
+        overlay_active=0u;
+    }
+    __atomic_store_n(&overlay_seq,s+2u,__ATOMIC_RELEASE);
+    return had;
 }
 
 void z72_graphics_native(volatile u32 *message)

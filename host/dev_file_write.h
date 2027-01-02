@@ -192,7 +192,11 @@ static u32 modify_file(const u32 *packet,struct log_reply *out)
         return LOG_OK;
     }
     if (action==FILE_VERIFY || action==FILE_COMMIT) {
-        if (!file_write.phase || !file_target_ready(file_write.path)) return LOG_BUSY;
+        if (!file_write.phase) return LOG_BUSY;
+        if (!file_target_ready(file_write.path)) {
+            cancel_file_write();
+            return LOG_BUSY;
+        }
         u32 rc=action==FILE_VERIFY ? verify_file_write(out) : commit_file_write(packet[4],out);
         if (rc) cancel_file_write();
         return rc;

@@ -176,6 +176,8 @@ static void mg_peer_worker(void)
         z72_slave_peer_invalidate(&control->command, sizeof(control->command));
         uint32_t command = control->command;
         if (command == control->reply.command) {
+            if (!buffer && z72_slave_wake_armed() &&
+                MG_PEER_CALL(0x1003edd0u, int, int)(-1) >= 0) continue;
             mg_peer_sleep(buffer ? 1u : 50u);
             continue;
         }
@@ -242,7 +244,12 @@ const void *z72_pixel_merge_peer_start(void)
     } task = {.attributes = 0x41, .entry = mg_peer_worker, .priority = 85, .stack_size = 12288};
     z72_slave_peer_clean(&mg_peer_control, sizeof(mg_peer_control));
     int id = MG_PEER_CALL(0x1003bc3cu, int, const void *)(&task);
-    if (id <= 0 || MG_PEER_CALL(0x1003c2f0u, int, int, uint32_t)(id, 0) < 0) return 0;
+    if (id <= 0) return 0;
+    z72_slave_wake_register_merge(id);
+    if (MG_PEER_CALL(0x1003c2f0u, int, int, uint32_t)(id, 0) < 0) {
+        z72_slave_wake_register_merge(0);
+        return 0;
+    }
     return &mg_peer_control;
 }
 
@@ -257,6 +264,7 @@ static struct {
     uint32_t align_frames, probe_bands, post_rows, post_us, helper_steps, accum_rows, pipeline, pipeline_retries, band_rows;
 } mg_peer_stats;
 static uint32_t mg_peer_command;
+static int mg_peer_wake_supported, mg_peer_wake_pending;
 
 #define MG_PEER_STORE(field, x) __atomic_store_n(&mg_peer_stats.field, (x), __ATOMIC_RELAXED)
 #define MG_PEER_ADD(field, x) __atomic_add_fetch(&mg_peer_stats.field, (x), __ATOMIC_RELAXED)
@@ -314,6 +322,8 @@ static void mg_peer_send(struct mg_peer_control *peer, unsigned op)
     mg_peer_command = ((mg_peer_command & ~MG_PEER_OP_MASK) + MG_PEER_OP_MASK + 1u) | op;
     peer->command = mg_peer_command;
     z72_slave_peer_clean(&peer->command, sizeof(peer->command));
+    if (mg_peer_wake_supported)
+        mg_peer_wake_pending = !z72_slave_peer_notify_command(Z72_SLAVE_WAKE_MERGE);
 }
 
 static uint32_t mg_peer_time(const mg_ctx *c) { return c->job->hal.ticks_us(c->job->hal.ctx); }
@@ -323,7 +333,12 @@ static int mg_peer_wait_command(struct mg_peer_control *peer,const ps_hal *hal,i
     uint32_t start = hal->ticks_us(hal->ctx);
     do {
         z72_slave_peer_invalidate(&peer->reply, sizeof(peer->reply));
-        if (peer->reply.command == mg_peer_command) return peer->reply.ok != 0;
+        if (peer->reply.command == mg_peer_command) {
+            mg_peer_wake_pending = 0;
+            return peer->reply.ok != 0;
+        }
+        if (mg_peer_wake_pending)
+            mg_peer_wake_pending = !z72_slave_peer_notify_command(Z72_SLAVE_WAKE_MERGE);
         if (hal->cancelled(hal->ctx)) {
             if (stopped) *stopped=1;
             return 0;
@@ -366,7 +381,9 @@ static struct mg_peer_control *mg_peer_find(void)
     uint32_t offset = (uint32_t)peer - (uint32_t)directory;
     if (!peer || offset < 64u || offset > Z72_SLAVE_MAX_IMAGE - sizeof(*peer)) return 0;
     z72_slave_peer_invalidate(&peer->reply, sizeof(peer->reply));
-    return peer->reply.command==mg_peer_command ? peer : 0;
+    if (peer->reply.command!=mg_peer_command) return 0;
+    mg_peer_wake_supported = directory->wake_command == Z72_SLAVE_WAKE_COMMAND;
+    return peer;
 }
 
 static void mg_peer_open(mg_ctx *c)

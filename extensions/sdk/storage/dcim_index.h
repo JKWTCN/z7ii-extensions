@@ -10,7 +10,7 @@ enum { DCIM_MEDIA_UNKNOWN, DCIM_MEDIA_JPEG, DCIM_MEDIA_NEF, DCIM_MEDIA_MOV, DCIM
 
 static int dcim_media_format(const char *ext)
 {
-    if (ext[0]!='.') return DCIM_MEDIA_UNKNOWN;
+    if (ext[0]!='.' || ext[4]!='\0') return DCIM_MEDIA_UNKNOWN;
     if (ext[1]=='J' && ext[2]=='P' && ext[3]=='G') return DCIM_MEDIA_JPEG;
     if (ext[1]=='N' && ext[2]=='E' && ext[3]=='F') return DCIM_MEDIA_NEF;
     if (ext[1]=='M' && ext[2]=='O' && ext[3]=='V') return DCIM_MEDIA_MOV;

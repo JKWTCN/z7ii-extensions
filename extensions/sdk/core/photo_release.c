@@ -4,6 +4,7 @@
 #include "f2_menu.h"
 #include "features.h"
 #include "shutter_input.h"
+#include "task_wake.h"
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_release;
 #define WORD(a) (*(volatile z72_u32 *)(a))
@@ -76,8 +77,32 @@ static z72_u32 trap_capture_idle(void)
 }
 
 static z72_u32 trap_ready,trap_release_slot;
+static struct z72_task_wake trap_wake;
+static z72_u32 trap_sleeping;
 
-int trap_available(void) { return LOAD(trap_ready)!=0; }
+static int trap_timer_active(void)
+{
+    if (!LOAD(trap_ready)) return 0;
+    if (LOAD(trap_maintenance)) return 1;
+    return (trap_options()&TRAP_ENABLED)!=0 && trap_photo_view()!=0;
+}
+
+static void trap_wake_signal(void)
+{
+    z72_task_wake_signal(&trap_wake);
+}
+
+int trap_available(void)
+{
+    int ready=LOAD(trap_ready)!=0;
+    if (ready && LOAD(trap_sleeping) && trap_timer_active()) trap_wake_signal();
+    return ready;
+}
+
+static void trap_update_live(void)
+{
+    if (LOAD(trap_sleeping) && trap_timer_active()) trap_wake_signal();
+}
 
 static int trap_capture_owned(void) { return LOAD(trap_maintenance)!=0; }
 
@@ -216,6 +241,8 @@ static void trap_release_notification(z72_u32 event,const void *argument)
 static int trap_shutter_event(z72_u32 callback)
 {
     if (!trap_available()) return 0;
+    if (LOAD(trap_sleeping) && (trap_timer_active() || trap_half_hold || trap_auto_batch ||
+        trap_remaining || trap_release_pending)) trap_wake_signal();
     if ((callback==HALF_DOWN || callback==FULL_DOWN || callback==AFON_DOWN) &&
         (auto_armed() || trap_half_hold || trap_auto_batch)) {
         __atomic_add_fetch(&trap_manual_presses,1u,__ATOMIC_RELEASE);
@@ -267,6 +294,7 @@ static void trap_fire_on_focus(z72_u32 options,z72_u32 mf_trigger_session)
     trap_mf_trigger_session=mf_trigger_session;
     trap_batch_started=tick();
     STORE(trap_maintenance,1);
+    trap_wake_signal();
     trap_maintain_input(0);
 }
 
@@ -335,14 +363,27 @@ static void trap_native_focus_result(z72_u32 event,const unsigned char *report)
     const struct trap_focus_sample sample={tick(),result,options};
     CALL(0x10228d3bu,void,void (*)(const struct trap_focus_sample *),const void *,z72_u32)
         (trap_consider_focus,&sample,sizeof(sample));
+    if (LOAD(trap_sleeping)) trap_wake_signal();
 }
 
 struct trap_auto_request { z72_u32 value,manual_epoch; };
 
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_auto_capture;
+
+static int trap_auto_other_owned(void)
+{
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        if (feature!=&z72_photo_release && feature!=&z72_auto_capture &&
+            feature->owns_photo_capture && feature->owns_photo_capture()) return 1;
+    }
+    return 0;
+}
+
 static int trap_auto_can_start(const struct trap_auto_request *request)
 {
     return LOAD(trap_ready) && auto_armed() && request->manual_epoch==trap_manual_epoch() &&
-        !trap_manual_input() && z72_f2_photo_context();
+        !trap_manual_input() && z72_f2_photo_context() && !trap_auto_other_owned();
 }
 
 static void trap_begin_burst(const struct trap_auto_request *request)
@@ -354,6 +395,7 @@ static void trap_begin_burst(const struct trap_auto_request *request)
     trap_remaining=request->value;
     trap_batch_started=tick();
     STORE(trap_maintenance,1);
+    trap_wake_signal();
     trap_maintain_input(0);
 }
 
@@ -375,12 +417,16 @@ int trap_request_burst(z72_u32 shots,z72_u32 manual_epoch)
 {
     if (!trap_available() || !shots) return 0;
     trap_post(trap_begin_burst,shots,manual_epoch);
+    trap_wake_signal();
     return 1;
 }
 
 void trap_cancel_burst(void)
 {
-    if (trap_available()) trap_post(trap_end_burst,0,0);
+    if (trap_available()) {
+        trap_post(trap_end_burst,0,0);
+        if (LOAD(trap_sleeping)) trap_wake_signal();
+    }
 }
 
 int trap_burst_busy(void) { return LOAD(trap_remaining)!=0 || LOAD(trap_release_pending)!=0; }
@@ -398,6 +444,7 @@ static void trap_set_hold(const struct trap_auto_request *request)
             trap_half_owned=1;
         }
         STORE(trap_maintenance,1);
+        trap_wake_signal();
         return;
     }
     trap_half_hold=0;
@@ -410,7 +457,10 @@ static void trap_set_hold(const struct trap_auto_request *request)
 
 void trap_hold_half(int on,z72_u32 manual_epoch)
 {
-    if (trap_available()) trap_post(trap_set_hold,on!=0,manual_epoch);
+    if (trap_available()) {
+        trap_post(trap_set_hold,on!=0,manual_epoch);
+        if (on || LOAD(trap_sleeping)) trap_wake_signal();
+    }
 }
 
 int trap_half_ours(void)
@@ -430,11 +480,28 @@ int trap_focus_report(z72_u32 *when)
 static void trap_timer(void *arg)
 {
     (void)arg;
+    z72_u32 was_active=0;
     for (;;) {
-        z72_u32 enabled=trap_options()&TRAP_ENABLED;
-        if (LOAD(trap_ready) && (enabled || LOAD(trap_maintenance)))
+        if (trap_timer_active()) {
+            was_active=1;
             CALL(0x10228d59u,void,void (*)(void *),const void *,z72_u32)(trap_poll_input,0,0);
-        CALL(0x103dc539u,void,z72_u32)(enabled || LOAD(trap_maintenance) ? 10 : 80);
+            z72_task_wake_wait(&trap_wake,10u);
+            continue;
+        }
+        if (was_active) {
+            was_active=0;
+            if (LOAD(trap_ready))
+                CALL(0x10228d59u,void,void (*)(void *),const void *,z72_u32)(trap_poll_input,0,0);
+            if (trap_timer_active()) continue;
+        }
+        STORE(trap_sleeping,1);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        if (trap_timer_active()) {
+            STORE(trap_sleeping,0);
+            continue;
+        }
+        z72_task_wake_wait(&trap_wake,Z72_WAKE_FOREVER);
+        STORE(trap_sleeping,0);
     }
 }
 
@@ -464,14 +531,17 @@ static void trap_focus_install(void)
     descriptor[0]=1;
     *(z72_u32 *)(descriptor+8)=8192;
     *(unsigned short *)(descriptor+26)=0;
+    z72_task_wake_init(&trap_wake);
     CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task,trap_timer,descriptor);
     if ((int)task[0]<=0 || CALL(0x103606dfu,z72_u32,void *)(task)) return;
 
     STORE(WORD(trap_release_slot),(z72_u32)trap_release_notification);
     STORE(WORD(AF_RESULT_SLOT),(z72_u32)trap_native_focus_result);
     STORE(trap_ready,1);
+    if (trap_timer_active()) trap_wake_signal();
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_release={
-    .install_hooks=trap_focus_install,.consume_shutter=trap_shutter_event,.owns_photo_capture=trap_capture_owned
+    .install_hooks=trap_focus_install,.consume_shutter=trap_shutter_event,.update_live=trap_update_live,
+    .owns_photo_capture=trap_capture_owned
 };

@@ -48,6 +48,7 @@ static void prefetch_accept(u32 ordinal)
     prefetch_withdraw_direct(ordinal);
     publish(&prefetch_accepted,ordinal);
     prefetch_retire_ready(ordinal);
+    z72_task_wake_signal(&prefetch_wake);
 }
 enum { PREFETCH_WRITER=PREFETCH_UNUSED+1 };
 static u32 mixed_raster_sponsor,mixed_capture_tick,mixed_overlap_ms;
@@ -70,6 +71,7 @@ static void mixed_raster_complete(u32 code,u32 context)
         }
     }
     raster_complete(code,context);
+    z72_task_wake_signal(&prefetch_wake);
 }
 
 static void prefetch_start(void)
@@ -84,6 +86,7 @@ static void prefetch_start(void)
     log.prefetch.address=prefetched_address;
     publish(&prefetch_state,PREFETCH_EMPTY);
     publish(&prefetch_enabled,1);
+    z72_task_wake_signal(&prefetch_wake);
 }
 
 static u32 prefetch_next_anchor(u32 previous)
@@ -236,7 +239,11 @@ static void prefetch_worker(void *unused)
     (void)unused;
     for (;;) {
         prefetch_step();
-        CALL(0x103dc539u,void,u32)(load(&prefetch_enabled) ? 1u : 20u);
+        if (!load(&prefetch_enabled) && load(&prefetch_state)==PREFETCH_OFF) {
+            z72_task_wake_wait(&prefetch_wake,Z72_WAKE_FOREVER);
+        } else {
+            z72_task_wake_wait(&prefetch_wake,load(&prefetch_enabled) ? 1u : 5u);
+        }
     }
 }
 
@@ -276,6 +283,7 @@ static void prefetch_release(void)
 {
     /* Called by the encoder owner after returning from its NEF request. */
     publish(&prefetch_state,load(&nef_pending) ? PREFETCH_NEF_DRAIN : PREFETCH_EMPTY);
+    z72_task_wake_signal(&prefetch_wake);
 }
 
 /* Once a packet references this raster the capture task can publish other
@@ -304,12 +312,16 @@ static u32 prefetch_packed_address(u32 ordinal)
 
 static void prefetch_release_packed(u32 ordinal)
 {
-    if (prefetch_packed_address(ordinal)) prefetch_move(PREFETCH_WRITER,PREFETCH_EMPTY);
+    if (prefetch_packed_address(ordinal)) {
+        prefetch_move(PREFETCH_WRITER,PREFETCH_EMPTY);
+        z72_task_wake_signal(&prefetch_wake);
+    }
 }
 
 static int prefetch_quiesce(void)
 {
     publish(&prefetch_enabled,0);
+    z72_task_wake_signal(&prefetch_wake);
     const u32 phase=load(&prefetch_state);
     if (phase==PREFETCH_OFF) return 1;
     /* The card task is the only caller. On a failed earlier packet the

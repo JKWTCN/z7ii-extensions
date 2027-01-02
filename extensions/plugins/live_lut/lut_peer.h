@@ -42,11 +42,16 @@ enum lut_jpeg_gate {
 };
 
 struct lut_lane {
-    _Alignas(64) struct { uint32_t serial,width,rows,weight; struct film_grain grain; } job;
+    _Alignas(64) struct {
+        uint32_t serial;
+        uint16_t width,rows,weight,reserved;
+        struct film_grain grain;
+    } job;
     _Alignas(64) uint32_t completed;
     uint32_t rejected;
     _Alignas(64) unsigned char tile[2*FULL_ROWS*FULL_WIDTH];
 };
+_Static_assert(sizeof(((struct lut_lane *)0)->job)<=32u,"lut_lane.job must fit one 32B cache line");
 
 /* The cross-E6 copy loop requires both planes together to span whole
  * 32-byte groups. Sixteen-row increments also align each DMA plane. */

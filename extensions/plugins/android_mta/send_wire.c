@@ -186,7 +186,7 @@ static int read_text(br_sslio_context *io,char text[CONTROL_BYTES])
             if (br_sslio_read_all(io,h,2)) return 0;
             length=(u32)h[0]*256u+h[1];
         }
-        if (length>=CONTROL_BYTES-used || br_sslio_read_all(io,mask,4)) return 0;
+        if ((op<8u ? length>=CONTROL_BYTES-used : length>sizeof(aux)) || br_sslio_read_all(io,mask,4)) return 0;
         unsigned char *body=op>=8u ? aux : (unsigned char *)text+used;
         if (length && br_sslio_read_all(io,body,length)) return 0;
         for (u32 p=0;p<length;++p) body[p]^=mask[p&3u];
@@ -324,6 +324,25 @@ int mta_send_download(br_sslio_context *socket,const struct mta_send_batch *batc
     return 0;
 }
 
+static const char *skip_json_number(const char *p)
+{
+    if (*p=='-') ++p;
+    if (*p<'0' || *p>'9') return 0;
+    while (*p>='0' && *p<='9') ++p;
+    if (*p=='.') {
+        ++p;
+        if (*p<'0' || *p>'9') return 0;
+        while (*p>='0' && *p<='9') ++p;
+    }
+    if (*p=='e' || *p=='E') {
+        ++p;
+        if (*p=='+' || *p=='-') ++p;
+        if (*p<'0' || *p>'9') return 0;
+        while (*p>='0' && *p<='9') ++p;
+    }
+    return p;
+}
+
 /* The handset sends a short status object after saving the file. Only a
  * matching task's numeric success signal completes the camera operation. */
 int mta_send_confirmed(br_sslio_context *control,const struct mta_send_batch *batch)
@@ -362,7 +381,13 @@ int mta_send_confirmed(br_sslio_context *control,const struct mta_send_batch *ba
             ++p;
             while (*p && *p!='"') { if (*p++=='\\' && *p) ++p; }
             if (*p++!='"') return 0;
-        } else return 0;
+        } else if (begins(p,"true") || begins(p,"null")) {
+            p+=4;
+        } else if (begins(p,"false")) {
+            p+=5;
+        } else if ((p=skip_json_number(p))==0) {
+            return 0;
+        }
         while (*p==' ' || *p=='\t') ++p;
         if (*p!=',' && *p!='}') return 0;
     }

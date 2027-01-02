@@ -69,6 +69,6 @@ void merge_refresh_timers(void);
 int merge_menu_prepare(void);
 int merge_menu_current(void);
 int merge_menu_holds_shutter(void);
-void merge_menu_wake(void);
+int merge_menu_wake(void);
 
 #endif

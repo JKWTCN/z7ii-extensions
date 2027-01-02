@@ -13,6 +13,9 @@
 
 #include <stdint.h>
 #include "subject_af_types.h"
+#ifdef Z72_SUBJECT_AF_SLAVE
+#include "subject_af_peer.h"
+#endif
 #include "../bird_af/bird_twostage_conv.h"
 #include "pet_twostage_s1_weights.h"
 #include "pet_twostage_s2_weights.h"
@@ -69,8 +72,8 @@ struct pet_ts_result {
     int     accepted;
 };
 
-/* Disjoint-lifetime union BSS: max(218,112 B, 86,400 B) = 218,112 B (0 heap). */
-static _Alignas(4) union {
+/* Disjoint-lifetime union BSS: max(218,112 B, 77,184 B) = 218,112 B (0 heap). */
+union pet_ts_buf_t {
     struct {
         int16_t p3[PET_TS_P3_N * 20];
         int16_t p4[PET_TS_P4_N * 32];
@@ -85,11 +88,17 @@ static _Alignas(4) union {
         int16_t p3[PET_TS_S2_P3_N * 48];
         int16_t scratch0[PET_TS_S2_P1_N * 16];
         int16_t scratch1[PET_TS_S2_P1_N * 16];
-        int16_t out_box[PET_TS_S2_P1_N * 8];
         int16_t out_eye[PET_TS_S2_P1_N * 8];
         uint8_t roi48[48 * 48];
     } s2;
-} pet_ts_buf;
+};
+#ifdef Z72_SUBJECT_AF_SLAVE
+_Static_assert(sizeof(union pet_ts_buf_t) <= Z72_SUBJECT_AF_SLAVE_WS_BYTES,
+               "pet_ts_buf exceeds shared slave workspace");
+#define pet_ts_buf (*(union pet_ts_buf_t *)(void *)z72_subject_af_slave_ws)
+#else
+static _Alignas(4) union pet_ts_buf_t pet_ts_buf;
+#endif
 
 static inline int32_t pet_ts_sigmoid_q8(int32_t x_q9)
 {
@@ -295,12 +304,9 @@ static inline void pet_ts_stage2_infer(const uint8_t *roi48)
     bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.scratch1, 12u, 12u, &L[12], 1);
     bird_ts_upadd_sat(pet_ts_buf.s2.p1,     pet_ts_buf.s2.scratch1, 24u, 24u, 16u);
 
-    /* Decoupled dual heads (PR #70): L13-14 head_box (5->8ch), L15-16 head_eye (8ch). */
+    /* Eye head only (unused head_box L13-14 removed; L13-14 here are head_eye). */
     bird_ts_conv_dw(pet_ts_buf.s2.p1,       pet_ts_buf.s2.scratch0, 24u, 24u, &L[13]);
-    bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.out_box,  24u, 24u, &L[14], 0);
-
-    bird_ts_conv_dw(pet_ts_buf.s2.p1,       pet_ts_buf.s2.scratch0, 24u, 24u, &L[15]);
-    bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.out_eye,  24u, 24u, &L[16], 0);
+    bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.out_eye,  24u, 24u, &L[14], 0);
 }
 
 /* Exact rounded (32 * num / den) for |num| <= den without hardware/libgcc division (from PR #70). */
@@ -549,45 +555,46 @@ static inline int pet_ts_run(const uint8_t *frame,
         return 0;
     }
 
+    /* Extract Top-2 candidate BEFORE activating pet_ts_buf.s2 in Stage 2,
+     * preserving strictly disjoint s1/s2 union lifetimes (no strict-aliasing UB). */
+    int32_t h2_best = -32768;
+    int32_t h2x = 192, h2y = 128, h2s = 64;
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 48; ++x) {
+            const int16_t *cell = pet_ts_buf.s1.out + (y * 48 + x) * 12;
+            if (cell[5] <= h2_best) continue;
+            int32_t cx = (x << 3) + ((pet_ts_sigmoid_q8(cell[6]) + 16) >> 5);
+            int32_t cy = (y << 3) + ((pet_ts_sigmoid_q8(cell[7]) + 16) >> 5);
+            int32_t dx1 = cx - roi_cx, dy1 = cy - roi_cy;
+            if (dx1 * dx1 + dy1 * dy1 < 2304) continue; /* >= 48px away from Top-1 */
+            if (!roi || z72_subject_af_contains(roi, (unsigned)bird_ts_clamp(cx, 0, PET_TS_FRAME_W - 1),
+                                                (unsigned)bird_ts_clamp(cy, 0, PET_TS_FRAME_H - 1))) {
+                h2_best = cell[5];
+                h2x = cx;
+                h2y = cy;
+                int32_t hw = pet_ts_extent(cell[3]);
+                int32_t hh = pet_ts_extent(cell[4]);
+                h2s = bird_ts_clamp(hw > hh ? hw : hh, 16, 224);
+            }
+        }
+    }
+
     int32_t joint_thr = pet_ts_eye_state.locked ? g->joint_hold_q9 : g->joint_gate_q9;
     int eye_geom_ok = 0;
     int32_t mean_eye_q9 = -32768;
     pet_ts_eval_s2_roi(frame, s1_score, roi_cx, roi_cy, roi_s, g, res, &eye_geom_ok, &mean_eye_q9);
 
     /* Top-2 conditional fallback: only runs a second S2 pass when Top-1 misses joint_thr. */
-    if (res->joint_q9 < joint_thr) {
-        int32_t h2_best = -32768;
-        int32_t h2x = 192, h2y = 128, h2s = 64;
-        for (int y = 0; y < 32; ++y) {
-            for (int x = 0; x < 48; ++x) {
-                const int16_t *cell = pet_ts_buf.s1.out + (y * 48 + x) * 12;
-                if (cell[5] <= h2_best) continue;
-                int32_t cx = (x << 3) + ((pet_ts_sigmoid_q8(cell[6]) + 16) >> 5);
-                int32_t cy = (y << 3) + ((pet_ts_sigmoid_q8(cell[7]) + 16) >> 5);
-                int32_t dx1 = cx - roi_cx, dy1 = cy - roi_cy;
-                if (dx1 * dx1 + dy1 * dy1 < 2304) continue; /* >= 48px away from Top-1 */
-                if (!roi || z72_subject_af_contains(roi, (unsigned)bird_ts_clamp(cx, 0, PET_TS_FRAME_W - 1),
-                                                    (unsigned)bird_ts_clamp(cy, 0, PET_TS_FRAME_H - 1))) {
-                    h2_best = cell[5];
-                    h2x = cx;
-                    h2y = cy;
-                    int32_t hw = pet_ts_extent(cell[3]);
-                    int32_t hh = pet_ts_extent(cell[4]);
-                    h2s = bird_ts_clamp(hw > hh ? hw : hh, 16, 224);
-                }
-            }
-        }
-        if (h2_best >= g->s1_head_roi_q9) {
-            struct pet_ts_result cand2 = *res;
-            int geom2 = 0;
-            int32_t me2 = -32768;
-            int32_t r2s = (h2s * 1178) >> 10;
-            pet_ts_eval_s2_roi(frame, h2_best, h2x, h2y, r2s, g, &cand2, &geom2, &me2);
-            if (cand2.joint_q9 >= joint_thr) {
-                *res = cand2;
-                eye_geom_ok = geom2;
-                mean_eye_q9 = me2;
-            }
+    if (res->joint_q9 < joint_thr && h2_best >= g->s1_head_roi_q9) {
+        struct pet_ts_result cand2 = *res;
+        int geom2 = 0;
+        int32_t me2 = -32768;
+        int32_t r2s = (h2s * 1178) >> 10;
+        pet_ts_eval_s2_roi(frame, h2_best, h2x, h2y, r2s, g, &cand2, &geom2, &me2);
+        if (cand2.joint_q9 >= joint_thr) {
+            *res = cand2;
+            eye_geom_ok = geom2;
+            mean_eye_q9 = me2;
         }
     }
 

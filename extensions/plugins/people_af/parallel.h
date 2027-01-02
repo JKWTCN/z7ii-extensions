@@ -57,6 +57,7 @@ static void people_half(unsigned layer, unsigned lower, const unsigned char *pix
 }
 
 #define PEOPLE_RTOS(addr,...) ((int (*)(__VA_ARGS__))(addr))
+enum { PEOPLE_JOIN_SPINS = 4096u };
 static void people_helper(void)
 {
     for (;;) {
@@ -68,6 +69,7 @@ static void people_helper(void)
         if (!__atomic_compare_exchange_n(&people_rows.state, &expected, ROWS_RUNNING, 0,
                                          __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) continue;
         people_half(people_rows.layer, 1u, (const unsigned char *)people_ts_ws.s1.main.s4_b);
+        __atomic_store_n(&z72_subject_af_slave_ws_busy, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&people_rows.state, ROWS_IDLE, __ATOMIC_RELEASE);
     }
 }
@@ -76,6 +78,7 @@ static int people_parallel_split(unsigned layer, const unsigned char *pixels)
 {
     if (people_rows.id > 0) {
         people_rows.layer = layer;
+        __atomic_store_n(&z72_subject_af_slave_ws_busy, 1u, __ATOMIC_RELEASE);
         __atomic_store_n(&people_rows.state, ROWS_READY, __ATOMIC_RELEASE);
         PEOPLE_RTOS(0x1003f000u,int)(people_rows.id);
     }
@@ -85,13 +88,19 @@ static int people_parallel_split(unsigned layer, const unsigned char *pixels)
         __atomic_compare_exchange_n(&people_rows.state, &expected, ROWS_IDLE, 0,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         people_half(layer, 1u, pixels + 128u * FACE_IMAGE_WIDTH);
+        __atomic_store_n(&z72_subject_af_slave_ws_busy, 0u, __ATOMIC_RELEASE);
         return 1;
     }
+    for (unsigned spin = 0; spin < PEOPLE_JOIN_SPINS; ++spin) {
+        if (__atomic_load_n(&people_rows.state, __ATOMIC_ACQUIRE) == ROWS_IDLE) return 1;
+#if defined(__arm__)
+        __asm__ volatile("yield" ::: "memory");
+#else
+        __asm__ volatile("" ::: "memory");
+#endif
+    }
     for (unsigned n = 0; __atomic_load_n(&people_rows.state, __ATOMIC_ACQUIRE) != ROWS_IDLE; ++n) {
-        if (n == 32u) {
-            people_rows.id = -1;
-            return 0;
-        }
+        if (n == 32u) return 0;
         PEOPLE_RTOS(0x10036009u,unsigned)(1u);
     }
     return 1;

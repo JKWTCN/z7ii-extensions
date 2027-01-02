@@ -10,7 +10,8 @@ enum {
     AP_NATIVE=0x1045680du, CONNECTED_NATIVE=0x1045659fu,
     IDLE_EVENT=0x8000u, SHUTDOWN_EVENTS=0x242u,
     PC_WIFI=0xb298e980u, PC_IDLE_HANDLER=PC_WIFI+8u, PC_IDLE_NATIVE=0x1045d081u,
-    PC_CONNECTION_STATE=0xb29a1e8fu
+    PC_CONNECTION_STATE=0xb29a1e8fu,
+    PC_INIT_NATIVE=0x10476fcdu, PC_INIT_SLOT_0=0xb2bf7b30u, PC_INIT_SLOT_1=0xb2bf7b44u
 };
 
 static int holds_wifi(void)
@@ -32,22 +33,31 @@ static u32 postpone_ap_idle(u32 context,u32 events)
 
 static void ap_event(u32 context,u32 events)
 {
+    z72_wireless_notify_network();
     events=postpone_ap_idle(context,events);
     if (events) CALL(AP_NATIVE,void,u32,u32)(context,events);
 }
 
 static void connected_event(u32 context,u32 events)
 {
+    z72_wireless_notify_network();
     events=postpone_ap_idle(context,events);
     if (events) CALL(CONNECTED_NATIVE,void,u32,u32)(context,events);
 }
 
 static void pc_idle(void)
 {
+    z72_wireless_notify_network();
     u32 delay=WORD(PC_WIFI+0x4c);
     if (*(const volatile unsigned char *)PC_CONNECTION_STATE==2 && delay==300000u && holds_wifi())
         CALL(0x10476a93u,void,u32)(delay);
     else CALL(PC_IDLE_NATIVE,void,void)();
+}
+
+static u32 pc_init_wake(void)
+{
+    z72_wireless_notify_network();
+    return CALL(PC_INIT_NATIVE,u32,void)();
 }
 
 void z72_wifi_idle_install(void)
@@ -56,9 +66,17 @@ void z72_wifi_idle_install(void)
     while (i<Z72_FEATURE_COUNT && !z72_feature_registry[i]->holds_wifi) ++i;
     if (i==Z72_FEATURE_COUNT) return;
     u32 native=AP_NATIVE;
-    __atomic_compare_exchange_n((u32 *)AP_HANDLER,&native,(u32)ap_event,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+    int ap_ok=__atomic_compare_exchange_n((u32 *)AP_HANDLER,&native,(u32)ap_event,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
     native=CONNECTED_NATIVE;
-    __atomic_compare_exchange_n((u32 *)CONNECTED_HANDLER,&native,(u32)connected_event,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+    int conn_ok=__atomic_compare_exchange_n((u32 *)CONNECTED_HANDLER,&native,(u32)connected_event,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
     native=PC_IDLE_NATIVE;
     __atomic_compare_exchange_n((u32 *)PC_IDLE_HANDLER,&native,(u32)pc_idle,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+    int pc_init_ok=z72_wireless_pc_init_hooked();
+    if (!pc_init_ok && WORD(PC_INIT_SLOT_0)==PC_INIT_NATIVE && WORD(PC_INIT_SLOT_1)==PC_INIT_NATIVE) {
+        __atomic_store_n(&WORD(PC_INIT_SLOT_0),(u32)pc_init_wake,__ATOMIC_RELEASE);
+        __atomic_store_n(&WORD(PC_INIT_SLOT_1),(u32)pc_init_wake,__ATOMIC_RELEASE);
+        z72_wireless_mark_pc_init_hooked();
+        pc_init_ok=1;
+    }
+    if (ap_ok && conn_ok && pc_init_ok) z72_wireless_mark_wakeup_armed();
 }

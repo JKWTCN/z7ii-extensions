@@ -9,7 +9,39 @@ typedef uint32_t u32;
 
 enum { FX_WIDTH=8256, FX_HEIGHT=5504, HALO=2 };
 static _Alignas(64) unsigned char rows[2*HALO+1][FX_WIDTH];
+static _Alignas(64) unsigned char uv_row[FX_WIDTH];
+static _Alignas(64) unsigned char out_row[FX_WIDTH];
 static u32 filter_busy;
+
+static void copy_span(unsigned char *dst,const unsigned char *src,unsigned bytes)
+{
+#if defined(__arm__)
+    if (!(((uintptr_t)dst^(uintptr_t)src)&3u)) {
+        while (bytes && ((uintptr_t)dst&3u)) {
+            *dst++=*src++;
+            --bytes;
+        }
+        if (bytes>=32u) {
+            unsigned bulk=bytes&~31u;
+            unsigned rem=bulk;
+            __asm__ volatile(
+                "1: ldmia %1!, {r3-r6,r8-r11}\n"
+                "stmia %0!, {r3-r6,r8-r11}\n"
+                "subs %2, %2, #32\n"
+                "bne 1b"
+                : "+&r"(dst),"+&r"(src),"+&r"(rem)
+                : : "r3","r4","r5","r6","r8","r9","r10","r11","cc","memory");
+            bytes-=bulk;
+        }
+        while (bytes>=4u) {
+            typedef uint32_t __attribute__((may_alias)) word;
+            *(word *)dst=*(const word *)src;
+            dst+=4u; src+=4u; bytes-=4u;
+        }
+    }
+#endif
+    for (unsigned i=0;i<bytes;++i) dst[i]=src[i];
+}
 
 int z72_skin_read_faces(u32 block,struct z72_skin_faces *faces)
 {
@@ -125,9 +157,9 @@ static int smooth(const struct z72_skin_surface *image,const struct z72_skin_fac
             const struct span halo={region->x.left-HALO,region->x.right+HALO};
             copies=merge_span(spans,copies,halo);
         }
-        if (copies && image->cached_y) z72_slave_peer_invalidate(line,FX_WIDTH);
+        if (copies && image->cached_y) z72_slave_peer_clean_invalidate(line,FX_WIDTH);
         for (unsigned i=0;i<copies;++i)
-            for (unsigned x=spans[i].left;x<spans[i].right;++x) copy[x]=line[x];
+            copy_span(copy+spans[i].left,line+spans[i].left,spans[i].right-spans[i].left);
         if (y<top+HALO) continue;
 
         const unsigned cy=y-HALO;
@@ -148,11 +180,16 @@ static int smooth(const struct z72_skin_surface *image,const struct z72_skin_fac
         const unsigned char *uv=image->uv+cy*image->pitch_uv;
         const unsigned char *center=rows[cy%(2*HALO+1)];
         const unsigned char *above=rows[(cy-HALO)%(2*HALO+1)];
-        if (image->cached_uv) z72_slave_peer_invalidate(uv,FX_WIDTH);
+        if (image->cached_uv) z72_slave_peer_clean_invalidate(uv,FX_WIDTH);
         unsigned row_changed=0;
         for (unsigned span=0;span<spans_count;++span) {
-            for (unsigned x=spans[span].left;x<spans[span].right;++x) {
-                const unsigned cb=uv[x&~1u],cr=uv[x|1u],p=center[x];
+            const unsigned left=spans[span].left,right=spans[span].right;
+            const unsigned u_left=left&~1u,u_right=(right+1u)&~1u;
+            copy_span(uv_row+u_left,uv+u_left,u_right-u_left);
+            copy_span(out_row+left,center+left,right-left);
+            unsigned span_changed=0,first_mod=right,last_mod=left;
+            for (unsigned x=left;x<right;++x) {
+                const unsigned cb=uv_row[x&~1u],cr=uv_row[x|1u],p=center[x];
                 if (cb<78 || cb>134 || cr<132 || cr>180 || p<32 || p>238) continue;
                 unsigned weight=0;
                 for (unsigned i=0;i<active_count;++i) {
@@ -170,7 +207,13 @@ static int smooth(const struct z72_skin_surface *image,const struct z72_skin_fac
                 const unsigned avg=(a+b+c+d+2u)/4u;
                 const unsigned blend=(difference(avg,p)*weight*gain[strength]+1024u)/2048u;
                 if (!blend) continue;
-                dst[x]=(unsigned char)(avg>=p ? p+blend : p-blend);
+                out_row[x]=(unsigned char)(avg>=p ? p+blend : p-blend);
+                if (!span_changed) first_mod=x;
+                last_mod=x+1u;
+                span_changed=1;
+            }
+            if (span_changed) {
+                copy_span(dst+first_mod,out_row+first_mod,last_mod-first_mod);
                 row_changed=1;
             }
         }

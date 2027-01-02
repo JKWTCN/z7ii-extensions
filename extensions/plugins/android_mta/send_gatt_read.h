@@ -8,5 +8,6 @@
  * caller closes the link before starting another ATT operation. */
 int mta_send_read_characteristic(unsigned short handle,unsigned char *out,u32 capacity,
                                  int (*active)(void *),void *context);
+void mta_send_read_restore(void);
 
 #endif

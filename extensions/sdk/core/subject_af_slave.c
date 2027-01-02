@@ -7,6 +7,8 @@ typedef z72_slave_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
 static struct z72_subject_af_mailbox mailbox;
+__attribute__((visibility("hidden"))) _Alignas(64) unsigned char z72_subject_af_slave_ws[Z72_SUBJECT_AF_SLAVE_WS_BYTES];
+__attribute__((visibility("hidden"))) uint32_t z72_subject_af_slave_ws_busy;
 #ifdef Z72_BIRD_S4
 const struct z72_subject_af_peer_request *z72_subject_af_request(void)
 {
@@ -62,25 +64,49 @@ _Static_assert(__builtin_offsetof(__typeof__(peer),mta_tls)==MTA_TLS_PEER_OFFSET
 enum { CARD_SERVICE_RING_SLOT=0xc144f5a4u, CARD_SERVICE_RING=0xc14873d8u,
        CARD_SERVICE_CALLBACK=CARD_SERVICE_RING+0xc638u, CARD_SERVICE_NATIVE=0x100b5d23u,
        PEER_PACKET_EVENT=0x42070001u };
-static int worker_id;
+static int worker_id,lut_worker_id,merge_worker_id;
 static u32 wake_enabled;
+
+void z72_slave_wake_register_lut(int id)
+{
+    __atomic_store_n(&lut_worker_id,id>0 ? id : 0,__ATOMIC_RELEASE);
+}
+
+void z72_slave_wake_register_merge(int id)
+{
+    __atomic_store_n(&merge_worker_id,id>0 ? id : 0,__ATOMIC_RELEASE);
+}
+
+int z72_slave_wake_armed(void)
+{
+    return __atomic_load_n(&wake_enabled,__ATOMIC_ACQUIRE)!=0;
+}
 
 static void receive_wake(u32 event,const u32 *packet)
 {
-    if (event==PEER_PACKET_EVENT && packet && packet[0]==Z72_SLAVE_WAKE_COMMAND &&
-        (packet[1]&0xffff00ffu)==8u) {
+    if (event==PEER_PACKET_EVENT && packet && (packet[1]&0xffff00ffu)==8u) {
+        int target=0;
+        if (packet[0]==Z72_SLAVE_WAKE_COMMAND)
+            target=__atomic_load_n(&worker_id,__ATOMIC_ACQUIRE);
+        else if (packet[0]==Z72_SLAVE_WAKE_LUT)
+            target=__atomic_load_n(&lut_worker_id,__ATOMIC_ACQUIRE);
+        else if (packet[0]==Z72_SLAVE_WAKE_MERGE)
+            target=__atomic_load_n(&merge_worker_id,__ATOMIC_ACQUIRE);
+        else
+            goto forward;
         /* The RTOS retains an early wake until the worker calls tk_slp_tsk. */
-        if (CALL(0x1003f000u,int,int)(worker_id)>=0)
+        if (target>0 && CALL(0x1003f000u,int,int)(target)>=0)
             __atomic_store_n(&wake_enabled,1,__ATOMIC_RELEASE);
         return;
     }
+forward:
     CALL(CARD_SERVICE_NATIVE,void,u32,const u32 *)(event,packet);
 }
 
 static void install_wake(int id)
 {
     if (*(const volatile u32 *)CARD_SERVICE_RING_SLOT!=CARD_SERVICE_RING) return;
-    worker_id=id;
+    __atomic_store_n(&worker_id,id>0 ? id : 0,__ATOMIC_RELEASE);
     u32 native=CARD_SERVICE_NATIVE;
     if (__atomic_compare_exchange_n((u32 *)CARD_SERVICE_CALLBACK,&native,(u32)receive_wake,0,
                                     __ATOMIC_RELEASE,__ATOMIC_RELAXED))
@@ -90,6 +116,10 @@ static void install_wake(int id)
 __attribute__((used,section(".z72_peer"))) static const struct z72_slave_peer_header peer={
     Z72_SUBJECT_AF_PEER_PROTOCOL,Z72_SUBJECT_AF_PEER_VERSION,sizeof(mailbox),&mailbox
 };
+
+void z72_slave_wake_register_lut(int id) { (void)id; }
+void z72_slave_wake_register_merge(int id) { (void)id; }
+int z72_slave_wake_armed(void) { return 0; }
 #endif
 
 /* C 1.70 shares a 48 MHz physical counter between the two slave cores.
@@ -129,7 +159,8 @@ static void process_frame(void)
     mailbox.reply.work.tag=0;
     mailbox.reply.eye.tag=0;
 #endif
-    if (infer && roi.left<roi.right && roi.top<roi.bottom &&
+    if (infer && !__atomic_load_n(&z72_subject_af_slave_ws_busy,__ATOMIC_ACQUIRE) &&
+        roi.left<roi.right && roi.top<roi.bottom &&
         roi.right<=Z72_SUBJECT_AF_WIDTH && roi.bottom<=Z72_SUBJECT_AF_HEIGHT) {
         u32 bytes=sizeof(mailbox.pixels);
 #ifdef Z72_BIRD_S4

@@ -110,11 +110,15 @@ static int owns_codec(void)
     return slot && slot==output.codec_slot && WORD(slot)==(u32)codec_notice;
 }
 
-static void uninstall_codec(void)
+static int uninstall_codec(void)
 {
+    if (!output.codec_slot) return 1;
     const u32 slot=codec_handler_slot();
-    if (!slot || slot!=output.codec_slot) return;
-    z72_movie_hook_replace(slot,(u32)codec_notice,CODEC_NOTICE);
+    if (!slot || slot!=output.codec_slot) return 0;
+    if (!z72_movie_hook_replace(slot,(u32)codec_notice,CODEC_NOTICE) &&
+        WORD(slot)!=CODEC_NOTICE) return 0;
+    output.codec_slot=0;
+    return 1;
 }
 
 static int codec_has_pixels(u32 pixels)
@@ -408,7 +412,10 @@ static u32 video_graph(u32 ctx)
 
 static int install_graph(void)
 {
-    if (WORD(GRAPH_SLOT)==(u32)video_graph) return 1;
+    if (WORD(GRAPH_SLOT)==(u32)video_graph) {
+        graph_installed=1;
+        return 1;
+    }
     if (WORD(GRAPH_SLOT)!=GRAPH_NATIVE) return 0;
     if (!graph_prepared) {
         const u32 code=(u32)graph_dispatch;
@@ -424,12 +431,17 @@ static int install_graph(void)
         sync_code();
         graph_prepared=1;
     }
-    return z72_movie_hook_replace(GRAPH_SLOT,GRAPH_NATIVE,(u32)video_graph);
+    if (!z72_movie_hook_replace(GRAPH_SLOT,GRAPH_NATIVE,(u32)video_graph)) return 0;
+    graph_installed=1;
+    return 1;
 }
 
-static void uninstall_graph(void)
+static int uninstall_graph(void)
 {
-    z72_movie_hook_replace(GRAPH_SLOT,(u32)video_graph,GRAPH_NATIVE);
+    if (!z72_movie_hook_replace(GRAPH_SLOT,(u32)video_graph,GRAPH_NATIVE) &&
+        WORD(GRAPH_SLOT)!=GRAPH_NATIVE) return 0;
+    graph_installed=0;
+    return 1;
 }
 
 #endif

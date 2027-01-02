@@ -35,8 +35,10 @@ struct horizon_pixel {
  * erase much more than the horizon. */
 struct horizon_surface {
     volatile u32 *pixels;
-    u32 used,orientation;
+    u32 used,orientation,style;
+    int roll_angle,pitch;
     unsigned short width,height;
+    unsigned char valid;
     struct horizon_pixel backup[MAX_PIXELS];
 };
 static struct horizon_surface surfaces[2];
@@ -45,6 +47,14 @@ static int clear_installed,paint_installed;
 __attribute__((naked,noinline,aligned(4))) static u32 native_paint(void)
 {
     __asm__ volatile("push.w {r3-r9,lr}\n ldr.w pc,[pc,#0]\n .word 0x106f0175");
+}
+
+static struct horizon_surface *clear_surface(void)
+{
+    u32 scene=BYTE(NATIVE_HORIZON);
+    if (scene==LCD_SCENE) return &surfaces[0];
+    if (scene==EVF_SCENE) return &surfaces[1];
+    return 0;
 }
 
 static struct horizon_surface *surface(void)
@@ -76,10 +86,19 @@ static u32 pixel_color(u32 ink)
 
 static void put_pixel(struct horizon_surface *target,int x,int y,u32 ink,u32 color)
 {
-    struct z72_lcd_box point=z72_lcd_rotate_box((struct z72_lcd_box){x,y,1,1},target->orientation);
-    if ((u32)point.x>=target->width || (u32)point.y>=target->height || target->used==MAX_PIXELS)
+    int px,py;
+    u32 orientation=target->orientation;
+    if (!orientation) {
+        px=x;
+        py=y;
+    } else {
+        struct z72_lcd_box point=z72_lcd_rotate_box((struct z72_lcd_box){x,y,1,1},orientation);
+        px=point.x;
+        py=point.y;
+    }
+    if ((u32)px>=target->width || (u32)py>=target->height || target->used==MAX_PIXELS)
         return;
-    u32 index=point.y*target->width+point.x;
+    u32 index=(u32)py*target->width+(u32)px;
     u32 underlay=target->pixels[index];
     if (underlay==color) return;
     target->backup[target->used++]=(struct horizon_pixel){index*INK_COUNT+ink,underlay};
@@ -88,23 +107,40 @@ static void put_pixel(struct horizon_surface *target,int x,int y,u32 ink,u32 col
 
 static void restore_pixels(struct horizon_surface *previous)
 {
-    if (!previous || !previous->used) return;
+    if (!previous) return;
+    previous->valid=0;
+    if (!previous->used) return;
     const unsigned short *size=surface_size();
     if (size[0]==previous->width && size[1]==previous->height && osd_pixels()==previous->pixels) {
+        const u32 colors[INK_COUNT]={
+            pixel_color(RAIL),pixel_color(GUIDE),pixel_color(MARK),pixel_color(LEVEL)
+        };
         while (previous->used) {
             const struct horizon_pixel *pixel=&previous->backup[--previous->used];
             u32 index=pixel->location/INK_COUNT;
-            if (previous->pixels[index]==pixel_color(pixel->location%INK_COUNT))
+            if (previous->pixels[index]==colors[pixel->location%INK_COUNT])
                 previous->pixels[index]=pixel->underlay;
         }
     }
     previous->used=0;
 }
 
+static int surface_intact(const struct horizon_surface *target)
+{
+    if (!target->used) return 0;
+    const u32 probes[3]={0u,target->used/2u,target->used-1u};
+    for (u32 i=0;i<3;++i) {
+        const struct horizon_pixel *pixel=&target->backup[probes[i]];
+        if (target->pixels[pixel->location/INK_COUNT]!=pixel_color(pixel->location%INK_COUNT))
+            return 0;
+    }
+    return 1;
+}
+
 /* Restore our indicators before the stock paint or hide path clears its footprint. */
 static void clear_footprint(const short *rect,u32 width)
 {
-    restore_pixels(surface());
+    restore_pixels(clear_surface());
     if (BYTE(NATIVE_HORIZON)!=LCD_SCENE || !z72_graphics_clear_lcd_backdrop(rect))
         CALL(0x106ef499u,void,const short *,u32)(rect,width);
 }
@@ -206,20 +242,39 @@ static u32 paint(void)
     if (!((width==720 && height==480) || (width==1024 && height==768) ||
           (width==1280 && height==960))) return native_paint();
 
+    struct horizon_surface *other=&surfaces[current==&surfaces[0]];
+    other->used=0;
+    other->valid=0;
+    volatile u32 *pixels=osd_pixels();
+    if (current->pixels!=pixels || current->width!=width || current->height!=height) {
+        current->used=0;
+        current->valid=0;
+    }
+
     const volatile unsigned short *angles=(const volatile unsigned short *)(NATIVE_HORIZON+0x20);
     u32 roll=angles[0],pitch_a=angles[1],pitch_b=angles[2];
-    CALL(0x106ef4dfu,void,void)();
-    CALL(0x10635577u,void,void)();
     if (BYTE(NATIVE_HORIZON+0x26)!=UNMEASURABLE && roll<360 && pitch_a<360 && pitch_b<360) {
-        current->pixels=osd_pixels();
-        if (!current->pixels) return native_paint();
+        if (!pixels) return native_paint();
         int roll_angle=(int)((roll+45u)%90u)-45;
-        int pitch=inclination(pitch_a),other=inclination(pitch_b);
-        if (other*other>pitch*pitch) pitch=other;
+        int pitch=inclination(pitch_a),other_pitch=inclination(pitch_b);
+        if (other_pitch*other_pitch>pitch*pitch) pitch=other_pitch;
+        u32 orientation=current==&surfaces[0] && width==720 ? z72_lcd_live_orientation() : 0;
+        if (current->valid && current->pixels==pixels && current->width==width &&
+            current->height==height && current->orientation==orientation &&
+            current->style==selected && current->roll_angle==roll_angle &&
+            current->pitch==pitch && surface_intact(current)) {
+            CALL(0x1063618bu,void,u32,u32)(WORD(NATIVE_HORIZON+4),0);
+            return 1;
+        }
+        CALL(0x106ef4dfu,void,void)();
+        CALL(0x10635577u,void,void)();
+        current->pixels=pixels;
         current->width=width;
         current->height=height;
-        u32 orientation=current==&surfaces[0] && width==720 ? z72_lcd_live_orientation() : 0;
         current->orientation=orientation;
+        current->style=selected;
+        current->roll_angle=roll_angle;
+        current->pitch=pitch;
         int upright_width=width,upright_height=height;
         if (orientation==Z72_LCD_LEFT || orientation==Z72_LCD_RIGHT) {
             upright_width=height;
@@ -234,7 +289,12 @@ static u32 paint(void)
             draw_scale(current,upright_width/2,upright_height*5/6,roll_angle,upright_width/9,unit,0);
             draw_scale(current,px,upright_height/2,pitch,upright_width/9,unit,1);
         }
+        current->valid=current->used!=0;
         CALL(0x10637aa9u,void,u32)(0);
+    } else {
+        CALL(0x106ef4dfu,void,void)();
+        CALL(0x10635577u,void,void)();
+        current->valid=0;
     }
     CALL(0x1063618bu,void,u32,u32)(WORD(NATIVE_HORIZON+4),0);
     return 1;

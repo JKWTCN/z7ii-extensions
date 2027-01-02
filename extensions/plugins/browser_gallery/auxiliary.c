@@ -18,6 +18,7 @@ _Alignas(64) u32 gallery_upload[REFERENCE_BYTES/4];
 _Alignas(64) static unsigned char gallery_stack[16384];
 static char gallery_http_request[HEADER_LIMIT+1u];
 static int gallery_worker_started;
+static volatile u32 gallery_idle_delay=250u;
 static struct tcp_send_ring gallery_ring;
 static struct { u32 token; unsigned char result; } gallery_direct_results[8];
 static unsigned gallery_direct_next;
@@ -33,6 +34,13 @@ static const unsigned char gallery_reference_html[]={
 #pragma clang diagnostic pop
 
 static u32 gallery_tick(void) { return *(const volatile u32 *)0xb1201de0u; }
+static u32 gallery_activity_tick(void) { u32 t=gallery_tick(); return t ? t : 1u; }
+static void gallery_note_activity(void)
+{
+    u32 now=gallery_activity_tick();
+    gallery_state.last_activity_tick=now;
+    gallery_state.aux_tick=now;
+}
 static void gallery_delay(u32 ms) { CALL(0xb10a5f68u,u32,u32)(ms); }
 
 static int gallery_serving(u32 epoch)
@@ -382,6 +390,7 @@ static int gallery_body(int fd,u32 length,u32 epoch,int chunked,u32 *crc)
         if (!wrote) break;
         sent+=size;
         gallery_request.consumed=++consumed;
+        gallery_note_activity();
         start=gallery_tick();
     }
     return sent==length;
@@ -455,6 +464,7 @@ static void gallery_receive_reference(int fd,u32 slot,u32 body_start,u32 used,u3
             int received=CALL(0xb109366bu,int,int,void *,u32,u32)(fd,data+offset,REFERENCE_BYTES-offset,0);
             if (received<=0 || (u32)received>REFERENCE_BYTES-offset) break;
             offset+=(u32)received;
+            gallery_note_activity();
         }
         if (offset==REFERENCE_BYTES) {
             if (reference_header_valid(gallery_upload)) {
@@ -543,6 +553,7 @@ static void gallery_serve(int fd,u32 epoch)
     ids[2]=0;
     int head=0;
     if (!status) return;
+    gallery_note_activity();
     if (status==200u) status=gallery_parse_header(&route,ids,&count,&head);
     u32 flags=head ? GALLERY_META : 0;
     if (status!=200u) gallery_reply(fd,status,0,0,0,epoch);
@@ -561,6 +572,7 @@ static void gallery_serve(int fd,u32 epoch)
     } else if (route==GALLERY_DIRECT_STATUS) gallery_direct_status(fd,ids[0],head,epoch);
     else if (route==GALLERY_LIST) gallery_media_request(fd,route,ids[0],flags|ids[1],ids[2],epoch);
     else gallery_media_request(fd,route,ids[0],flags,0,epoch);
+    gallery_note_activity();
 }
 
 static int gallery_open_listener(void)
@@ -568,7 +580,7 @@ static int gallery_open_listener(void)
     int fd=CALL(0xb10930cfu,int,int,int,int)(2,1,0);
     if (fd<1) return -1;
     const unsigned char address[16]={16,2,GALLERY_PORT>>8,GALLERY_PORT&255,0,0,0,0};
-    if (fd>32 || CALL(0xb10931c7u,int,int,const void *,u32)(fd,address,sizeof(address)) ||
+    if (fd>31 || CALL(0xb10931c7u,int,int,const void *,u32)(fd,address,sizeof(address)) ||
         CALL(0xb1093245u,int,int,int)(fd,6)) {
         gallery_close_socket(fd);
         return -1;
@@ -578,8 +590,11 @@ static int gallery_open_listener(void)
 
 static void gallery_listen_to_browser(int listener,u32 epoch)
 {
+    if (listener<1 || listener>31) return;
+    gallery_state.last_activity_tick=0;
     while (gallery_serving(epoch)) {
         gallery_reclaim_download_ring();
+        gallery_state.aux_tick=gallery_activity_tick();
         gallery_state.stage=GALLERY_LISTEN;
         u32 mask=1u<<((u32)listener-1u),ready=mask;
         const u32 wait[4]={1,0,0,0};
@@ -607,9 +622,21 @@ static void gallery_task(u32 argument)
         u32 epoch=gallery_control.epoch;
         if (!gallery_serving(epoch)) {
             gallery_state.stage=epoch&1u ? GALLERY_WAIT_AP : GALLERY_OFF;
-            gallery_delay(250);
+            if (gallery_ring.socket) {
+                gallery_delay(250);
+            } else {
+                u32 wait=gallery_idle_delay;
+                if (wait<250u) wait=250u;
+                gallery_delay(wait);
+                if (wait<4000u) {
+                    wait<<=1;
+                    if (wait>4000u) wait=4000u;
+                    gallery_idle_delay=wait;
+                }
+            }
             continue;
         }
+        gallery_idle_delay=250u;
         int listener=gallery_open_listener();
         if (listener>=1) {
             gallery_state.download_buffer=GALLERY_BUFFER_UNUSED;
@@ -640,9 +667,9 @@ static void gallery_aux_start(void)
 
 static void network_changed(u32 previous,u32 mode,int start)
 {
-    (void)previous;
-    (void)mode;
-    if (start) gallery_aux_start();
+    gallery_state.network=mode;
+    if (mode && (previous!=mode || (gallery_control.epoch&1u))) gallery_idle_delay=250u;
+    if (start && mode && (gallery_control.epoch&1u)) gallery_aux_start();
 }
 
 const struct z72_aux_network_client z72_aux_browser_gallery={.changed=network_changed};

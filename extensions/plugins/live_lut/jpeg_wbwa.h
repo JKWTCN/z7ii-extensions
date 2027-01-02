@@ -50,6 +50,18 @@ static u32 row_alias(u32 address,u32 width)
     return base+offset;
 }
 
+static u32 plane_alias(u32 address,u32 bytes)
+{
+    u32 first=(address>>20)-WB_FIRST;
+    u32 last=((address+bytes-1u)>>20)-WB_FIRST;
+    if(first>=WB_COUNT || last>=WB_COUNT) return 0;
+    u32 base=aliases[first];
+    if(!base) return 0;
+    for(u32 i=first+1u;i<=last;++i)
+        if(aliases[i]!=base+(i-first)*0x100000u) return 0;
+    return base+(address&0xfffffu);
+}
+
 static int map_plane_sections(u32 addr,u32 size)
 {
     for(u32 i=addr>>20;i<=((addr+size-1)>>20);++i) {

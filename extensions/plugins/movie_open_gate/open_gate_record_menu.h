@@ -30,7 +30,7 @@ static u32 og_stock_events[OG_SIZE_ROWS][OG_STOCK_EVENTS][4];
     { \
         const u32 stage=load(&state); \
         if (load(&og_preference) && !og_save_choice(0)) return 1; \
-        if (og_selected_stage(stage)) store(&og_stock_requested,1); \
+        if (og_selected_stage(stage)) { store(&og_stock_requested,1); og_worker_signal(); } \
         const u32 events=WORD(0x1178a43cu+4u*index); \
         return CALL(WORD(events+6u*16u+4u),u32,u32,u32,u32,u32)(a,b,c,d); \
     }
@@ -77,7 +77,8 @@ static u32 og_size_pick(u32 choice,u32 a,u32 b,u32 c,u32 d)
     }
     /* Let the stock transition finish before the new rate claims the pipeline. */
     u32 expected=PRIME;
-    __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+    if (__atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED))
+        og_worker_signal();
     if (!og_save_choice(choice)) return 1;
     store(&og_menu_pending,choice);
     return 0;

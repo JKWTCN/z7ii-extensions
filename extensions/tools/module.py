@@ -1,6 +1,7 @@
 """Build a relocatable native Thumb C module using LLVM, without vendor bytes."""
 import argparse
 import binascii
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -81,14 +82,30 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
     header = struct.pack('<4s15I', magic, 1, TARGET, file_size, image_size,
                          memory_size - image_size, entry & ~1, len(relocations), 0, *([0] * 7))
     packed = seal(header + image + b''.join(struct.pack('<I', off) for off in relocations))
-    return packed, dict(image_bytes=image_size, bss_bytes=memory_size - image_size,
+    return packed, dict(file_bytes=len(packed), image_bytes=image_size, bss_bytes=memory_size - image_size,
                         entry_offset=entry & ~1, relocations=relocations,
                         symbols={k: v for k, v in symbols.items() if k and not k.startswith('$')})
 
 
+def _parse_stack_usage(su_path):
+    usage = {}
+    if not su_path.is_file():
+        return usage
+    for raw in su_path.read_text(encoding='utf-8', errors='replace').splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split('\t')
+        if len(parts) < 3:
+            continue
+        fn = parts[0].rsplit(':', 1)[-1].strip()
+        usage[fn] = (int(parts[1].strip()), parts[2].strip())
+    return usage
+
+
 def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", include_dirs=(), defines=(),
           target_cpu=None, check_sources=None, keep=(), source_flags=(), max_memory=MAX_MEMORY,
-          elf_output=None):
+          elf_output=None, stack_usage=False):
     if slave:
         include_dirs = (*include_dirs, ROOT / 'sdk/abi')
     with tempfile.TemporaryDirectory(prefix='z72-native-module-') as folder:
@@ -104,20 +121,31 @@ def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", includ
         sources = (source, *additional_sources)
         if check_sources:
             check_sources(compiler, sources)
-        flags_by_source = dict(source_flags)
-        objects = []
-        for index, unit in enumerate(sources):
+        flags_by_source = {}
+        for unit_path, unit_flags in source_flags:
+            flags_by_source[unit_path] = (*flags_by_source.get(unit_path, ()), *unit_flags)
+        extra_su = ('-fstack-usage',) if stack_usage else ()
+
+        def compile_unit(item):
+            index, unit = item
             obj = Path(folder) / f'module-{index}.o'
-            subprocess.run([*compiler, *flags_by_source.get(unit, ()), '-c', unit, '-o', obj], check=True)
-            objects.append(obj)
+            subprocess.run([*compiler, *extra_su, *flags_by_source.get(unit, ()), '-c', unit, '-o', obj], check=True)
+            su = _parse_stack_usage(obj.with_suffix('.su')) if stack_usage else None
+            return obj, str(unit), su
+
+        with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
+            compiled = list(pool.map(compile_unit, enumerate(sources)))
+        objects = [obj for obj, _, _ in compiled]
         roots = ('--gc-sections', *(f'--undefined={symbol}' for symbol in keep)) if keep else ()
         subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld', '-T', sdk_dir / 'module.ld',
                         '--emit-relocs', '--no-undefined', *roots, *objects, '-o', elf], check=True)
         elf_data = elf.read_bytes()
-        result = from_elf(elf_data, slave=slave, max_memory=max_memory)
+        packed, report = from_elf(elf_data, slave=slave, max_memory=max_memory)
+        if stack_usage:
+            report['stack_usage'] = {unit: su for _, unit, su in compiled}
         if elf_output is not None:
             Path(elf_output).write_bytes(elf_data)
-        return result
+        return packed, report
 
 
 def main(sdk_dir=ROOT / 'sdk'):

@@ -32,6 +32,7 @@ int merge_post_wait(struct merge_post_peer *peer)
         if (!mg_post_read(peer)) return 0;
         z72_slave_peer_invalidate(&peer->control->reply,sizeof(peer->control->reply));
         if (peer->control->reply.command==mg_peer_command) {
+            mg_peer_wake_pending=0;
             if (!peer->control->reply.ok) return 0;
             if (peer->buffer) {
                 z72_slave_peer_invalidate(&peer->buffer->reply,sizeof(peer->buffer->reply));
@@ -54,6 +55,8 @@ int merge_post_wait(struct merge_post_peer *peer)
             peer->action=0;
             return 1;
         }
+        if (mg_peer_wake_pending)
+            mg_peer_wake_pending=!z72_slave_peer_notify_command(Z72_SLAVE_WAKE_MERGE);
         if (peer->cancelled()) return 0;
         merge_sleep(1);
     } while (merge_tick()-start<3000u);

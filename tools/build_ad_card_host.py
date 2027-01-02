@@ -19,6 +19,7 @@ def build_card_host(*, read_chunk_kib=DEFAULT_READ_CHUNK_KIB):
     sdk = ROOT / 'extensions/sdk'
     host = ROOT / 'host/host.c'
     defines = ('Z72_CARD_LOADER', 'Z72_CARD_DUAL_PRIVATE', 'Z72_CARD_DEV_PAIR',
+               'Z72_DIRECT_IMAGE_READ=1',
                f'Z72_READ_CHUNK={read_chunk_kib * 1024}u')
     sources = (host, ROOT / 'host/dev_pair.c', ROOT / 'host/dev_menu.c',
                ROOT / 'tools/usb_gdb/stage.c', ROOT / 'host/dev_restart.c', sdk / 'core/inline_call.c',

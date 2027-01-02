@@ -17,6 +17,7 @@ enum { USB=0xb1811968u, TRANSPORT=0xb18118b4u };
 enum { IDLE, PREPARED, REQUESTED, ARMED, FINISHED };
 static const struct z72_inline_site send_site={0x1042c12eu,0xf8def61cu,0xbdf0b019u,0x100ffa18u};
 static u32 state,control[8];
+static const u8 *task_template;
 static _Alignas(4) u8 descriptor[28];
 
 struct date {
@@ -70,21 +71,17 @@ static int idle(void)
 static void worker(void *arg)
 {
     (void)arg;
-    for (;;) {
-        CALL(0x103dc539u,void,u32)(100);
-        if (LOAD(state)!=REQUESTED) continue;
-        /* Let the USB transaction finish before posting to the AppC task. */
-        CALL(0x103dc539u,void,u32)(2000);
-        if (idle()) {
-            STORE(state,ARMED);
-            CALL(0x10204f4du,void,u32,u32)(0x05030002u,0);
-            CALL(0x103dc539u,void,u32)(15000);
-        }
-        /* A cancelled shutdown must not arm a later manual power-off. */
-        STORE(state,FINISHED);
-        if (!z72_photo_powering_off()) z72_inline_call_restore(&send_site,(u32)send_power);
-        for (;;) CALL(0x103dc539u,void,u32)(60000);
+    /* Let the USB transaction finish before posting to the AppC task. */
+    CALL(0x103dc539u,void,u32)(2000);
+    if (LOAD(state)==REQUESTED && idle()) {
+        STORE(state,ARMED);
+        CALL(0x10204f4du,void,u32,u32)(0x05030002u,0);
+        CALL(0x103dc539u,void,u32)(15000);
     }
+    /* A cancelled shutdown must not arm a later manual power-off. */
+    STORE(state,FINISHED);
+    if (!z72_photo_powering_off()) z72_inline_call_restore(&send_site,(u32)send_power);
+    for (;;) CALL(0x101045f1u,void,void)(); /* tk_ext_tsk */
 }
 
 int z72_restart_pending(void)
@@ -99,16 +96,18 @@ int z72_restart_ready(void)
     if (LOAD(state)==PREPARED) return 1;
     const u8 *original=z72_native_task_template();
     if (!original || z72_inline_call_install(&send_site,(u32)send_power)!=Z72_INLINE_READY) return 0;
-    if (!z72_native_task_start(original,descriptor,control,worker,1)) {
-        z72_inline_call_restore(&send_site,(u32)send_power);
-        STORE(state,FINISHED);
-        return 0;
-    }
+    task_template=original;
     STORE(state,PREPARED);
     return 1;
 }
 
 void z72_restart_request(void)
 {
-    STORE(state,REQUESTED);
+    u32 expected=PREPARED;
+    if (!__atomic_compare_exchange_n(&state,&expected,REQUESTED,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return;
+    if (!task_template || !z72_native_task_start(task_template,descriptor,control,worker,1)) {
+        STORE(state,FINISHED);
+        if (!z72_photo_powering_off()) z72_inline_call_restore(&send_site,(u32)send_power);
+    }
 }

@@ -10,6 +10,8 @@ int gallery_service_prepare(void);
 void gallery_service_bind(void);
 int gallery_start_worker(void);
 int gallery_enabled(void);
+int gallery_holds_wifi(void);
+void gallery_wake_worker(void);
 void gallery_publish_enabled(int enabled);
 z72_u32 gallery_status(z72_u32 *buffer);
 

@@ -1898,7 +1898,7 @@ static int mg_accumulate(mg_ctx *c, unsigned n)
         mg_rows(c, n, 0, c->bh);
         if (measure && ps_trial_add(trial, mg_trial_tick(c->job) - start) &&
             !ps_trial_pair(trial) && c->job->assist)
-            __atomic_store_n(&c->job->assist->state, PS_ASLEEP, __ATOMIC_RELEASE);
+            ps_assist_set_state(c->job->assist, PS_ASLEEP);
         return c->stop ? PS_ERR_CANCELLED : PS_OK;
     }
     /* Only the interpolated field row (cdx/cdy) needs private arrays. */
@@ -2125,7 +2125,7 @@ int ps_merge(ps_job *job)
     if (parallel && pl->band_rows >= 8u)
         c->helper = ps_arena_alloc(job->arena, sizeof(*c) + (size_t)pl->ncorner * 2u * sizeof(int32_t));
     if (c->helper && job->assist && ps_assist_state(job->assist) == PS_ASLEEP)
-        __atomic_store_n(&job->assist->state, PS_IDLE, __ATOMIC_RELEASE);
+        ps_assist_set_state(job->assist, PS_IDLE);
     /* All required buffers have been allocated. The first band can use any
      * remaining scratch for overlaps without raising the arena requirement. */
     if (job->reuse_rows && job->band_step <= 2u && pl->band_rows < pl->out_h) {

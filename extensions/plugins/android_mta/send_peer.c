@@ -13,6 +13,7 @@ void mta_tls_peer_close(struct mta_tls_peer *peer)
     if (!peer->remote) return;
     peer->remote->session=0;
     z72_slave_peer_clean(&peer->remote->session,64);
+    if (peer->wake_supported) z72_slave_peer_notify();
     peer->remote=0;
     peer->pending_slot=0;
 }
@@ -82,6 +83,7 @@ static int dispatch_slave(struct mta_tls_peer *peer,struct mta_tls_mailbox *slot
     if (!++peer->token) ++peer->token;
     remote->request.generation=peer->token;
     z72_slave_peer_clean(&remote->request,64);
+    if (peer->wake_supported) z72_slave_peer_notify();
     peer->started=now;
     return 1;
 }

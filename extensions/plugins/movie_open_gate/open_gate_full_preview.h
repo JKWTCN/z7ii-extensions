@@ -88,7 +88,7 @@ static int og_full_body_slot(u32 y,u32 uv)
     const u32 arena=WORD(table);
     if (!known_ram(arena,20u) || WORD(arena)!=handle || WORD(arena+12u)!=OG_FULL_SLOT) return 0;
     const u32 base=WORD(arena+4u),count=WORD(arena+16u);
-    return count && count<=16u && WORD(arena+8u)==count*OG_FULL_SLOT &&
+    return count && count<=16u && WORD(arena+8u)==count*OG_FULL_SLOT && !(y&63u) &&
         y>=base && y<=0xffffffffu-OG_FULL_SLOT && y-base<count*OG_FULL_SLOT && !((y-base)%OG_FULL_SLOT) &&
         uv==y+OG_FULL_UV && z72_raw_identity_span(y,OG_FULL_W*OG_FULL_ALLOC_H) &&
         z72_raw_identity_span(uv,OG_FULL_W*OG_FULL_ALLOC_H/2u);
@@ -130,6 +130,7 @@ static void og_full_offer(u32 slot)
     if (slot>=og_record_pool_first) return;
     store(&og_full_pin,slot+1u);
     store(&og_full_job,OG_FULL_OFFERED);
+    og_worker_signal();
 }
 
 /* The worker owns this job through scaling and releases the borrowed input. */
@@ -156,31 +157,52 @@ static void og_full_process(void)
 
 static void og_full_publish(u32 dst,const u32 *in,u32 rows,int chroma)
 {
-    /* Stay below the native whole-cache threshold. */
+    /* Stay below the native whole-cache threshold. Every byte of each
+     * 64-byte-aligned row is overwritten directly before clean, eliminating
+     * pre-overwrite invalidation and the 1 KiB line buffer / memcpy pass. */
     const u32 limit=0x40000u, bytes=OG_FULL_W*rows;
-    for (u32 offset=0;offset<bytes;offset+=limit) {
-        const u32 len=bytes-offset<limit ? bytes-offset : limit;
-        CALL(0x1034fa29u,void,u32,u32)(dst+offset,len);
-    }
-    _Alignas(64) u32 line[OG_FULL_W/4u];
     for (u32 row=0;row<rows;row+=2u,in+=OG_FULL_TILE_WORDS) {
-        if (chroma) {
+        u32 *const r0=(u32 *)(dst+row*OG_FULL_W);
+        if (row+1u<rows) {
+            u32 *const r1=r0+OG_FULL_W/4u;
+            if (chroma) {
+                for (u32 x=0;x<OG_FULL_TILE_WORDS;++x) {
+                    const u32 uv=in[x];
+                    const u32 w0=(uv&0xffffu)|(uv<<16);
+                    const u32 w1=(uv>>16)|(uv&0xffff0000u);
+                    r0[2u*x]=w0;
+                    r0[2u*x+1u]=w1;
+                    r1[2u*x]=w0;
+                    r1[2u*x+1u]=w1;
+                }
+            } else {
+                for (u32 x=0;x<OG_FULL_TILE_WORDS;++x) {
+                    const u32 y=in[x];
+                    const u32 low=(y&0xffu)|((y&0xff00u)<<8);
+                    const u32 high=((y>>16)&0xffu)|((y>>8)&0xff0000u);
+                    const u32 w0=low|(low<<8);
+                    const u32 w1=high|(high<<8);
+                    r0[2u*x]=w0;
+                    r0[2u*x+1u]=w1;
+                    r1[2u*x]=w0;
+                    r1[2u*x+1u]=w1;
+                }
+            }
+        } else if (chroma) {
             for (u32 x=0;x<OG_FULL_TILE_WORDS;++x) {
                 const u32 uv=in[x];
-                line[2u*x]=(uv&0xffffu)|(uv<<16);
-                line[2u*x+1u]=(uv>>16)|(uv&0xffff0000u);
+                r0[2u*x]=(uv&0xffffu)|(uv<<16);
+                r0[2u*x+1u]=(uv>>16)|(uv&0xffff0000u);
             }
         } else {
             for (u32 x=0;x<OG_FULL_TILE_WORDS;++x) {
                 const u32 y=in[x];
-                const u32 low=(y&0xffu)|((y&0xff00u)<<8), high=((y>>16)&0xffu)|((y>>8)&0xff0000u);
-                line[2u*x]=low|(low<<8);
-                line[2u*x+1u]=high|(high<<8);
+                const u32 low=(y&0xffu)|((y&0xff00u)<<8);
+                const u32 high=((y>>16)&0xffu)|((y>>8)&0xff0000u);
+                r0[2u*x]=low|(low<<8);
+                r0[2u*x+1u]=high|(high<<8);
             }
         }
-        CALL(0x10360facu,void,u32,const void *,u32)(dst+row*OG_FULL_W,line,OG_FULL_W);
-        if (row+1u<rows)
-            CALL(0x10360facu,void,u32,const void *,u32)(dst+(row+1u)*OG_FULL_W,line,OG_FULL_W);
     }
     for (u32 offset=0;offset<bytes;offset+=limit) {
         const u32 len=bytes-offset<limit ? bytes-offset : limit;

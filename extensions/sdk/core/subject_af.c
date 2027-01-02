@@ -5,6 +5,7 @@
 #include "features.h"
 #include "display_state.h"
 #include "host_version.h"
+#include "task_wake.h"
 #ifdef Z72_BIRD_S4
 #include "inline_call.h"
 #endif
@@ -31,12 +32,18 @@ enum {
 };
 _Static_assert(Z72_FEATURE_COUNT<=PROVIDER_MASK,"Subject AF provider IDs fit the epoch");
 
-/* input_state protects the capture slot and its metadata. The worker can own
- * the other slot until it has sent the request and sampled the tracking seed. */
-static _Alignas(64) unsigned char snapshots[2][FACE_SLOT];
+/* input_state protects the capture slot and its metadata. S4 uses a single slot
+ * while still waking the worker immediately via inference_wake (0 Hz when idle). */
+#ifdef Z72_BIRD_S4
+enum { SNAPSHOT_SLOTS=1u };
+#else
+enum { SNAPSHOT_SLOTS=2u };
+#endif
+static _Alignas(64) unsigned char snapshots[SNAPSHOT_SLOTS][FACE_SLOT];
 static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
 static struct z72_subject_af_task inference_task;
-static u32 generation,input_state,input_slot,result_lock,last_capture,last_generation,installed,inference_event;
+static u32 generation,input_state,input_slot,result_lock,last_capture,last_generation,installed;
+static struct z72_task_wake inference_wake;
 static u32 associate_hooked;
 static void (*observer)(u32 job);
 static struct z72_subject_af_frame sample;
@@ -245,11 +252,10 @@ static const unsigned char *subject_capture(u32 image,u32 epoch,u32 tick,struct 
     return snapshots[input_slot];
 }
 
-static void subject_publish(int bird)
+static void subject_publish(int wake)
 {
     STORE(input_state,INPUT_READY);
-    if (bird && (int)inference_event>0)
-        NATIVE(0x103610cdu,void,u32 *,u32)(&inference_event,1u);
+    if (wake) z72_task_wake_signal(&inference_wake);
 }
 
 int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi)
@@ -278,7 +284,13 @@ int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,uns
 
 static int subject_bird_pipeline(const struct z72_subject_af_detector *detector)
 {
-    return (int)inference_event>0 && detector->peer_model==Z72_SUBJECT_AF_BIRD && z72_subject_af_bird_peer_ready();
+#ifdef Z72_BIRD_S4
+    (void)detector;
+    return 0;
+#else
+    return (int)LOAD(inference_wake.event)>0 && detector->peer_model==Z72_SUBJECT_AF_BIRD &&
+        z72_subject_af_bird_peer_ready();
+#endif
 }
 
 static int worker_enabled(u32 epoch)
@@ -303,6 +315,7 @@ static u32 classify_frame(const struct z72_subject_af_frame *frame,const unsigne
     if (verify>0 && verify<Z72_SUBJECT_AF_MODEL_COUNT && specialists[verify] &&
         (route_at(epoch)==verify || !last_verify || frame->tick-last_verify>=3u*CAPTURE_INTERVAL_MS)) {
         last_verify=frame->tick;
+        if (route_at(epoch)!=verify && specialists[verify]->reset) specialists[verify]->reset();
         if (z72_subject_af_run_detector(specialists[verify],pixels,&frame->roi,epoch,frame->tick,hit)>0) {
             model=verify;
             *verified=verify;
@@ -352,12 +365,15 @@ static void subject_worker(void *unused)
                     continue;
                 }
                 const struct z72_subject_af_detector *detector=detector_at(epoch);
+#ifndef Z72_BIRD_S4
                 if (subject_bird_pipeline(detector)) {
                     input_slot^=1u;
                     STORE(input_state,INPUT_IDLE);
                     released=1;
                 }
-                if (epoch!=last_epoch && detector->reset) detector->reset();
+#endif
+                if (epoch!=last_epoch && detector->reset && !(verified && verified==detector->peer_model))
+                    detector->reset();
                 last_epoch=epoch;
                 if (detector->hint) subject_follow_hint(detector,epoch,z72_subject_af_tick());
                 if ((verified && verified==detector->peer_model) ||
@@ -365,19 +381,18 @@ static void subject_worker(void *unused)
                     subject_follow_offer(detector,epoch,frame.tick,z72_subject_af_tick(),pixels,&hit,released);
             }
             if (!released) STORE(input_state,INPUT_IDLE);
+            continue;
         }
 #ifdef BIRD_CASCADE_TRIAL
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
             const struct z72_subject_af_detector *detector=z72_feature_registry[i]->subject_af;
             if (detector && detector->idle) detector->idle();
         }
-#endif
         u32 delay=(selected&AREA_MASK) && worker_enabled(selected) ? 10u : 60u;
-        if ((int)inference_event>0) {
-            u32 events=0;
-            if (NATIVE(0x10361117u,int,u32 *,u32,u32 *,u32)(&inference_event,1u,&events,delay))
-                NATIVE(0x103610d3u,void,u32 *,u32)(&inference_event,1u);
-        } else NATIVE(0x103dc539u,void,u32)(delay);
+        z72_task_wake_wait(&inference_wake,delay);
+#else
+        z72_task_wake_wait(&inference_wake,Z72_WAKE_FOREVER);
+#endif
     }
 }
 
@@ -447,7 +462,7 @@ static u32 subject_apply(u32 job,u32 epoch)
     if (detector->classify) {
         /* Face specialists own their asynchronous head/eye workers. Submit
          * only after the native stages, once per association job. */
-        if (captured) subject_publish(0);
+        if (captured) subject_publish(1);
         if (z72_subject_af_current(epoch)) {
             unsigned subject=face_route(epoch);
             /* Keep native detections while the companion-only pet model pauses. */
@@ -470,7 +485,7 @@ static u32 subject_apply(u32 job,u32 epoch)
          * and publish it to the worker before any possible early return. */
         if (wide_afc) valid=wide_burst_match(captured,1,epoch,tick,&roi,&hit,&eye,&source_tick);
 #endif
-        subject_publish(bird);
+        subject_publish(worker_enabled(epoch));
     }
     if (!valid) valid=subject_read(detector,epoch,tick,(const unsigned char *)image,&roi,&hit,&source_tick,&eye);
 #ifdef Z72_BIRD_S4
@@ -516,7 +531,7 @@ static u32 subject_apply(u32 job,u32 epoch)
 #endif
     /* Update the candidate table before copying another inference frame. */
     if (pipeline && subject_capture(image,epoch,tick,roi,valid ? CAPTURE_INTERVAL_MS : BIRD_SEARCH_INTERVAL_MS))
-        subject_publish(bird);
+        subject_publish(1);
     return yielded;
 }
 
@@ -640,14 +655,14 @@ static void subject_display(u32 event,u32 data)
             !__atomic_exchange_n(&display_lock,1,__ATOMIC_ACQUIRE)) {
             copy(display_snapshot,(const void *)data,DISPLAY_BYTES);
             forwarded=(u32)display_snapshot;
-#ifdef Z72_BIRD_S4
-            if (automatic) STORE(auto_display_epoch,epoch);
-#endif
             WORD(forwarded+0x348u)=valid;
             if (valid && !existing) {
                 WORD(forwarded+0xc0u)=(box.x-box.width/2)|((box.y-box.height/2)<<16);
                 WORD(forwarded+0xc4u)=(box.x+box.width/2)|((box.y+box.height/2)<<16);
             }
+#ifdef Z72_BIRD_S4
+            if (automatic) STORE(auto_display_epoch,epoch);
+#endif
         }
     }
     NATIVE(DISPLAY_NATIVE,void,u32,u32)(event,forwarded);
@@ -668,13 +683,10 @@ int z72_subject_af_prepare(void)
     for (u32 i=0;i<4;++i)
         if (WORD(DISPLAY_SUBSCRIBERS+4u*i)==DISPLAY_NATIVE) slot=DISPLAY_SUBSCRIBERS+4u*i;
     if (!slot) return 0;
-#ifndef Z72_BIRD_S4
-    /* Without the event S4 uses the single-slot path. The AF
-     * callback never signals the RTOS and cannot queue a second bird frame
-     * during inference. The worker sleeps between frames even under load. */
-    if (!inference_event && z72_host_detect()==Z72_HOST_R5)
-        NATIVE(0x10361083u,void,u32 *)(&inference_event);
-#endif
+    /* Decouple 0 Hz event-flag wakeup from double-slot pipelining: S4 keeps
+     * single-slot safety while still waking the worker immediately on publish. */
+    if (z72_host_detect()==Z72_HOST_R5)
+        z72_task_wake_init(&inference_wake);
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_subject_af_detector *d=z72_feature_registry[i]->subject_af;
         if (d && d->peer_model && d->detect) specialists[d->peer_model]=d;
@@ -717,6 +729,7 @@ void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area,
     u32 epoch=LOAD(generation);
     u32 owner=0;
     if (area) {
+        if (!detector) return;
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
             if (z72_feature_registry[i]->subject_af==detector) { owner=i+1u; break; }
         if (!owner || (area!=Z72_SUBJECT_AF_AUTO && area!=Z72_SUBJECT_AF_WIDE)) return;
@@ -726,6 +739,8 @@ void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area,
     } while (!__atomic_compare_exchange_n(&generation,&epoch,
              ((epoch+EPOCH_STEP)&~(EPOCH_STEP-1u))|(bank*BANK_BIT)|(owner<<PROVIDER_SHIFT)|area,
              0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
+    if (LOAD(input_state)==INPUT_READY && (!area || worker_enabled(LOAD(generation))))
+        z72_task_wake_signal(&inference_wake);
 #ifdef Z72_BIRD_S4
     if (area && detector->classify) detector=specialists[Z72_SUBJECT_AF_BIRD];
     if (area==Z72_SUBJECT_AF_AUTO && detector && detector->eye && LOAD(detector->eye->auto_hook)==Z72_INLINE_BUSY &&

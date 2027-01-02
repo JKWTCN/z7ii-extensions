@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-2025
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -22,23 +22,111 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Build main and companion modules
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20'
+          directory: ${{ runner.temp }}/llvm
+      - name: Install 32-bit C runtime
         run: |
-          $env:Path = "$env:ProgramFiles\LLVM\bin;$env:Path"
-          python -B extensions/build_modules.py --output artifacts/ci/Z72APP.BIN --slave-output artifacts/ci/Z72SLV.BIN
-      - name: Verify both card modules
-        run: |
-          foreach ($file in 'Z72APP.BIN', 'Z72SLV.BIN') {
-            if ((Get-Item "artifacts/ci/$file").Length -eq 0) { throw "$file is empty" }
-          }
-      - name: Package main and companion modules for independent memory
-        if: ${{ !inputs.compile-only }}
-        run: |
-          $env:Path = "$env:ProgramFiles\LLVM\bin;$env:Path"
-          python -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir artifacts/ci --output-dir artifacts/ci-release
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+      - name: Verify toolchain
+        run: make doctor
+      - name: Build and package card modules
+        run: make package OUT_DIR=artifacts/ci-work
+      - name: Enforce size and RAM budgets
+        run: make budget OUT_DIR=artifacts/ci-work
+      - name: Audit ARM stack usage
+        run: make stack
+      - name: Guard flashed host firmware
+        run: make guard-host
       - uses: actions/upload-artifact@v7
         if: ${{ !inputs.compile-only }}
         with:
           name: z72-card-package
-          path: artifacts/ci-release/
+          path: artifacts/ci-work/card-release/
           if-no-files-found: error
+
+  test:
+    name: Automated tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20'
+          directory: ${{ runner.temp }}/llvm
+      - name: Install 32-bit C runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+      - name: Verify toolchain
+        run: make doctor
+      - name: Run automated tests with coverage gate
+        run: make coverage OUT_DIR=artifacts/ci-work COV_BASE_REF=7465934 MIN_DIFF_LINE=85 TEST_ARGS="--show-toolchain"
+      - name: Publish coverage summary
+        if: always()
+        run: |
+          if [[ -f artifacts/ci-work/coverage/report.md ]]; then
+            cat artifacts/ci-work/coverage/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: |
+            artifacts/ci-work/coverage/report.md
+            artifacts/ci-work/coverage/summary.json
+          if-no-files-found: warn
+
+  bench:
+    name: Quick benchmark gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20'
+          directory: ${{ runner.temp }}/llvm
+      - name: Install 32-bit C runtime and Unicorn
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib libc6-dev-i386
+          python3 -m pip install --no-cache-dir unicorn
+      - name: Verify toolchain
+        run: make doctor
+      - name: Run quick deterministic benchmarks
+        run: make bench-quick OUT_DIR=artifacts/ci-work BENCH_BASELINE=7465934
+      - name: Publish benchmark summary
+        if: always()
+        run: |
+          if [[ -f artifacts/ci-work/bench/quick.md ]]; then
+            cat artifacts/ci-work/bench/quick.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-quick-report
+          path: |
+            artifacts/ci-work/bench/quick.md
+            artifacts/ci-work/bench/quick.json
+          if-no-files-found: warn

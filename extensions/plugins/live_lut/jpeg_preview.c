@@ -94,13 +94,13 @@ static void copy_pixels(byte *destination,const byte *source,u32 bytes)
 static void invalidate_span(const volatile void *data,u32 bytes)
 {
     u32 address=(u32)data;
-    z72_slave_peer_invalidate((const void *)(address&~31u),bytes+(address&31u));
+    z72_slave_peer_clean_invalidate((const void *)(address&~63u),bytes+(address&63u));
 }
 
 static void clean_span(const volatile void *data,u32 bytes)
 {
     u32 address=(u32)data;
-    z72_slave_peer_clean((const void *)(address&~31u),bytes+(address&31u));
+    z72_slave_peer_clean((const void *)(address&~63u),bytes+(address&63u));
 }
 
 static u32 settings(void)
@@ -221,7 +221,7 @@ static __attribute__((used)) u32 encode_preview(u32 request,u32 owner)
     byte *pixels=(void *)s.y;
     for (u32 y=0;y<s.height;++y) {
         byte *row=pixels+y*s.pitch_y;
-        if (cached) z72_slave_peer_invalidate(row,s.width);
+        if (cached) z72_slave_peer_clean_invalidate(row,s.width);
         copy_pixels(backup+y*stride,row,s.width);
     }
     if (glow.mode) {
@@ -243,7 +243,7 @@ static __attribute__((used)) u32 encode_preview(u32 request,u32 owner)
     u32 result=submit_preview(request,owner);
     for (u32 y=0;y<s.height;++y) {
         byte *row=pixels+y*s.pitch_y;
-        if (cached) z72_slave_peer_invalidate(row,s.width);
+        if (cached) z72_slave_peer_clean_invalidate(row,s.width);
         copy_pixels(row,backup+y*stride,s.width);
         if (cached) z72_slave_peer_clean(row,s.width);
     }

@@ -15,7 +15,7 @@ enum { MERGE_WIDTH=720, MERGE_HEIGHT=480, MERGE_HEADER_BYTES=DCF_JPEG_HEADER,
 enum { THUMB_LIMIT=32768, SMALL_LIMIT=262144, MPF_BYTES=128, JPEG_MAX_WIDTH=3840,
        EXIF_PREFIX=12+MERGE_HEADER_BYTES, PHOTO_DATE_OFFSET=0x2864 };
 enum { FILE_MISSING=0x043a0084u, DCF_WAIT_MS=10000, DCF_WAIT_STEP=25 };
-enum { NOTICE_EMPTY, NOTICE_COPYING, NOTICE_READY };
+enum { NOTICE_CLOSED, NOTICE_ARMED, NOTICE_COPYING, NOTICE_READY };
 static u32 busy,wanted,notice_id,notice_state,notice_payload[5];
 
 struct merge_metadata {
@@ -320,13 +320,28 @@ int dcf_jpeg_defer_image(u32 event,u32 argument)
         argument<0xb0000000u || argument>0xc0000000u-sizeof(notice_payload)) return 0;
     const u32 *notice=(const void *)argument;
     if (notice[0]!=id) return 0;
-    u32 expected=NOTICE_EMPTY;
+    u32 expected=NOTICE_ARMED;
     if (__atomic_compare_exchange_n(&notice_state,&expected,NOTICE_COPYING,0,
                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
         for (u32 i=0;i<sizeof(notice_payload)/sizeof(*notice_payload);++i) notice_payload[i]=notice[i];
         __atomic_store_n(&notice_state,NOTICE_READY,__ATOMIC_RELEASE);
+        return 1;
     }
-    return 1;
+    return expected==NOTICE_COPYING || expected==NOTICE_READY;
+}
+
+static u32 dcf_disarm_notice(void)
+{
+    __atomic_store_n(&notice_id,0,__ATOMIC_RELEASE);
+    u32 expected=NOTICE_ARMED;
+    if (__atomic_compare_exchange_n(&notice_state,&expected,NOTICE_CLOSED,0,
+                                    __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return NOTICE_CLOSED;
+    while (expected==NOTICE_COPYING) {
+        CALL(0x103dc539u,void,u32)(1);
+        expected=__atomic_load_n(&notice_state,__ATOMIC_ACQUIRE);
+    }
+    return expected;
 }
 
 static u32 file_status(const char *path)
@@ -426,12 +441,13 @@ static int dcf_store(const struct dcf_jpeg *job,const struct merge_metadata *met
     record[0]=id;
     record[2]=(u32)job->context;
     record[6]=status==FS_OK ? bytes : 0;
-    __atomic_store_n(&notice_state,NOTICE_EMPTY,__ATOMIC_RELEASE);
+    __atomic_store_n(&notice_state,NOTICE_ARMED,__ATOMIC_RELEASE);
     __atomic_store_n(&notice_id,id,__ATOMIC_RELEASE);
     u32 finalized=CALL(0x104ef467u,u32,u32,u32,void *)(object,status==FS_OK ? 0 : 3,record);
 
     if (status!=FS_OK || finalized) {
-        __atomic_store_n(&notice_id,0,__ATOMIC_RELEASE);
+        dcf_disarm_notice();
+        __atomic_store_n(&notice_state,NOTICE_CLOSED,__ATOMIC_RELEASE);
         return status!=FS_OK ? jpeg_result(job,DCF_JPEG_WRITE,status) :
             jpeg_result(job,DCF_JPEG_FINALIZE,finalized);
     }
@@ -445,12 +461,16 @@ static int dcf_store(const struct dcf_jpeg *job,const struct merge_metadata *met
         CALL(0x1056788bu,void,u32)(object);
         status=CALL(0x1055e1a1u,u32,u32)(id);
     }
-    __atomic_store_n(&notice_id,0,__ATOMIC_RELEASE);
-    if (status!=1) return jpeg_result(job,DCF_JPEG_METADATA,status);
-    if (__atomic_load_n(&notice_state,__ATOMIC_ACQUIRE)==NOTICE_READY) {
+    u32 notice=dcf_disarm_notice();
+    if (status!=1) {
+        __atomic_store_n(&notice_state,NOTICE_CLOSED,__ATOMIC_RELEASE);
+        return jpeg_result(job,DCF_JPEG_METADATA,status);
+    }
+    if (notice==NOTICE_READY) {
         for (u32 i=0;i<sizeof(notice_payload)/sizeof(*notice_payload);++i) job->state->notice[i]=notice_payload[i];
         job->state->noticed=1;
     }
+    __atomic_store_n(&notice_state,NOTICE_CLOSED,__ATOMIC_RELEASE);
     return jpeg_result(job,DCF_JPEG_READY,0);
 
 release:

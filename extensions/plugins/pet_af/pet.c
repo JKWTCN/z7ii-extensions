@@ -2,6 +2,7 @@
 #include "pet.h"
 #include "subject_af_face.h"
 #include "subject_af_match.h"
+#include "task_wake.h"
 #include "diagnostics.h"
 
 typedef z72_u32 u32;
@@ -26,9 +27,11 @@ struct pet_result {
 
 /* The recognition task provides one bounded snapshot. Inference runs off-task. */
 static _Alignas(64) unsigned char pixels[Z72_SUBJECT_AF_WIDTH*Z72_SUBJECT_AF_HEIGHT];
+static _Alignas(64) u32 track_crop[64*60/4];
 static struct pet_sample snapshot;
 static struct pet_result recent;
 static struct z72_subject_af_task task;
+static struct z72_task_wake wake;
 static u32 snapshot_state,result_lock,native_generation,last_tick,last_epoch;
 static u32 jobs_200,jobs_203,jobs_204,jobs_206,invalid_frame,native_faces,applied,confirmed;
 static u32 valid_heads;
@@ -71,9 +74,13 @@ static int nearby(const struct z72_subject_af_box *a,const struct z72_subject_af
         a->height<=2*b->height && b->height<=2*a->height;
 }
 
+/* No property calls on the short polling interval. The worker checks the
+ * mode before dispatch and publication; the callback checks it on use. */
 static int snapshot_current(u32 epoch)
 {
-    return snapshot.epoch==epoch && current(&snapshot);
+    return snapshot.epoch==epoch && snapshot.native_generation==LOAD(native_generation) &&
+        pet_af_poll_current(snapshot.focus,epoch) &&
+        z72_subject_af_tick()-snapshot.tick<=MAX_AGE_MS;
 }
 
 static int infer(struct pet_result *next)
@@ -103,41 +110,43 @@ static void worker(void *unused)
     (void)unused;
     for (;;) {
         u32 state=READY;
-        if (__atomic_compare_exchange_n(&snapshot_state,&state,BUSY,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
-            struct pet_result next={.sample=snapshot};
-            if (infer(&next) && current(&next.sample) && !__atomic_exchange_n(&result_lock,1u,__ATOMIC_ACQUIRE)) {
-                next.confirmed=next.valid && recent.valid && same_view(&recent.sample,&next.sample) &&
-                    next.sample.tick-recent.sample.tick<=MAX_AGE_MS && nearby(&recent.box,&next.box);
-                {
-                    static u32 miss_streak;
-                    if (next.confirmed) {
-                        /* Pure-integer EMA (3/4 old + 1/4 new) with 2px deadband to eliminate AF box jitter. */
-                        int dx=(int)next.box.x-(int)recent.box.x;
-                        int dy=(int)next.box.y-(int)recent.box.y;
-                        int dw=(int)next.box.width-(int)recent.box.width;
-                        int dh=(int)next.box.height-(int)recent.box.height;
-                        next.box.x=(dx>=-2 && dx<=2) ? recent.box.x : (3u*recent.box.x+next.box.x+2u)>>2;
-                        next.box.y=(dy>=-2 && dy<=2) ? recent.box.y : (3u*recent.box.y+next.box.y+2u)>>2;
-                        next.box.width=(dw>=-2 && dw<=2) ? recent.box.width : (3u*recent.box.width+next.box.width+2u)>>2;
-                        next.box.height=(dh>=-2 && dh<=2) ? recent.box.height : (3u*recent.box.height+next.box.height+2u)>>2;
-                        clamp_box(next.box.x,next.box.y,&next.box,next.sample.height);
-                        INC(confirmed);
-                        miss_streak=0u;
-                        recent=next;
-                    } else if (!next.valid && recent.confirmed && same_view(&recent.sample,&next.sample) &&
-                               next.sample.tick-recent.sample.tick<=MAX_AGE_MS && ++miss_streak<2u) {
-                        /* ByteTrack-style single-frame miss grace: keep last confirmed track while within MAX_AGE_MS. */
-                        recent.sample.tick=next.sample.tick;
-                    } else {
-                        miss_streak=0u;
-                        recent=next;
-                    }
-                }
-                STORE(result_lock,0);
-            }
-            STORE(snapshot_state,IDLE);
+        if (!__atomic_compare_exchange_n(&snapshot_state,&state,BUSY,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
+            z72_task_wake_wait(&wake,Z72_WAKE_FOREVER);
+            continue;
         }
-        CALL(0x103dc539u,void,u32)(pet_af_enabled_epoch() ? 5u : 60u);
+        struct pet_result next={.sample=snapshot};
+        if (current(&next.sample) && infer(&next) && current(&next.sample) &&
+            !__atomic_exchange_n(&result_lock,1u,__ATOMIC_ACQUIRE)) {
+            next.confirmed=next.valid && recent.valid && same_view(&recent.sample,&next.sample) &&
+                next.sample.tick-recent.sample.tick<=MAX_AGE_MS && nearby(&recent.box,&next.box);
+            {
+                static u32 miss_streak;
+                if (next.confirmed) {
+                    /* Pure-integer EMA (3/4 old + 1/4 new) with 2px deadband to eliminate AF box jitter. */
+                    int dx=(int)next.box.x-(int)recent.box.x;
+                    int dy=(int)next.box.y-(int)recent.box.y;
+                    int dw=(int)next.box.width-(int)recent.box.width;
+                    int dh=(int)next.box.height-(int)recent.box.height;
+                    next.box.x=(dx>=-2 && dx<=2) ? recent.box.x : (3u*recent.box.x+next.box.x+2u)>>2;
+                    next.box.y=(dy>=-2 && dy<=2) ? recent.box.y : (3u*recent.box.y+next.box.y+2u)>>2;
+                    next.box.width=(dw>=-2 && dw<=2) ? recent.box.width : (3u*recent.box.width+next.box.width+2u)>>2;
+                    next.box.height=(dh>=-2 && dh<=2) ? recent.box.height : (3u*recent.box.height+next.box.height+2u)>>2;
+                    clamp_box(next.box.x,next.box.y,&next.box,next.sample.height);
+                    INC(confirmed);
+                    miss_streak=0u;
+                    recent=next;
+                } else if (!next.valid && recent.confirmed && same_view(&recent.sample,&next.sample) &&
+                           next.sample.tick-recent.sample.tick<=MAX_AGE_MS && ++miss_streak<2u) {
+                    /* ByteTrack-style single-frame miss grace: keep last confirmed track while within MAX_AGE_MS. */
+                    recent.sample.tick=next.sample.tick;
+                } else {
+                    miss_streak=0u;
+                    recent=next;
+                }
+            }
+            STORE(result_lock,0);
+        }
+        STORE(snapshot_state,IDLE);
     }
 }
 
@@ -151,6 +160,7 @@ static void capture(const unsigned char *image,const struct pet_sample *sample)
     snapshot=*sample;
     z72_face_copy_luma(pixels,image,sample->height);
     STORE(snapshot_state,READY);
+    z72_task_wake_signal(&wake);
 }
 
 static void supplement(u32 job,u32 focus,u32 area)
@@ -177,24 +187,40 @@ static void supplement(u32 job,u32 focus,u32 area)
     }
     sample.native_generation=LOAD(native_generation);
     if (!__atomic_exchange_n(&result_lock,1u,__ATOMIC_ACQUIRE)) {
-        const struct subject_plane plane={image,Z72_SUBJECT_AF_WIDTH,sample.height};
-        struct subject_patch_match match;
-        const struct z72_subject_af_box *box=&recent.box;
-        struct z72_subject_af_box out=*box;
+        int track=0;
+        struct subject_patch patch={0};
+        struct z72_subject_af_box out={0};
         if (recent.confirmed) {
             if (!same_view(&recent.sample,&sample) || sample.tick-recent.sample.tick>MAX_AGE_MS) {
                 INC(skip_view_or_age);
-            } else if (!subject_patch_track_in(&plane,&recent.patch,0,0,0,8,&match)) {
-                INC(skip_track);
-            } else if (!z72_subject_af_contains(&sample.roi,match.x,match.y) || !clamp_box(match.x,match.y,&out,sample.height) || !current(&sample)) {
-                INC(skip_bounds);
             } else {
-                z72_face_write(job,out.x,out.y,out.width,out.height);
-                WORD(job+Z72_FACE_COUNT)=1;
-                INC(applied);
+                patch=recent.patch;
+                out=recent.box;
+                track=1;
             }
         }
         STORE(result_lock,0);
+        if (track) {
+            const struct subject_plane plane={image,Z72_SUBJECT_AF_WIDTH,sample.height};
+            struct subject_plane view;
+            struct subject_patch local;
+            struct subject_patch_match match;
+            int x0=0,y0=0;
+            if (!subject_patch_crop_window(&plane,&patch,8,track_crop,sizeof(track_crop),&view,&local,&x0,&y0) ||
+                !subject_patch_track_in(&view,&local,0,0,0,8,&match)) {
+                INC(skip_track);
+            } else {
+                match.x+=x0;
+                match.y+=y0;
+                if (!z72_subject_af_contains(&sample.roi,match.x,match.y) || !clamp_box(match.x,match.y,&out,sample.height) || !current(&sample)) {
+                    INC(skip_bounds);
+                } else {
+                    z72_face_write(job,out.x,out.y,out.width,out.height);
+                    WORD(job+Z72_FACE_COUNT)=1;
+                    INC(applied);
+                }
+            }
+        }
     }
     capture(image,&sample);
 }
@@ -203,6 +229,7 @@ int pet_af_ready(void) { return z72_face_stage_ready(Z72_FACE_ANIMALS); }
 
 void pet_af_install(void)
 {
+    z72_task_wake_init(&wake);
     if (z72_subject_af_start_task(&task,2u,worker)) z72_face_stage_register(Z72_FACE_ANIMALS,supplement);
 }
 

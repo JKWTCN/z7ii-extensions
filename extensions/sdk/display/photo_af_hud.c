@@ -210,7 +210,8 @@ int z72_photo_af_hud_queue(void)
 
 void z72_photo_af_hud_after(void)
 {
-    if (z72_photo_af_hud_queue() && !z72_display_work_pending() && CALL(0x1052336bu,z72_u32,void)() &&
+    if (!z72_live_draw_ran() && z72_photo_af_hud_queue() &&
+        !z72_display_work_pending() && CALL(0x1052336bu,z72_u32,void)() &&
         (WORD(AF_HUD_OUTPUT)&7u)==output_before && CALL(0x1052273fu,z72_u32,void)() &&
         !z72_display_work_pending())
         z72_overlay_present();

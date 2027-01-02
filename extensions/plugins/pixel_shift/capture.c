@@ -107,6 +107,7 @@ int pixel_apply_profile(z72_u32 settings,z72_u32 mode)
 {
     z72_u32 state=PIXEL_LOAD(pixel_state);
     if ((state!=PIXEL_IDLE && state!=PIXEL_REVIEW_READY) ||
+        z72_photo_capture_owned(&z72_pixel_shift) ||
         !__atomic_compare_exchange_n(&pixel_state,&state,PIXEL_CONFIGURING,0,
                                      __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
     pixel_calibration_cancel();

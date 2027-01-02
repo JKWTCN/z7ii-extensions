@@ -3,6 +3,9 @@
 #define Z72_AIRCRAFT_MODEL_H
 
 #include <stdint.h>
+#ifdef Z72_SUBJECT_AF_SLAVE
+#include "subject_af_peer.h"
+#endif
 #include "aircraft_weights.h"
 
 enum {
@@ -16,7 +19,7 @@ struct aircraft_box {
 };
 
 /* Shared mutually exclusive workspace: 288.0 KiB (294,912 B). */
-static _Alignas(4) struct {
+struct aircraft_ws_t {
     union {
         int16_t s4_a[64 * 96 * 12];
         struct {
@@ -36,7 +39,14 @@ static _Alignas(4) struct {
             int16_t out_p3[32 * 48 * 8];
         } s;
     } main;
-} aircraft_ws;
+};
+#ifdef Z72_SUBJECT_AF_SLAVE
+_Static_assert(sizeof(struct aircraft_ws_t) <= Z72_SUBJECT_AF_SLAVE_WS_BYTES,
+               "aircraft_ws exceeds shared slave workspace");
+#define aircraft_ws (*(struct aircraft_ws_t *)(void *)z72_subject_af_slave_ws)
+#else
+static _Alignas(4) struct aircraft_ws_t aircraft_ws;
+#endif
 
 static inline int aircraft_sig_q7(int v_q9)
 {

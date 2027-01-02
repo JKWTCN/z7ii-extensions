@@ -72,8 +72,8 @@ static int valid_index(const struct burst_index *data,u32 bytes)
     return 1;
 }
 
-/* Return 1 for a valid index, 0 for a missing one and -1 for a read
- * error or an unrelated file. A damaged index has no usable generation. */
+/* Return 1 for a valid index, 0 for a missing one, -2 for a corrupt or
+ * truncated file that can be overwritten, and -1 for a card I/O error. */
 static int read_index(const char *path,struct index_buffer *buffer)
 {
     struct burst_index *data=&buffer->data;
@@ -82,24 +82,36 @@ static int read_index(const char *path,struct index_buffer *buffer)
     Z72_CARD_CALL(0x104d3c01u,void,u32 *,const char *)(file,path);
     u32 status=Z72_CARD_CALL(0x104d3c05u,u32,u32 *,u32,u32)(file,0,0);
     if (status!=FS_OK) return status==INDEX_MISSING ? 0 : -1;
-    u32 bytes=file[6];
-    int ok=!file[7] && bytes>=4 && bytes<=sizeof(*data) &&
-        card_read(file,buffer,sizeof(*buffer),bytes,1);
-    if (!card_close(file) || !ok ||
-        (data->magic!=INDEX_MAGIC && data->magic!=INDEX_V2 && data->magic!=INDEX_V1)) {
+    u32 bytes=file[6],high=file[7];
+    if (high || bytes<16 || bytes>sizeof(*data)) {
+        data->generation=0;
+        return card_close(file) ? -2 : -1;
+    }
+    int read_ok=card_read(file,buffer,sizeof(*buffer),bytes,1);
+    int close_ok=card_close(file);
+    if (!read_ok || !close_ok) {
         data->generation=0;
         return -1;
     }
-    if (bytes>=16 && valid_index(data,bytes)) return 1;
+    if (valid_index(data,bytes)) return 1;
     data->generation=0;
     return -2;
 }
 
+static int ensure_index_paths(void)
+{
+    if (!extension_settings_module_drive()) return 0;
+    if (!index_path[0][0]) {
+        extension_settings_path(index_path[0],"BURST","IDX");
+        extension_settings_path(index_path[1],"BURST","BAK");
+    }
+    return 1;
+}
+
 static void load_index(void)
 {
-    if (!extension_settings_module_drive()) return;
-    extension_settings_path(index_path[0],"BURST","IDX");
-    extension_settings_path(index_path[1],"BURST","BAK");
+    if (!ensure_index_paths()) return;
+    STORE(index_loaded,1);
     for (u32 i=0;i<2;++i) read_index(index_path[i],&buffers[i]);
     active_bank=buffers[1].data.generation>=buffers[0].data.generation;
     const struct burst_index *data=&buffers[active_bank].data;
@@ -155,7 +167,7 @@ static u32 pack_index(struct burst_index *data,u32 generation)
 static int save_index(void)
 {
     char drive=extension_settings_module_drive();
-    if (!extension_settings_directory_ready(drive)) return 0;
+    if (!ensure_index_paths() || !extension_settings_directory_ready(drive)) return 0;
     u32 active=LOAD(active_bank),bank=active^1u;
     u32 generation=buffers[active].data.generation+1;
     int old=read_index(index_path[bank],&buffers[bank]);
@@ -179,9 +191,22 @@ static void index_worker(void *unused)
     (void)unused;
     u32 observed=0,stable=0,saved=0;
     for (;;) {
-        Z72_CARD_CALL(0x103dc539u,void,u32)(250);
         u32 current=LOAD(revision);
-        if (current==saved) continue;
+        if (current==saved) {
+            stable=0;
+            z72_task_wake_wait(&index_wake,Z72_WAKE_FOREVER);
+            continue;
+        }
+        if (current!=observed) {
+            observed=current;
+            stable=0;
+        }
+        z72_task_wake_wait(&index_wake,250);
+        current=LOAD(revision);
+        if (current==saved) {
+            stable=0;
+            continue;
+        }
         if (current!=observed || LOAD(down) || z72_photo_powering_off() ||
             *(volatile u32 *)0xb18698e8u || *(volatile unsigned char *)0xb1869364u) {
             observed=current;
@@ -191,20 +216,22 @@ static void index_worker(void *unused)
         if (++stable<3) continue;
         stable=0;
         if (save_index()) saved=current;
-        else Z72_CARD_CALL(0x103dc539u,void,u32)(3000);
+        else z72_task_wake_wait(&index_wake,3000);
     }
 }
 
 static void start_index_worker(void)
 {
     static u32 task[8],descriptor[7];
-    if (worker_state || !extension_settings_module_drive()) return;
+    if (worker_state || !LOAD(enabled) || !extension_settings_module_drive()) return;
+    z72_task_wake_init(&index_wake);
     const u32 *original=Z72_CARD_CALL(0x103d3dffu,const u32 *,u32)(0x10005);
     u32 address=(u32)original;
     if (!ram(address,sizeof(descriptor)) &&
         ((address&3u) || address<0x10020000u || address>0x12497b78u-sizeof(descriptor))) return;
     for (u32 i=0;i<7;++i) descriptor[i]=original[i];
     descriptor[0]=1;
+    descriptor[1]=30u;
     descriptor[2]=8192;
     descriptor[6]&=0xffff;
     Z72_CARD_CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task,index_worker,descriptor);

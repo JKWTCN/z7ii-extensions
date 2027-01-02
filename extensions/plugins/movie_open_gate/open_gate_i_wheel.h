@@ -125,7 +125,7 @@ static u32 og_i_wheel_confirm(void)
     }
     const u32 stage=load(&state);
     if (load(&og_preference) && !og_save_choice(0)) return 0;
-    if (og_selected_stage(stage)) store(&og_stock_requested,1u);
+    if (og_selected_stage(stage)) { store(&og_stock_requested,1u); og_worker_signal(); }
     og_i_icons();
     CALL(0x105c0263u,void,u32)(0);
     const u32 table=WORD(0x1178a43cu+4u*index);

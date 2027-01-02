@@ -230,52 +230,102 @@ static void subject_follow_offer(const struct z72_subject_af_detector *detector,
     STORE(result_lock,0);
 }
 
-static void subject_follow_update(u32 epoch,u32 tick,const struct subject_plane *plane,const struct z72_subject_af_roi *roi)
+static int subject_follow_track_cached(const struct subject_plane *plane,const struct subject_patch *patch,
+                                       const unsigned char *anchor,int vx,int vy,int radius,
+                                       struct subject_patch_match *match)
 {
-    struct subject_patch_match match;
+    static _Alignas(64) u32 track_crop[96u*92u/4u];
+    static u32 track_crop_busy;
+    struct subject_plane view;
+    struct subject_patch local;
+    int x0=0,y0=0,found=0;
+    if (!__atomic_exchange_n(&track_crop_busy,1,__ATOMIC_ACQUIRE)) {
+        if (subject_patch_crop_window(plane,patch,radius,track_crop,sizeof(track_crop),
+                                      &view,&local,&x0,&y0))
+            found=subject_patch_track_in(&view,&local,anchor,vx,vy,radius,match);
+        STORE(track_crop_busy,0);
+    } else {
+        found=subject_patch_track_in(plane,patch,anchor,vx,vy,radius,match);
+    }
+    if (found) { match->x+=x0; match->y+=y0; }
+    return found;
+}
+
+static int subject_follow_update_unlocked(u32 epoch,u32 tick,const struct subject_plane *plane,
+                                          const struct z72_subject_af_roi *roi)
+{
     if (follow_track.valid && (follow_track.epoch!=epoch || tick-follow_track.good_tick>SUBJECT_TRACK_GRACE ||
                              !z72_subject_af_contains(roi,follow_track.patch.x,follow_track.patch.y)))
         follow_track.valid=0;
+    int do_track=0,do_seed=0;
+    struct subject_patch track_patch,seed_patch;
+    unsigned char track_anchor[SUBJECT_TRACK_POINTS];
+    int track_vx=0,track_vy=0;
+    struct z72_subject_af_hit seed_hit={0};
+    u32 seed_source_tick=0;
     if (follow_track.valid && tick-follow_track.attempt_tick>=SUBJECT_TRACK_INTERVAL) {
         follow_track.attempt_tick=tick;
-        int matched=subject_patch_track_in(plane,&follow_track.patch,follow_track.anchor,follow_track.vx,follow_track.vy,
-                                    SUBJECT_TRACK_RADIUS,&match);
-        if (matched && !z72_subject_af_contains(roi,match.x,match.y)) {
-            follow_track.valid=0;
-        } else if (matched) {
-            follow_track.vx=subject_patch_limit(match.x-follow_track.patch.x,-6,6);
-            follow_track.vy=subject_patch_limit(match.y-follow_track.patch.y,-6,6);
-            subject_patch_update(&follow_track.patch,&match);
-            follow_track.good_tick=tick;
-            follow_track.failed=0;
-        } else if (++follow_track.failed>=2) follow_track.valid=0;
+        track_patch=follow_track.patch;
+        for (unsigned i=0;i<SUBJECT_TRACK_POINTS;++i) track_anchor[i]=follow_track.anchor[i];
+        track_vx=follow_track.vx;
+        track_vy=follow_track.vy;
+        do_track=1;
     }
     if (follow_seed.valid && follow_seed.epoch==epoch) {
         u32 age=tick-follow_seed.tick;
         /* A GUI callback that began before the worker finished must not consume the seed. */
         if (age<0x80000000u) {
             follow_seed.valid=0;
-            if (age<=SUBJECT_TRACK_GRACE &&
-                subject_patch_track_in(plane,&follow_seed.patch,0,0,0,SUBJECT_TRACK_LATE_RADIUS,&match) &&
-                z72_subject_af_contains(roi,match.x,match.y) &&
-                (!follow_track.valid || (subject_patch_abs(match.x-follow_track.patch.x)<=12 &&
-                                        subject_patch_abs(match.y-follow_track.patch.y)<=12))) {
-                follow_track.patch=follow_seed.patch;
-                follow_track.patch.x=match.x;
-                follow_track.patch.y=match.y;
-                for (unsigned i=0;i<SUBJECT_TRACK_POINTS;++i)
-                    follow_track.patch.pixels[i]=follow_track.anchor[i]=match.pixels[i];
-                follow_track.hit=follow_seed.hit;
-                follow_track.source_tick=follow_seed.source_tick;
-                follow_track.epoch=epoch;
-                follow_track.seed_tick=follow_track.good_tick=follow_track.attempt_tick=tick;
-                follow_track.valid=1;
-                follow_track.failed=follow_track.vx=follow_track.vy=0;
+            if (age<=SUBJECT_TRACK_GRACE) {
+                seed_patch=follow_seed.patch;
+                seed_hit=follow_seed.hit;
+                seed_source_tick=follow_seed.source_tick;
+                do_seed=1;
             }
         }
     } else follow_seed.valid=0;
+    if (do_track || do_seed) {
+        STORE(result_lock,0);
+        struct subject_patch_match track_match,seed_match;
+        int track_matched=do_track && subject_follow_track_cached(plane,&track_patch,track_anchor,
+                                                                  track_vx,track_vy,SUBJECT_TRACK_RADIUS,&track_match);
+        int seed_matched=do_seed && subject_follow_track_cached(plane,&seed_patch,0,0,0,
+                                                                SUBJECT_TRACK_LATE_RADIUS,&seed_match);
+        if (__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return 0;
+        if (epoch!=LOAD(generation)) {
+            STORE(result_lock,0);
+            return 0;
+        }
+        if (do_track && follow_track.valid && follow_track.epoch==epoch) {
+            if (track_matched && !z72_subject_af_contains(roi,track_match.x,track_match.y)) {
+                follow_track.valid=0;
+            } else if (track_matched) {
+                follow_track.vx=subject_patch_limit(track_match.x-follow_track.patch.x,-6,6);
+                follow_track.vy=subject_patch_limit(track_match.y-follow_track.patch.y,-6,6);
+                subject_patch_update(&follow_track.patch,&track_match);
+                follow_track.good_tick=tick;
+                follow_track.failed=0;
+            } else if (++follow_track.failed>=2) follow_track.valid=0;
+        }
+        if (seed_matched && z72_subject_af_contains(roi,seed_match.x,seed_match.y) &&
+            (!follow_track.valid || (subject_patch_abs(seed_match.x-follow_track.patch.x)<=12 &&
+                                    subject_patch_abs(seed_match.y-follow_track.patch.y)<=12))) {
+            follow_track.patch=seed_patch;
+            follow_track.patch.x=seed_match.x;
+            follow_track.patch.y=seed_match.y;
+            for (unsigned i=0;i<SUBJECT_TRACK_POINTS;++i)
+                follow_track.patch.pixels[i]=follow_track.anchor[i]=seed_match.pixels[i];
+            follow_track.hit=seed_hit;
+            follow_track.source_tick=seed_source_tick;
+            follow_track.epoch=epoch;
+            follow_track.seed_tick=follow_track.good_tick=follow_track.attempt_tick=tick;
+            follow_track.valid=1;
+            follow_track.failed=follow_track.vx=follow_track.vy=0;
+        }
+    }
     if (follow_track.valid && tick-follow_track.seed_tick>SUBJECT_TRACK_EXPIRE)
         follow_track.valid=0;
+    return 1;
 }
 
 static int subject_follow_read(const struct z72_subject_af_detector *detector,u32 epoch,u32 tick,const unsigned char *image,
@@ -348,7 +398,7 @@ static int subject_follow_read(const struct z72_subject_af_detector *detector,u3
 #endif
     if (follow_track.valid && follow_track.epoch==epoch && tick-follow_track.good_tick>=0x80000000u)
         tick=follow_track.good_tick;
-    if (image) subject_follow_update(epoch,tick,&plane,roi);
+    if (image && !subject_follow_update_unlocked(epoch,tick,&plane,roi)) return 0;
     int valid=follow_track.valid && follow_track.epoch==epoch &&
         tick-follow_track.good_tick<=SUBJECT_TRACK_GRACE && tick-follow_track.seed_tick<=SUBJECT_TRACK_EXPIRE &&
         z72_subject_af_contains(roi,follow_track.patch.x,follow_track.patch.y);

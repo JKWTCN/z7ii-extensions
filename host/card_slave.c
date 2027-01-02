@@ -79,9 +79,11 @@ static enum z72_slave_status load_private(void)
 static void finish(void)
 {
     for (u32 wait=0;wait<200u;++wait) {
-        z72_invalidate_from_poc(state,sizeof(*state));
-        if (state->request!=request) break;
-        if (state->status==Z72_SLAVE_ENTRY_FAILED && state->image==(u32)&bootstrap) {
+        /* Slave cores are SMP-coherent for state; never invalidate its shared
+         * cache line [0xc1017d40..0xc1017d7f] which holds live stock .data. */
+        if (__atomic_load_n(&state->request,__ATOMIC_ACQUIRE)!=request) break;
+        if (__atomic_load_n(&state->status,__ATOMIC_ACQUIRE)==Z72_SLAVE_ENTRY_FAILED &&
+            __atomic_load_n(&state->image,__ATOMIC_ACQUIRE)==(u32)&bootstrap) {
             enum z72_slave_status status=load_private();
             /* Readers only use the directory after this task publishes success. */
             state->image=status==Z72_SLAVE_LOADED ? Z72_SLAVE_PRIVATE_BASE : 0;
@@ -105,10 +107,11 @@ u32 z72_main(const struct z72_slave_api *api)
 {
     if (!api || api->abi!=Z72_SLAVE_ABI || api->size<sizeof(*api) || api->target!=Z72_SLAVE_TARGET)
         return 1;
-    z72_invalidate_from_poc(state,sizeof(*state));
-    const u32 transfer=state->request;
+    __asm__ volatile("dmb sy" ::: "memory");
+    const u32 transfer=__atomic_load_n(&state->request,__ATOMIC_ACQUIRE);
     if ((transfer&63u) || transfer<Z72_PEER_BASE || transfer>=Z72_PEER_BASE+Z72_PEER_SIZE ||
-        state->status!=Z72_SLAVE_RECEIVING || state->image+Z72_HOST_HEADER!=(u32)&bootstrap) return 1;
+        __atomic_load_n(&state->status,__ATOMIC_ACQUIRE)!=Z72_SLAVE_RECEIVING ||
+        __atomic_load_n(&state->image,__ATOMIC_ACQUIRE)+Z72_HOST_HEADER!=(u32)&bootstrap) return 1;
     request=transfer;
     int id=NATIVE(0x1003bc3c,int,const void *)(&task);
     if (id>0) NATIVE(0x1003c2f0,int,int,u32)(id,0);

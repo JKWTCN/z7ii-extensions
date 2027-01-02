@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "playback.h"
 #include "playback_criteria.h"
+#include "delete_hooks.h"
 #include "services.h"
 #define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -208,6 +209,27 @@ static int count_bursts(const unsigned char *descriptor,const unsigned short *fi
     return 1;
 }
 
+enum { COUNT_CACHE_SLOTS=16, COUNT_DATE_NONE=0xffffffffu };
+struct count_cache_entry {
+    unsigned char valid,per_request,pad[2];
+    unsigned char descriptor[0x14];
+    unsigned short filter[2];
+    z72_u32 settings,card_gen,native_total,date_total,mutation_gen,request_gen,count;
+};
+static struct count_cache_entry count_cache[COUNT_CACHE_SLOTS];
+static z72_u32 count_cache_next,count_request_gen,count_mutation_gen;
+
+void z72_catalog_invalidate_counts(void)
+{
+    __atomic_add_fetch(&count_mutation_gen,1u,__ATOMIC_RELEASE);
+}
+
+static int same_descriptor(const unsigned char a[0x14],const unsigned char b[0x14])
+{
+    for (z72_u32 i=0;i<0x14u;++i) if (a[i]!=b[i]) return 0;
+    return 1;
+}
+
 static z72_u32 count_filtered(const void *descriptor,const unsigned short *filter)
 {
     if (!filter || !(filter[1]&METADATA_FILTER))
@@ -215,14 +237,60 @@ static z72_u32 count_filtered(const void *descriptor,const unsigned short *filte
     z72_u32 id=0,count=0;
     if (grouping && count_bursts(descriptor,filter,&count)) return count;
     struct date_query query;
-    if (filter[0]==RATING_ALL && filter[1]==(METADATA_FILTER|NATIVE_ATTRIBUTES) &&
-        make_date_query(&query,descriptor,filter)) {
+    int has_date=make_date_query(&query,descriptor,filter);
+    z72_u32 date_total=COUNT_DATE_NONE;
+    if (has_date) {
         z72_u32 result=NATIVE(0x1050878fu,z72_u32,const void *,const void *,z72_u32 *)(
-            query.descriptor,query.captured,&count);
-        if (result==DATE_FOUND) return count;
-        count=0;
+            query.descriptor,query.captured,&date_total);
+        if (result==DATE_FOUND) {
+            if (filter[0]==RATING_ALL && filter[1]==(METADATA_FILTER|NATIVE_ATTRIBUTES))
+                return date_total;
+            if (!date_total) return 0;
+        } else {
+            date_total=COUNT_DATE_NONE;
+        }
+    }
+    const unsigned char *desc=(const unsigned char *)descriptor;
+    int cacheable=!grouping && desc[0]<2;
+    z72_u32 card_gen=0,native_total=0,mut_gen=0;
+    int per_request=0;
+    if (cacheable) {
+        const unsigned short native_filter[]={filter[0],filter[1]&~(METADATA_FILTER|CHECK_PROTECTION)};
+        const unsigned short *predicate=(native_filter[0]==RATING_ALL && native_filter[1]==NATIVE_ATTRIBUTES) ?
+            0 : native_filter;
+        native_total=NATIVE(0x106d32cdu,z72_u32,const void *,const unsigned short *)(descriptor,predicate);
+        if (!native_total) return 0;
+        card_gen=z72_card_generation(desc[0]);
+        mut_gen=__atomic_load_n(&count_mutation_gen,__ATOMIC_ACQUIRE);
+        per_request=(filter[1]&CHECK_PROTECTION)!=0;
+        for (z72_u32 i=0;i<COUNT_CACHE_SLOTS;++i) {
+            const struct count_cache_entry *e=&count_cache[i];
+            if (!e->valid || e->per_request!=per_request ||
+                e->settings!=playback_settings || e->card_gen!=card_gen ||
+                e->native_total!=native_total || e->date_total!=date_total ||
+                e->mutation_gen!=mut_gen || e->filter[0]!=filter[0] || e->filter[1]!=filter[1] ||
+                (per_request && e->request_gen!=count_request_gen) ||
+                !same_descriptor(e->descriptor,desc))
+                continue;
+            return e->count;
+        }
     }
     while (seek_filtered(descriptor,filter,0,&id)==NATIVE_FOUND) ++count;
+    if (cacheable) {
+        struct count_cache_entry *slot=&count_cache[count_cache_next++&(COUNT_CACHE_SLOTS-1)];
+        slot->valid=1;
+        slot->per_request=(unsigned char)per_request;
+        for (z72_u32 i=0;i<0x14u;++i) slot->descriptor[i]=desc[i];
+        slot->filter[0]=filter[0];
+        slot->filter[1]=filter[1];
+        slot->settings=playback_settings;
+        slot->card_gen=card_gen;
+        slot->native_total=native_total;
+        slot->date_total=date_total;
+        slot->mutation_gen=mut_gen;
+        slot->request_gen=count_request_gen;
+        slot->count=count;
+    }
     return count;
 }
 
@@ -312,6 +380,7 @@ static int configure(void)
 
 void z72_catalog_snapshot(void)
 {
+    ++count_request_gen;
     /* A rating/date filter can match a member without matching its cover.
      * Let the filtered catalogue show every match individually. */
     playback_settings=z72_services->filter_value ? z72_services->filter_value() : 0;

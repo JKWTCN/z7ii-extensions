@@ -116,7 +116,7 @@ __attribute__((noinline)) z72_u32 photo_header(const unsigned char *data,z72_u32
     return 0;
 }
 
-static z72_u32 store_native(z72_u32 slot,z72_u32 id)
+static z72_u32 store_native(z72_u32 slot,z72_u32 id,volatile z72_u32 *discard)
 {
     struct cached_jpeg *frame=&ring[slot];
     z72_u32 actual=0;
@@ -132,6 +132,7 @@ static z72_u32 store_native(z72_u32 slot,z72_u32 id)
     z72_u32 opened=CALL(0x10567cafu,z72_u32,z72_u32)(object);
     z72_u32 result=3;
     if (opened==SDK_OK) {
+        if (discard) STORE(*discard,0); /* Opened: native finalizer now owns this ID. */
         z72_u32 written_status;
         if (raw_part_count[slot]) {
             for (z72_u32 i=0;i<raw_part_count[slot] && actual<frame->size;++i) {

@@ -79,8 +79,71 @@ static const struct z72_api api = {Z72_ABI, sizeof(api), Z72_TARGET, mode, grid_
 
 static void copy(u8 *dst, const u8 *src, u32 size)
 {
+#ifdef Z72_CARD_LOADER
+    if (!(((u32)dst | (u32)src) & 3u)) {
+        u32 *d=(u32 *)(void *)dst;
+        const u32 *s=(const u32 *)(const void *)src;
+#if defined(__arm__)
+        u32 blocks=size/32u;
+        size-=blocks*32u;
+        if (blocks) {
+            __asm__ volatile(
+                "1: ldmia.w %1!, {r3-r6,r8-r10,r12}\n"
+                "   stmia.w %0!, {r3-r6,r8-r10,r12}\n"
+                "   subs %2, #1\n"
+                "   bne 1b"
+                : "+l"(d), "+l"(s), "+l"(blocks)
+                :
+                : "r3","r4","r5","r6","r8","r9","r10","r12","cc","memory");
+        }
+#else
+        while (size>=32u) {
+            d[0]=s[0]; d[1]=s[1]; d[2]=s[2]; d[3]=s[3];
+            d[4]=s[4]; d[5]=s[5]; d[6]=s[6]; d[7]=s[7];
+            d+=8u; s+=8u; size-=32u;
+        }
+#endif
+        while (size>=4u) { *d++=*s++; size-=4u; }
+        dst=(u8 *)d;
+        src=(const u8 *)s;
+    }
     for (u32 i=0; i<size; ++i) dst[i] = src[i];
+#else
+    for (u32 i=0; i<size; ++i) dst[i] = src[i];
+#endif
 }
+
+#ifdef Z72_CARD_LOADER
+static void zero_memory(u8 *dst, u32 size)
+{
+    while (size && ((u32)dst & 3u)) { *dst++=0; --size; }
+    u32 *d=(u32 *)(void *)dst;
+#if defined(__arm__)
+    u32 blocks=size/32u;
+    size-=blocks*32u;
+    if (blocks) {
+        __asm__ volatile(
+            "movs r3, #0\n movs r4, #0\n movs r5, #0\n movs r6, #0\n"
+            "mov r8, r3\n mov r9, r3\n mov r10, r3\n mov r12, r3\n"
+            "1: stmia.w %0!, {r3-r6,r8-r10,r12}\n"
+            "   subs %1, #1\n"
+            "   bne 1b"
+            : "+l"(d), "+l"(blocks)
+            :
+            : "r3","r4","r5","r6","r8","r9","r10","r12","cc","memory");
+    }
+#else
+    while (size>=32u) {
+        d[0]=0; d[1]=0; d[2]=0; d[3]=0;
+        d[4]=0; d[5]=0; d[6]=0; d[7]=0;
+        d+=8u; size-=32u;
+    }
+#endif
+    while (size>=4u) { *d++=0; size-=4u; }
+    dst=(u8 *)d;
+    for (u32 i=0; i<size; ++i) dst[i]=0;
+}
+#endif
 
 #ifndef Z72_CARD_LOADER
 static u8 *aligned_buffer(void *allocation)
@@ -345,7 +408,11 @@ static u32 load(u32 index, int recheck_cfb, u8 **retained, u32 *module_result, s
         return status;
     }
     start=tick();
+#ifdef Z72_CARD_LOADER
+    zero_memory(m.image+m.image_size,m.memory_size-m.image_size);
+#else
     for(u32 i=m.image_size;i<m.memory_size;++i) m.image[i]=0;
+#endif
     d->bss_ms+=tick()-start;
     start=tick();
     executable(m.image,m.memory_size);

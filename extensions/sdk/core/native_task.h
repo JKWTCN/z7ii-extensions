@@ -21,6 +21,7 @@ static inline int z72_native_task_start(const unsigned char *original,unsigned c
 {
     for (z72_u32 i=0;i<28;++i) descriptor[i]=original[i];
     descriptor[0]=core;
+    *(z72_u32 *)(descriptor+4)=30u;
     *(z72_u32 *)(descriptor+8)=8192;
     *(unsigned short *)(descriptor+26)=0;
     Z72_TASK_CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(control,worker,descriptor);

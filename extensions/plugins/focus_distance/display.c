@@ -98,20 +98,27 @@ static void draw_rect(u32 *rect,u32 x,u32 y,u32 width,u32 height,u32 color)
     CALL(0x106eefb3u,void,u32 *)(rect);
 }
 
-static struct z72_lcd_overlay_layout overlay_layout(u32 orientation)
+static struct z72_lcd_overlay_layout overlay_layout(u32 orientation,int x,int y,int w,int h)
 {
     int quarter_turn=orientation==Z72_LCD_LEFT || orientation==Z72_LCD_RIGHT;
-    return (struct z72_lcd_overlay_layout){orientation,quarter_turn ? -120 : 0,quarter_turn ? 40 : 0};
+    return (struct z72_lcd_overlay_layout){
+        orientation,quarter_turn ? -120 : 0,quarter_turn ? 40 : 0,x,y,w,h
+    };
 }
 
 static u32 paint_stock(u32 painter,u32 object,u32 b,u32 c,u32 d)
 {
     if (WORD(object+0x48)!=LCD_ROOT || z72_active_live_output()!=Z72_LCD_OUTPUT)
         return CALL(painter,u32,u32,u32,u32,u32)(object,b,c,d);
-    const struct z72_lcd_overlay_layout layout=overlay_layout(z72_lcd_live_orientation());
-    const struct z72_lcd_overlay_layout *previous=z72_graphics_overlay_exchange(&layout);
+    u32 start=WORD(object+0x10),end=WORD(object+0x14);
+    int x=(short)start,y=(short)(start>>16);
+    int w=(short)end-x,h=(short)(end>>16)-y;
+    if (w<=0 || h<=0) return CALL(painter,u32,u32,u32,u32,u32)(object,b,c,d);
+    const struct z72_lcd_overlay_layout layout=overlay_layout(z72_lcd_live_orientation(),x,y,w,h);
+    struct z72_lcd_overlay_layout previous;
+    int had=z72_graphics_overlay_swap(&layout,&previous);
     u32 result=CALL(painter,u32,u32,u32,u32,u32)(object,b,c,d);
-    z72_graphics_overlay_exchange(previous);
+    z72_graphics_overlay_swap(had ? &previous : 0,0);
     return result;
 }
 
@@ -142,8 +149,9 @@ static int bind_scale(void)
 
 static void clear_lcd_scale(u32 orientation)
 {
-    const struct z72_lcd_overlay_layout layout=overlay_layout(orientation);
-    const struct z72_lcd_overlay_layout *previous=z72_graphics_overlay_exchange(&layout);
+    const struct z72_lcd_overlay_layout layout=overlay_layout(orientation,231,366,259,71);
+    struct z72_lcd_overlay_layout previous;
+    int had=z72_graphics_overlay_swap(&layout,&previous);
     u32 rect[24]={0};
     rect[1]=rect[3]=6;
     rect[12]=LCD_ROOT;
@@ -151,7 +159,7 @@ static void clear_lcd_scale(u32 orientation)
     rect[17]=1;
     /* Include the lower alternate LCD scale row as well as the readout. */
     draw_rect(rect,231,366,259,71,0);
-    z72_graphics_overlay_exchange(previous);
+    z72_graphics_overlay_swap(had ? &previous : 0,0);
 }
 
 static void redraw_scale(void)
@@ -227,10 +235,18 @@ static void paint_distance(u32 object)
         paint_number(object);
         return;
     }
-    const struct z72_lcd_overlay_layout layout=overlay_layout(z72_lcd_live_orientation());
-    const struct z72_lcd_overlay_layout *previous=z72_graphics_overlay_exchange(&layout);
+    u32 start=WORD(object+0x10),end=WORD(object+0x14);
+    int x=(short)start,y=(short)(start>>16);
+    int w=(short)end-x,h=(short)(end>>16)-y;
+    if (w<=0 || h<=0) {
+        paint_number(object);
+        return;
+    }
+    const struct z72_lcd_overlay_layout layout=overlay_layout(z72_lcd_live_orientation(),x,y,w,h);
+    struct z72_lcd_overlay_layout previous;
+    int had=z72_graphics_overlay_swap(&layout,&previous);
     paint_number(object);
-    z72_graphics_overlay_exchange(previous);
+    z72_graphics_overlay_swap(had ? &previous : 0,0);
 }
 
 static u32 owned_object(u32 slots,u32 root,int evf,int kind)
@@ -363,7 +379,7 @@ static void before_live(void)
         lcd_orientation=orientation;
         last_output=0;
     }
-    bind_scale();
+    if (stock_scale()) bind_scale();
 }
 
 static void after_live(void)
@@ -371,8 +387,9 @@ static void after_live(void)
     if (gui_depth==1 && !z72_photo_powering_off()) {
         int live=shooting_live();
         if (output_before==Z72_LCD_OUTPUT && z72_active_live_output()==Z72_LCD_OUTPUT && live) {
-            lcd_scale_visible=scale_visible(stock_scale(),LCD_ROOT);
-            if (bind_scale() && lcd_orientation && lcd_scale_visible && !z72_display_work_pending()) {
+            u32 bar=stock_scale();
+            lcd_scale_visible=scale_visible(bar,LCD_ROOT);
+            if (bar && bind_scale() && lcd_orientation && lcd_scale_visible && !z72_display_work_pending()) {
                 clear_lcd_scale(Z72_LCD_LANDSCAPE);
                 redraw_scale();
                 present(LCD_ROOT,Z72_LCD_OUTPUT);

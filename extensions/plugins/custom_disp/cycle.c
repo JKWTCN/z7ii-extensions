@@ -363,14 +363,17 @@ static void disp_update(void)
         return;
     }
     enum disp_target target=layout_target();
-    if (target==DISP_TARGETS || !layout_matches(target)) {
+    if (target==DISP_TARGETS || DISP_CALL(0x1055213bu,z72_u32,void)()!=page_property(target)) {
         if (!z72_live_photo_ready() || !z72_output_switching()) disp_restore();
         return;
     }
     enum disp_mode mode=disp_mode_for(target);
+    int recheck=0;
     if (mode==DISP_PHOTO && z72_live_photo_ready()) {
-        if (page3_draw_hook==Z72_INLINE_BUSY)
+        if (page3_draw_hook==Z72_INLINE_BUSY) {
             page3_draw_hook=z72_inline_call_install(&page3_draw_site,(z72_u32)disp_page3_draw);
+            recheck=1;
+        }
         z72_live_frame_install();
     }
     if (!release_layouts(target)) return;
@@ -390,7 +393,7 @@ static void disp_update(void)
     int handoff=mode==DISP_PHOTO && arriving && (previous<DISP_MOVIE_LCD || native->state==LAYOUT_OWNED);
     if (arriving && DISP_BYTE(0xb202be70u)) return;
     z72_u32 page=DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(page_property(target));
-    if (page>=(target==DISP_LCD ? 5u : 4u) || !layout_matches(target)) {
+    if (page>=(target==DISP_LCD ? 5u : 4u) || (recheck && !layout_matches(target))) {
         disp_restore();
         return;
     }
@@ -472,7 +475,7 @@ static void disp_update(void)
     }
     /* The setter reselects its property internally. Do not feed a page
      * from this profile to a different output or shooting mode. */
-    if (!layout_matches(target)) {
+    if ((page!=base || refresh || arriving) && !layout_matches(target)) {
         disp_restore();
         return;
     }
@@ -490,7 +493,7 @@ static void disp_update(void)
         refresh=1;
     }
     if (mode==DISP_MOVIE) return;
-    if (layout_target()!=target) {
+    if ((page!=base || refresh || arriving) && layout_target()!=target) {
         native->key=0xffffffffu;
         return;
     }
@@ -518,13 +521,15 @@ static void disp_update(void)
         __atomic_fetch_add(counter,1,__ATOMIC_RELAXED);
     }
     if (arriving) page3_repaint_output=handoff && base==3 ? z72_routed_output() : 0;
-    if (disp_context()!=target) return;
     if (target!=DISP_LCD) return;
+    int info_visible=disp_information_visible();
+    if (information==info_visible) return;
+    if (disp_context()!=target) return;
     /* Page four is a native app transition, not just an OSD property. Retry on
      * the next idle update if the stock controller is temporarily blocked. */
-    if (information && !disp_information_visible() && !DISP_BYTE(0xb202be70u))
+    if (information && !DISP_BYTE(0xb202be70u))
         DISP_CALL(0x1061ff63u,void,z72_u32)(0xb1821b1cu);
-    else if (!information && disp_information_visible())
+    else if (!information)
         DISP_CALL(0x105af219u,void,z72_u32,z72_u32,z72_u32)(DISP_INFORMATION_APP,4,0x100000);
 }
 

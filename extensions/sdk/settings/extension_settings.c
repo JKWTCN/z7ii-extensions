@@ -126,7 +126,6 @@ static z72_u32 index_files(const struct settings_directory_entry *entries,z72_u3
             h=filename_hash(0,entry->name);
             scanning->bits[(h>>5)&63u]|=1u<<(h&31u);
         }
-        scanning->state=INDEXED;
     }
     return 0;
 }
@@ -149,8 +148,8 @@ static int may_exist(z72_u32 slot,const char *name)
         z72_u32 status=Z72_CARD_CALL(0x104d3e93u,z72_u32,const char *,z72_u32,directory_callback,z72_u32)(
             path,0x27u,index_files,0xf00u);
         scanning=0;
-        /* The native scanner can signal EOF as FILE_MISSING after callbacks. */
-        if (index->state!=INDEXED || (status!=FS_OK && status!=FILE_MISSING)) index->state=FALLBACK;
+        /* Empty or absent directories invoke zero callbacks and return FS_OK or FILE_MISSING. */
+        index->state=(status==FS_OK || status==FILE_MISSING) ? INDEXED : FALLBACK;
     }
     z72_u32 h=filename_hash(name,0);
     return index->state!=INDEXED || (index->bits[(h>>5)&63u] & (1u<<(h&31u)));

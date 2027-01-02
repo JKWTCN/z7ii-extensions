@@ -87,6 +87,7 @@ static unsigned blocker(int manual_press)
     if (!z72_f2_photo_context()) return AC_PAUSE_VIEW;
     if (manual_press || trap_manual_input()) return AC_PAUSE_HOLD;
     if (trap_burst_busy() || trap_half_ours()) return AC_PAUSE_NONE;
+    if (z72_photo_capture_owned(&z72_auto_capture)) return AC_PAUSE_CAPTURE;
     return capture_idle() ? AC_PAUSE_NONE : AC_PAUSE_CAPTURE;
 }
 

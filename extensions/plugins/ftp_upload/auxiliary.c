@@ -8,6 +8,7 @@ _Alignas(64) struct ftp_result ftp_result;
 _Alignas(64) unsigned char ftp_payload[FTP_SLOTS][FTP_SLOT_BYTES];
 _Alignas(64) static unsigned char ftp_stack[16384];
 static int started;
+static volatile u32 ftp_idle_delay=500u;
 
 
 static void sleep_ms(u32 ms)
@@ -362,8 +363,23 @@ static void ftp_task(u32 argument)
             }
             if (ftp_request.state==FTP_READY) transfer();
             else ftp_result.done=1;
+            ftp_idle_delay=250u;
         }
-        sleep_ms(ftp_result.network ? 250u : 500u);
+        if (ftp_result.network) {
+            ftp_idle_delay=250u;
+            sleep_ms(250u);
+        } else if (ftp_ring.socket) {
+            sleep_ms(250u);
+        } else {
+            u32 wait=ftp_idle_delay;
+            if (wait<500u) wait=500u;
+            sleep_ms(wait);
+            if (wait<4000u) {
+                wait<<=1;
+                if (wait>4000u) wait=4000u;
+                ftp_idle_delay=wait;
+            }
+        }
     }
 }
 
@@ -390,7 +406,10 @@ static void ftp_wifi_changed(u32 previous,u32 mode,int start)
 {
     if (previous && mode!=previous) ++ftp_result.wifi_stop;
     ftp_result.network=mode;
-    if (start) start_worker();
+    if (mode && previous!=mode) ftp_idle_delay=250u;
+    if (start && mode && (ftp_request.enabled || ftp_request.state!=FTP_IDLE ||
+                          (ftp_request.generation && ftp_request.generation!=ftp_result.generation)))
+        start_worker();
 }
 
 const struct z72_aux_network_client z72_aux_ftp={.changed=ftp_wifi_changed};

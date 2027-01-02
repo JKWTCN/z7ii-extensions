@@ -185,7 +185,7 @@ static void people_ts_decode_eye_q4(const int16_t *eye_map, unsigned idx,
 }
 
 /* Shared mutually exclusive workspace for Stage 1 (384.0 KiB) and Stage 2 (66.4 KiB). */
-static _Alignas(4) union {
+union people_ts_ws_t {
     struct {
         union {
             int16_t s4_a[64 * 96 * 16];
@@ -220,7 +220,14 @@ static _Alignas(4) union {
         int16_t t1[24 * 24 * 16];
         unsigned char roi[48 * 48];
     } s2;
-} people_ts_ws;
+};
+#ifdef Z72_SUBJECT_AF_SLAVE
+_Static_assert(sizeof(union people_ts_ws_t) <= Z72_SUBJECT_AF_SLAVE_WS_BYTES,
+               "people_ts_ws exceeds shared slave workspace");
+#define people_ts_ws (*(union people_ts_ws_t *)(void *)z72_subject_af_slave_ws)
+#else
+static _Alignas(4) union people_ts_ws_t people_ts_ws;
+#endif
 
 struct people_ts_cand {
     int score;

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "portrait.h"
+#include "photo_status.h"
 #include "work_buffer.h"
 
 enum {
@@ -377,6 +378,7 @@ static u32 draw_menu_symbol(const u32 *glyph,u32 capacity,u32 *attributes,u32 de
             image[16]=draw_rotation(text_orientation);
             image[19]=((u32)w+15)&~15u;
             image[20]=((u32)h+7)&~7u;
+            CALL(0x1034f9edu,void,const void *,u32)(bitmap.data,(info.bytes+63u)&~63u);
             CALL(OSD_IMAGE,void,const u32 *)(image);
             CALL(OSD_FINISH,void,void)();
             CALL(0x10673ecfu,u32,u32,u32)(context,image[8]);
@@ -539,7 +541,15 @@ static u32 consume_draw(volatile u32 *message)
     return 1;
 }
 
-static u32 overlay_draw(volatile u32 *message,u32 command,const struct z72_lcd_overlay_layout *layout)
+static int overlay_box_matches(struct z72_lcd_box box,const struct z72_lcd_overlay_layout *layout)
+{
+    return layout->w>0 && layout->h>0 && box.w>0 && box.h>0 &&
+        box.x>=layout->x-2 && box.y>=layout->y-2 &&
+        box.x+box.w<=layout->x+layout->w+2 && box.y+box.h<=layout->y+layout->h+2;
+}
+
+static u32 overlay_packet_box(volatile u32 *message,u32 command,u32 *out_words,
+                              u32 payload[25],struct z72_lcd_box *box,int *out_sw,int *out_sh)
 {
     u32 words;
     switch (command) {
@@ -551,16 +561,42 @@ static u32 overlay_draw(volatile u32 *message,u32 command,const struct z72_lcd_o
     }
     if (message[3]!=Z72_GRAPHICS_COMPLETE || !ram_words(message[5],words)) return 0;
     const volatile u32 *source=(const volatile u32 *)message[5];
-    struct z72_lcd_box box;
-    u32 image=command==0x19 || command==0x1a,payload[25];
     for (u32 i=0;i<words;++i) payload[i]=source[i];
-    if (image) {
+    if (command==0x19 || command==0x1a) {
         int x=(short)payload[6],y=(short)(payload[6]>>16);
         int w=(short)payload[7]-x,h=(short)(payload[7]>>16)-y;
         int sw=(short)payload[5]-(short)payload[4],sh=(short)(payload[5]>>16)-(short)(payload[4]>>16);
         if (payload[0]>1 || sw<=0 || sh<=0 || sw>LCD_W || sh>LCD_H) return 0;
         if (payload[0]==1) { w=sw; h=sh; }
-        box=(struct z72_lcd_box){x+layout->dx,y+layout->dy,w,h};
+        *box=(struct z72_lcd_box){x,y,w,h};
+        if (out_sw) *out_sw=sw;
+        if (out_sh) *out_sh=sh;
+    } else {
+        *box=(struct z72_lcd_box){(int)payload[0],
+            LCD_H-(int)payload[1]-(int)payload[3],(int)payload[2],(int)payload[3]};
+    }
+    if (out_words) *out_words=words;
+    return 1;
+}
+
+static u32 overlay_matches(volatile u32 *message,u32 command,const struct z72_lcd_overlay_layout *layout)
+{
+    u32 payload[25];
+    struct z72_lcd_box box;
+    return overlay_packet_box(message,command,0,payload,&box,0,0) && overlay_box_matches(box,layout);
+}
+
+static u32 overlay_draw(volatile u32 *message,u32 command,const struct z72_lcd_overlay_layout *layout)
+{
+    u32 words=0,payload[25];
+    struct z72_lcd_box box;
+    int sw=0,sh=0;
+    if (!overlay_packet_box(message,command,&words,payload,&box,&sw,&sh) ||
+        !overlay_box_matches(box,layout)) return 0;
+    u32 image=command==0x19 || command==0x1a;
+    if (image) {
+        box.x+=layout->dx;
+        box.y+=layout->dy;
         box=z72_lcd_rotate_box(box,layout->orientation);
         u32 angle=(draw_rotation(layout->orientation)+(payload[16]&0xffffu))%360u;
         if (command==0x19 && (angle==90 || angle==270)) box=quarter_turn_image_box(box,sw,sh,angle);
@@ -569,8 +605,8 @@ static u32 overlay_draw(volatile u32 *message,u32 command,const struct z72_lcd_o
         payload[7]=(u32)(unsigned short)(box.x+box.w)|((u32)(unsigned short)(box.y+box.h)<<16);
         payload[16]=(payload[16]&0xffff0000u)|angle;
     } else {
-        box=(struct z72_lcd_box){(int)payload[0]+layout->dx,
-            LCD_H-(int)payload[1]-(int)payload[3]+layout->dy,(int)payload[2],(int)payload[3]};
+        box.x+=layout->dx;
+        box.y+=layout->dy;
         box=z72_lcd_rotate_box(box,layout->orientation);
         payload[0]=box.x;
         payload[1]=LCD_H-box.y-box.h;
@@ -597,9 +633,14 @@ u32 portrait_draw(volatile u32 *message)
     u32 live_lcd=lcd && z72_active_live_output()==Z72_LCD_OUTPUT;
     u32 target=BYTE(DRAW_TARGET),words;
     evf_menu=0;
-    const struct z72_lcd_overlay_layout *overlay=z72_graphics_overlay_layout();
-    if (overlay && live_lcd && target==2)
-        return overlay->orientation ? overlay_draw(message,command,overlay) : 0;
+    struct z72_lcd_overlay_layout overlay;
+    if (live_lcd && target==2 && z72_graphics_overlay_snapshot(&overlay)) {
+        if (overlay.orientation) {
+            if (overlay_draw(message,command,&overlay)) return 1;
+        } else if (overlay_matches(message,command,&overlay)) {
+            return 0;
+        }
+    }
     /* The native display switch can repaint the i menu before restoring
      * the live-view scene. Route menu drawing by the selected output. */
     lcd=(grid_page(scene) || setting_page(scene)) ? lcd : live_lcd;
@@ -776,7 +817,7 @@ u32 portrait_draw(volatile u32 *message)
         boxes[0]=stock;
         if (live_page(page) && !toast && !(page==LIVE_ADJUST && stock_adjust_panel(stock))) {
             struct z72_lcd_box hud=stock;
-            if (!relocate_live(&hud)) return 0;
+            if (!relocate_live(&hud) && !z72_photo_status_lcd_box(stock)) return 0;
         }
         if (!onscreen(stock,LCD_W,panel_height)) return 0;
     } else if (transform) {

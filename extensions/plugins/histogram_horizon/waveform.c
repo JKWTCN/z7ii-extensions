@@ -17,21 +17,54 @@ static waveform_plot samples;
 static u32 sample_lock,sample_tick,sample_output,sample_orientation;
 static enum waveform_view sample_view;
 
-static int uncached_span(u32 address,u32 size)
+/* Precomputed (y<=16 ? 0 : y>=235 ? 31 : (y-16)*31/219) for all 256 byte values. */
+static const unsigned char level_lut[256]={
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2,
+     2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4,
+     4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6,
+     6, 6, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8,
+     9, 9, 9, 9, 9, 9, 9,10,10,10,10,10,10,10,11,11,
+    11,11,11,11,11,12,12,12,12,12,12,12,13,13,13,13,
+    13,13,13,14,14,14,14,14,14,14,15,15,15,15,15,15,
+    15,15,16,16,16,16,16,16,16,17,17,17,17,17,17,17,
+    18,18,18,18,18,18,18,19,19,19,19,19,19,19,20,20,
+    20,20,20,20,20,21,21,21,21,21,21,21,22,22,22,22,
+    22,22,22,23,23,23,23,23,23,23,24,24,24,24,24,24,
+    24,25,25,25,25,25,25,25,26,26,26,26,26,26,26,27,
+    27,27,27,27,27,27,28,28,28,28,28,28,28,29,29,29,
+    29,29,29,29,30,30,30,30,30,30,30,31,31,31,31,31,
+    31,31,31,31,31,31,31,31,31,31,31,31,31,31,31,31
+};
+
+static int frame_span(u32 address,u32 size,int *cached)
 {
-    if (address<0x40000000u || address>0xffffffffu-size) return 0;
+    int has_cached=0;
+    if (!size || address<0x40000000u || address>0xffffffffu-size) return 0;
     for (u32 section=address>>20;section<=(address+size-1u)>>20;++section) {
         u32 entry=WORD(PAGE_TABLE+4u*section)^(section<<20);
-        if (entry!=0x14422u && entry!=0x14426u) return 0;
+        if (entry==0x14426u) has_cached=1;
+        else if (entry!=0x14422u) return 0;
     }
+    *cached=has_cached;
     return 1;
 }
 
-static unsigned level(unsigned y)
+static void invalidate_cached_span(u32 address,u32 size)
 {
-    if (y<=16) return 0;
-    if (y>=235) return WAVEFORM_LEVELS-1;
-    return (y-16)*(WAVEFORM_LEVELS-1)/219;
+    if (!size || address<0x40000000u || address>0xffffffffu-size) return;
+    u32 end=address+size;
+    for (u32 section=address>>20;section<=(end-1u)>>20;++section) {
+        u32 entry=WORD(PAGE_TABLE+4u*section)^(section<<20);
+        if (entry!=0x14426u) continue;
+        u32 seg_start=section<<20;
+        u32 seg_end=seg_start+0x100000u;
+        if (seg_start<address) seg_start=address;
+        if (!seg_end || seg_end>end) seg_end=end;
+        u32 aligned_start=seg_start&~63u;
+        u32 aligned_end=((seg_end-1u)&~63u)+64u;
+        CALL(0x1034fa29u,void,const void *,u32)((const void *)aligned_start,aligned_end-aligned_start);
+    }
 }
 
 static void sample_frame(u32 frame,u32 output,u32 orientation,enum waveform_view view,u32 now)
@@ -44,31 +77,51 @@ static void sample_frame(u32 frame,u32 output,u32 orientation,enum waveform_view
     const u32 pitch=HALF(frame+6),width=HALF(frame+0xe),height=HALF(frame+0x10);
     const u32 left=HALF(frame+0x12),top=HALF(frame+0x14),rows=HALF(frame+0xc);
     const u32 y=WORD(frame+0x18),uv=WORD(frame+0x1c);
+    int cached=0;
     if (width<WAVEFORM_COLUMNS || height<SAMPLE_ROWS || pitch>4096 || rows>4096 ||
         left+width>HALF(frame+0xa) || left+width>pitch || top+height>rows ||
-        uv<=y || uv-y<pitch*rows || !uncached_span(y,pitch*rows)) return;
+        uv<=y || uv-y<pitch*rows || !frame_span(y,pitch*rows,&cached)) return;
+
+    if (cached) invalidate_cached_span(y+top*pitch,height*pitch);
 
     for (u32 row=0;row<WAVEFORM_LEVELS;++row)
         for (u32 col=0;col<WAVEFORM_COLUMNS;++col) samples[row][col]=0;
+
+    /* Always iterate in strictly ascending row-major memory order (src_y outer,
+     * src_x inner) across all orientations to avoid strided uncached DRAM reads. */
     const volatile unsigned char *luma=(const volatile unsigned char *)(y+top*pitch+left);
-    int across=1,down=(int)pitch;
-    u32 columns=width,lines=height;
-    if (orientation==Z72_LCD_LEFT || orientation==Z72_LCD_RIGHT) {
-        columns=height;
-        lines=width;
-        across=orientation==Z72_LCD_LEFT ? (int)pitch : -(int)pitch;
-        down=orientation==Z72_LCD_LEFT ? -1 : 1;
-        luma+=orientation==Z72_LCD_LEFT ? width-1 : (height-1)*pitch;
+    unsigned short xs[SAMPLE_ROWS];
+    if (orientation==Z72_LCD_LANDSCAPE) {
+        for (u32 c=0;c<WAVEFORM_COLUMNS;++c) xs[c]=(unsigned short)(((2u*c+1u)*width)>>7);
+        for (u32 r=0;r<SAMPLE_ROWS;++r) {
+            u32 sy=((2u*r+1u)*height)>>7;
+            const volatile unsigned char *line=luma+sy*pitch;
+            for (u32 c=0;c<WAVEFORM_COLUMNS;++c)
+                ++samples[level_lut[line[xs[c]]]][c];
+        }
     } else if (orientation==Z72_LCD_INVERTED) {
-        across=-1;
-        down=-(int)pitch;
-        luma+=(height-1)*pitch+width-1;
-    }
-    for (u32 row=0;row<SAMPLE_ROWS;++row) {
-        const volatile unsigned char *line=luma+down*(int)((2*row+1)*lines/(2*SAMPLE_ROWS));
-        for (u32 col=0;col<WAVEFORM_COLUMNS;++col) {
-            int offset=across*(int)((2*col+1)*columns/(2*WAVEFORM_COLUMNS));
-            ++samples[level(line[offset])][col];
+        for (u32 c=0;c<WAVEFORM_COLUMNS;++c) xs[c]=(unsigned short)((width-1u)-(((2u*c+1u)*width)>>7));
+        for (int r=SAMPLE_ROWS-1;r>=0;--r) {
+            u32 sy=(height-1u)-(((2u*(u32)r+1u)*height)>>7);
+            const volatile unsigned char *line=luma+sy*pitch;
+            for (int c=WAVEFORM_COLUMNS-1;c>=0;--c)
+                ++samples[level_lut[line[xs[c]]]][c];
+        }
+    } else if (orientation==Z72_LCD_LEFT) {
+        for (u32 r=0;r<SAMPLE_ROWS;++r) xs[r]=(unsigned short)((width-1u)-(((2u*r+1u)*width)>>7));
+        for (u32 c=0;c<WAVEFORM_COLUMNS;++c) {
+            u32 sy=((2u*c+1u)*height)>>7;
+            const volatile unsigned char *line=luma+sy*pitch;
+            for (int r=SAMPLE_ROWS-1;r>=0;--r)
+                ++samples[level_lut[line[xs[r]]]][c];
+        }
+    } else {
+        for (u32 r=0;r<SAMPLE_ROWS;++r) xs[r]=(unsigned short)(((2u*r+1u)*width)>>7);
+        for (int c=WAVEFORM_COLUMNS-1;c>=0;--c) {
+            u32 sy=(height-1u)-(((2u*(u32)c+1u)*height)>>7);
+            const volatile unsigned char *line=luma+sy*pitch;
+            for (u32 r=0;r<SAMPLE_ROWS;++r)
+                ++samples[level_lut[line[xs[r]]]][c];
         }
     }
     sample_output=output;

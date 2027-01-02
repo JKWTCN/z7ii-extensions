@@ -59,6 +59,7 @@ void screenshots_frame(z72_u32 route,z72_u32 frame);
 void screenshots_update(void);
 int screenshots_can_write(int gui_only);
 int screenshots_frame_info(z72_u32 route,z72_u32 frame,struct shot_frame *info);
+void screenshots_invalidate_cached_span(z72_u32 address,z72_u32 bytes);
 int screenshots_snapshot(z72_u32 output,enum shot_screen screen,struct shot_display *display,
                          const struct shot_buffers *buffers);
 int screenshots_compose(const struct shot_buffers *buffers,const struct shot_display *display,

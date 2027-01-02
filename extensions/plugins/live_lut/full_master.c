@@ -160,6 +160,28 @@ static int full_single_release(void)
             z72_photo_property(TIMER_SHOT_COUNT)==1);
 }
 
+#include "task_wake.h"
+static struct z72_task_wake assist_wake[2];
+static u32 assist_kick[2],lut_slave_wake,assist0_sleep_ms;
+static u32 release_backup_failed;
+static int remote_wake_supported;
+
+void full_assist_wake(unsigned index)
+{
+    if (index<2u) z72_task_wake_signal(&assist_wake[index]);
+}
+
+static int wake_slave_lut(void)
+{
+    return !remote_wake_supported || z72_slave_peer_notify_command(Z72_SLAVE_WAKE_LUT);
+}
+
+static void request_slave_lut_wake(void)
+{
+    if (!wake_slave_lut())
+        __atomic_store_n(&lut_slave_wake,1,__ATOMIC_RELEASE);
+}
+
 int full_guard_shutter(u32 callback)
 {
     enum { FULL_UP=0x1022aa25u, FULL_DOWN=0x1022aa5du };
@@ -169,10 +191,19 @@ int full_guard_shutter(u32 callback)
         blocked_full_press=0;
         return blocked;
     }
-    if (callback==FULL_DOWN && (blocked_full_press || (full_requires_single() &&
-        (__atomic_load_n(&base_paused,__ATOMIC_ACQUIRE) || !full_single_release())))) {
-        blocked_full_press=1;
-        return 1;
+    if (callback==FULL_DOWN) {
+        if (blocked_full_press || (full_requires_single() &&
+            (__atomic_load_n(&base_paused,__ATOMIC_ACQUIRE) ||
+             (!full_single_release() && !__atomic_load_n(&release_backup_failed,__ATOMIC_ACQUIRE))))) {
+            blocked_full_press=1;
+            return 1;
+        }
+        if (__atomic_load_n(&enabled,__ATOMIC_ACQUIRE) || full_grain_enabled()) {
+            for (unsigned i=0;i<2;++i) {
+                __atomic_store_n(&assist_kick[i],1,__ATOMIC_RELEASE);
+                full_assist_wake(i);
+            }
+        }
     }
     return 0;
 }
@@ -189,6 +220,8 @@ static void start_workers(void)
 {
     if(__atomic_load_n(&worker_mask,__ATOMIC_ACQUIRE)==3u ||
        __atomic_exchange_n(&worker_starting,1,__ATOMIC_ACQUIRE)) return;
+    z72_task_wake_init(&assist_wake[0]);
+    z72_task_wake_init(&assist_wake[1]);
     u32 mask=__atomic_load_n(&worker_mask,__ATOMIC_RELAXED);
     if(!(mask&2u) && z72_subject_af_start_task(&workers[1],2,assist1)) mask|=2u;
     if(!(mask&1u) && z72_subject_af_start_task(&workers[0],1,assist0)) mask|=1u;
@@ -216,6 +249,7 @@ static void stream_stop(void)
     if(!remote->stream.ticket) return;
     remote->stream.ticket=0;
     z72_slave_peer_clean(&remote->stream,sizeof(remote->stream));
+    request_slave_lut_wake();
 }
 
 static int stream_keep(void)
@@ -226,6 +260,8 @@ static int stream_keep(void)
 static int stream_wait(u32 count,int ready)
 {
     for(u32 i=0;i<3000 && stream_keep();++i) {
+        if(__atomic_load_n(&lut_slave_wake,__ATOMIC_ACQUIRE) && wake_slave_lut())
+            __atomic_store_n(&lut_slave_wake,0,__ATOMIC_RELEASE);
         z72_slave_peer_invalidate(&remote->ack,sizeof(remote->ack));
         if(remote->ack.ticket==stream_id) {
             if(remote->ack.ready>=2) return 0;
@@ -283,7 +319,10 @@ static int raw_expand(u32 *out)
     int async=__atomic_load_n(&worker_mask,__ATOMIC_ACQUIRE)&2u;
     if(!stream_read(0)) return 0;
     for(u32 i=0;i<RAW_CHUNKS;++i) {
-        if(async) __atomic_store_n(&stream_copy_job,i+1,__ATOMIC_RELEASE);
+        if(async) {
+            __atomic_store_n(&stream_copy_job,i+1,__ATOMIC_RELEASE);
+            full_assist_wake(1);
+        }
         else if(!stream_copy(i)) return 0;
         int ok=i+1==RAW_CHUNKS || stream_read(i+1);
         if(ok) hash=unpack_raw_main(out+i*(RAW_CHUNK/3),stream_input(i),hash);
@@ -322,7 +361,9 @@ static int stream_load(const struct raw_source *source)
         remote->heartbeat=stream_id;
         z72_slave_peer_clean(&remote->heartbeat,4);
         z72_slave_peer_clean(&remote->stream,sizeof(remote->stream));
+        request_slave_lut_wake();
         __atomic_store_n(&stream_file,file,__ATOMIC_RELEASE);
+        full_assist_wake(1);
         direct_begin(0,RAW_BYTES,stream_keep);
         __atomic_store_n(&stream_file,0,__ATOMIC_RELEASE);
         ok=direct_state==9;
@@ -345,13 +386,17 @@ static int renew_owner(void)
     /* The native UI clock can pause. Keep the liveness signal moving
      * while the worker continues to run, even with a frozen UI clock. */
     static u32 polls;
-    if((live && (!remote->heartbeat || now-heartbeat_ms>=50 || ++polls>=16)) ||
-       (!live && remote->heartbeat)) {
+    u32 step=assist0_sleep_ms ? assist0_sleep_ms : 1u;
+    polls+=step;
+    u32 prev=remote->heartbeat;
+    if((live && (!prev || now-heartbeat_ms>=250 || polls>=250)) ||
+       (!live && prev)) {
         polls=0;
         heartbeat_ms=now;
-        u32 next=remote->heartbeat+1u;
+        u32 next=prev+1u;
         remote->heartbeat=live ? (next ? next : 1u) : 0;
         z72_slave_peer_clean(&remote->heartbeat,4);
+        if(!prev || !live) request_slave_lut_wake();
     }
     return live;
 }
@@ -438,9 +483,11 @@ static int run_tile(unsigned index)
     struct lut_lane *lane=&remote->lanes[index];
     unsigned char *tile=tiles[index];
     z72_slave_peer_invalidate(&lane->job,sizeof(lane->job));
-    u32 next=*(volatile u32 *)&lane->job.serial;
+    u32 next=__atomic_load_n(&lane->job.serial,__ATOMIC_ACQUIRE);
+    __asm__ volatile("dmb sy" ::: "memory");
     u32 width=lane->job.width,rows=lane->job.rows;
     u32 weight=lane->job.weight;
+    struct film_grain grain=lane->job.grain;
     if(next==lane->completed || !lut_job_valid(width,rows,weight!=0)) return 0;
     u32 bytes=(weight ? 2u : 1u)*rows*width;
     int raw=weight && remote->control.bytes==RAW_BYTES;
@@ -450,10 +497,10 @@ static int run_tile(unsigned index)
         full_tile_sync(lane->tile,bytes,0);
         full_copy_aligned(tile,lane->tile,bytes);
         if(weight) {
-            full_strip_pinned(tile,width,rows,table,pinned,weight,lane->job.grain);
+            full_strip_pinned(tile,width,rows,table,pinned,weight,grain);
             unpin_lookup(pinned);
         } else {
-            film_grain_tile(tile,width,rows,lane->job.grain);
+            film_grain_tile(tile,width,rows,grain);
         }
         full_copy_aligned(lane->tile,tile,bytes);
         full_tile_sync(lane->tile,bytes,1);
@@ -488,6 +535,7 @@ static int master_expand(u32 *out,const u32 *source,unsigned bytes,int (*keep)(v
     warm_source=source;
     warm_bytes=bytes;
     __atomic_store_n(&warm_next,0,__ATOMIC_RELEASE);
+    full_assist_wake(1);
     int live=1;
     for(;;) {
         u32 first=__atomic_fetch_add(&warm_next,WARM_BATCH,__ATOMIC_ACQ_REL)&~WARM_PIN;
@@ -514,6 +562,8 @@ static void assist(unsigned index)
         }
         if(!index && !__atomic_exchange_n(&service_gate,1,__ATOMIC_ACQUIRE)) {
             direct_service();
+            if(__atomic_exchange_n(&lut_slave_wake,0,__ATOMIC_ACQ_REL))
+                request_slave_lut_wake();
             __atomic_store_n(&service_gate,0,__ATOMIC_RELEASE);
         }
         if(run_tile(index)) {
@@ -525,17 +575,33 @@ static void assist(unsigned index)
             continue;
         }
         if(index && help_expand()) continue;
-        u32 delay=__atomic_load_n(&enabled,__ATOMIC_ACQUIRE) ? 3 : 50;
-        if(active_polls) { --active_polls; delay=1; }
-        if(index && __atomic_load_n(&stream_file,__ATOMIC_ACQUIRE)) delay=1;
-        Z72_CARD_CALL(0x103dc539u,void,u32)(delay);
+        if(__atomic_exchange_n(&assist_kick[index],0,__ATOMIC_ACQ_REL)) {
+            if(active_polls<250u) active_polls=250u;
+        } else if(remote) {
+            z72_slave_peer_invalidate(&remote->busy,4);
+            if(*(volatile u32 *)&remote->busy!=LUT_IDLE && active_polls<20u)
+                active_polls=20u;
+        }
+        u32 wait_ms=Z72_WAKE_FOREVER;
+        if(active_polls) { --active_polls; wait_ms=1u; }
+        else if(index && __atomic_load_n(&stream_file,__ATOMIC_ACQUIRE)) wait_ms=1u;
+        else if(!index && __atomic_load_n(&lut_slave_wake,__ATOMIC_ACQUIRE)) wait_ms=10u;
+        else if(!index) {
+            int hold=__atomic_load_n(&servicing,__ATOMIC_ACQUIRE) ||
+                     __atomic_load_n(&lookup_wanted,__ATOMIC_ACQUIRE);
+            if(!hold && remote) {
+                z72_slave_peer_invalidate(&remote->resident,sizeof(remote->resident));
+                hold=remote->resident.held!=0;
+            }
+            if(hold) wait_ms=500u;
+        }
+        if(!index) assist0_sleep_ms=wait_ms==Z72_WAKE_FOREVER ? 0u : wait_ms;
+        z72_task_wake_wait(&assist_wake[index],wait_ms);
     }
 }
 
 static void assist0(void *unused) { (void)unused; assist(0); }
 static void assist1(void *unused) { (void)unused; assist(1); }
-
-static int remote_wake_supported;
 
 static int connect_jpeg(void)
 {
@@ -716,11 +782,16 @@ static void update_enabled(u32 paused)
     /* The worker and its peer lease can stay live while JPEG dispatch is paused. */
     __atomic_store_n(&lookup_wanted,active || (photo && paused),__ATOMIC_RELEASE);
     u32 weight=lut_strength_weight(cloud_lut_strength());
-    if(!remote || (active==enabled && weight==remote->control.weight)) return;
+    if(!remote || (active==enabled && weight==remote->control.weight)) {
+        full_assist_wake(0);
+        return;
+    }
     remote->control.enabled=active;
     remote->control.weight=weight;
     z72_slave_peer_clean(&remote->control,sizeof(remote->control));
     __atomic_store_n(&enabled,active,__ATOMIC_RELEASE);
+    __atomic_store_n(&lut_slave_wake,1,__ATOMIC_RELEASE);
+    full_assist_wake(0);
 }
 
 void full_enable(u32 slot)
@@ -746,9 +817,11 @@ static int save_release_backup(u32 timer,u32 burst)
     const u32 words[SAVED_RELEASE_WORDS]={timer,burst};
     if (!extension_settings_save_record(&release_settings,words,SAVED_RELEASE_WORDS,valid_saved_release)) {
         release_retry_after=now+1000u;
+        __atomic_store_n(&release_backup_failed,1,__ATOMIC_RELEASE);
         return 0;
     }
     release_retry_after=0;
+    __atomic_store_n(&release_backup_failed,0,__ATOMIC_RELEASE);
     saved_release[SAVED_TIMER_COUNT]=timer;
     saved_release[SAVED_BURST]=burst;
     return 1;
@@ -801,6 +874,8 @@ static void restore_release(u32 count)
 void full_update_release(void)
 {
     int want=full_requires_single();
+    if (!want || full_single_release())
+        __atomic_store_n(&release_backup_failed,0,__ATOMIC_RELEASE);
     if ((!want && !saved_release[SAVED_TIMER_COUNT] && !saved_release[SAVED_BURST]) || z72_photo_powering_off()) return;
     if (want && !install_release_hook()) return;
     u32 count=z72_photo_property(TIMER_SHOT_COUNT);
@@ -827,6 +902,12 @@ enum full_jpeg_activity full_jpeg_activity(void)
     if(!remote || (!lut && !full_grain_enabled() && !full_glow_mode())) return FULL_JPEG_IDLE;
     z72_slave_peer_invalidate(&remote->busy,4);
     u32 busy=*(volatile u32 *)&remote->busy;
+    if(busy!=LUT_IDLE) {
+        for (unsigned i=0;i<2;++i) {
+            __atomic_store_n(&assist_kick[i],1,__ATOMIC_RELEASE);
+            full_assist_wake(i);
+        }
+    }
     if(busy==LUT_COMBINED_GRADING) return FULL_JPEG_COMBINED;
     if(busy==LUT_FILM_GRADING) return FULL_JPEG_FILM;
     if(busy==LUT_GLOW_COMBINED_GRADING) return FULL_JPEG_GLOW_COMBINED;
@@ -949,6 +1030,8 @@ void full_finish(int saved)
         __atomic_store_n(&service_gate,0,__ATOMIC_RELEASE);
     }
     __atomic_store_n(&requested,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&lut_slave_wake,1,__ATOMIC_RELEASE);
+    full_assist_wake(0);
 }
 
 unsigned full_raw_status(void)

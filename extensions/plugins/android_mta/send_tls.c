@@ -46,9 +46,19 @@ static int download_read(void *socket,unsigned char *buffer,size_t bytes)
 
 static int download_write(void *socket,const unsigned char *buffer,size_t bytes)
 {
-    if (!drain_download()) return -1;
+    if (!drain_download()) {
+        if (pipeline.original_buffer) {
+            pipeline.engine->obuf=pipeline.original_buffer;
+            pipeline.original_buffer=0;
+        }
+        return -1;
+    }
     if (!pipeline.original_buffer) return pipeline.write(socket,buffer,bytes);
-    if (buffer!=pipeline.engine->obuf || bytes!=pipeline.record_bytes) return -1;
+    if (buffer!=pipeline.engine->obuf || bytes!=pipeline.record_bytes) {
+        pipeline.engine->obuf=pipeline.original_buffer;
+        pipeline.original_buffer=0;
+        return -1;
+    }
     /* The I/O layer acknowledges the complete record after this callback. */
     pipeline.engine->obuf=pipeline.original_buffer;
     pipeline.original_buffer=0;
@@ -133,7 +143,10 @@ static unsigned char *main_gcm_encrypt(const br_sslrec_out_class **ctx,int type,
         if (pipeline.pending_bytes) {
             ++pipelined_records;
             /* The main E6 encrypts in the other slot during this TCP write. */
-            drain_download();
+            if (!drain_download()) {
+                context->vtable.out=&br_sslrec_out_gcm_vtable;
+                return br_sslrec_out_gcm_vtable.inner.encrypt(ctx,type,version,data,bytes);
+            }
         }
         unsigned char *encoded=await_record(mailbox,generation,output);
         if (encoded) {

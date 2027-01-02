@@ -11,29 +11,47 @@ typedef void (*gatt_event)(void *context,const u32 *event);
 #define ORIGINAL_CLIENT_CALLBACK ((gatt_event)0xb106ee5fu)
 
 static unsigned char fragment[MTA_OFFER_BYTES];
-static volatile u32 expected,complete,more;
+static volatile u32 expected,pending,complete,more;
 static volatile int fragment_bytes;
 
 static void read_complete(void *context,const u32 *event)
 {
-    if ((u32)context!=GATT_CONTEXT || !expected || event[0]!=expected) {
+    if ((u32)context!=GATT_CONTEXT) {
         ORIGINAL_CLIENT_CALLBACK(context,event);
         return;
     }
-    if (complete) return;
+    if (expected && event[0]==expected) {
+        if (complete) return;
 
-    fragment_bytes=-1;
-    more=0;
-    if (!event[1]) {
-        const u32 size=*(const unsigned short *)(GATT_CLIENT+0x2cu);
-        const unsigned char *data=*(const unsigned char *const *)(GATT_CLIENT+0x30u);
-        if (data && size<=sizeof(fragment)) {
-            for (u32 i=0;i<size;++i) fragment[i]=data[i];
-            fragment_bytes=(int)size;
-            more=*(const u32 *)(GATT_CLIENT+0x34u)!=0;
+        fragment_bytes=-1;
+        more=0;
+        if (!event[1]) {
+            const u32 size=*(const unsigned short *)(GATT_CLIENT+0x2cu);
+            const unsigned char *data=*(const unsigned char *const *)(GATT_CLIENT+0x30u);
+            if (data && size<=sizeof(fragment)) {
+                for (u32 i=0;i<size;++i) fragment[i]=data[i];
+                fragment_bytes=(int)size;
+                more=*(const u32 *)(GATT_CLIENT+0x34u)!=0;
+            }
         }
+        pending=0;
+        complete=1;
+        return;
     }
-    complete=1;
+    if (!expected && (event[0]==ATT_READ || event[0]==ATT_READ_BLOB)) {
+        if (event[0]==pending) pending=0;
+        return;
+    }
+    ORIGINAL_CLIENT_CALLBACK(context,event);
+}
+
+void mta_send_read_restore(void)
+{
+    NATIVE(0xb101dedbu,void,void)();
+    expected=0;
+    pending=0;
+    if (CLIENT_CALLBACK==read_complete) CLIENT_CALLBACK=ORIGINAL_CLIENT_CALLBACK;
+    NATIVE(0xb101dee7u,void,void)();
 }
 
 static u32 tick(void) { return *(const volatile u32 *)0xb1201de0u; }
@@ -54,11 +72,17 @@ int mta_send_read_characteristic(unsigned short handle,unsigned char *out,u32 ca
     const u32 started=tick();
     do {
         NATIVE(0xb101dedbu,void,void)();
+        const u32 op=copied ? ATT_READ_BLOB : ATT_READ;
         complete=0;
-        expected=copied ? ATT_READ_BLOB : ATT_READ;
+        expected=op;
+        pending=op;
         *(volatile unsigned short *)(GATT_CLIENT+0x10u)=handle;
         *(volatile unsigned short *)(GATT_CLIENT+0x12u)=(unsigned short)copied;
         const u32 queued=NATIVE(copied ? 0xb1049cf3u : 0xb1049c97u,u32,u32)(GATT_CLIENT);
+        if (queued!=ATT_QUEUED) {
+            expected=0;
+            pending=0;
+        }
         NATIVE(0xb101dee7u,void,void)();
         if (queued!=ATT_QUEUED) break;
         while (!complete && active(context) && tick()-started<READ_TIMEOUT_MS)
@@ -76,7 +100,7 @@ int mta_send_read_characteristic(unsigned short handle,unsigned char *out,u32 ca
 
     NATIVE(0xb101dedbu,void,void)();
     expected=0;
-    if (CLIENT_CALLBACK==read_complete) CLIENT_CALLBACK=ORIGINAL_CLIENT_CALLBACK;
+    if (!pending && CLIENT_CALLBACK==read_complete) CLIENT_CALLBACK=ORIGINAL_CLIENT_CALLBACK;
     NATIVE(0xb101dee7u,void,void)();
     mta_wipe(fragment,sizeof(fragment));
     if (result<0) mta_wipe(out,copied);

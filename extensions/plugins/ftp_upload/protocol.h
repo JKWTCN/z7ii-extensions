@@ -29,6 +29,7 @@ struct ftp_request {
     unsigned int large_send_address;
     unsigned int overwrite;
     char folder[64];
+    volatile unsigned int enabled;
 };
 struct ftp_result {
     volatile unsigned int stage;

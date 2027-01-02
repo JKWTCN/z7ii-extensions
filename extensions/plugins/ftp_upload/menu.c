@@ -687,7 +687,7 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 
 static int holds_wifi(void)
 {
-    return ftp_transferring(ftp_current_job()) || ftp_auto_enabled() ||
+    return ftp_holds_wifi() ||
         (WORD(ROTATION_PAGE)==2 && WORD(ROTATION_PAGE+0x24) && ftp_header_owned(WORD(ROTATION_PAGE+0x28)));
 }
 

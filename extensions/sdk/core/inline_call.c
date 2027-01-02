@@ -8,6 +8,7 @@ typedef z72_u32 u32;
 enum { EXEC_BASE=0x10000000u, WRITE_BASE=0xbaa00000u, CODE_BYTES=0x900000u,
        TABLE=0xb2b74000u, LOAD_PC=0xf000f8dfu, SPIN_LIMIT=600000u };
 enum { WAITING=1, PARKED, RELEASE, FINISHED };
+enum { PEER_PENDING=1u };
 static u32 busy,sequence,state,peer_ready;
 static const struct z72_inline_site property_reader={
     .site=0x101017d8u,.original=0x460cb538u,.continuation=0x60212100u
@@ -150,8 +151,8 @@ static int change(u32 previous,u32 next)
 static void park_peer(void *argument)
 {
     u32 saved=mask_interrupts(),token=(u32)argument;
-    peer_ready=code_table() ? (u32)active_pool() : 0;
     if (change(token|WAITING,token|PARKED)) {
+        __atomic_store_n(&peer_ready,code_table() ? (u32)active_pool() : 0,__ATOMIC_RELEASE);
         while (__atomic_load_n(&state,__ATOMIC_ACQUIRE)==(token|PARKED)) {}
         sync_fetch();
         __atomic_store_n(&state,token|FINISHED,__ATOMIC_RELEASE);
@@ -163,6 +164,7 @@ static int park(u32 token)
 {
     u32 core=core_id();
     if (core>=2 || ((u32 (*)(void))0x1011ff88u)()!=(1u<<(core^1u))) return 0;
+    __atomic_store_n(&peer_ready,PEER_PENDING,__ATOMIC_RELEASE);
     __atomic_store_n(&state,token|WAITING,__ATOMIC_RELEASE);
     /* The native sender waits for acceptance. The callback remains parked
      * until the writer completes publication or rolls back. */
@@ -227,8 +229,10 @@ static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 tar
     u32 token=(++sequence)<<3;
     enum z72_inline_result result=Z72_INLINE_BUSY;
     if (park(token)) {
+        u32 ready;
+        while ((ready=__atomic_load_n(&peer_ready,__ATOMIC_ACQUIRE))==PEER_PENDING) {}
         result=Z72_INLINE_MISMATCH;
-        if (peer_ready==(u32)pool && active_pool()==pool && mapped(site) && mapped(site+7u) &&
+        if (ready==(u32)pool && active_pool()==pool && mapped(site) && mapped(site+7u) &&
             same(site+4u,patch->continuation) && (!install || same(site,patch->original))) {
             u32 island=find_slot(pool,target,install);
             u32 redirect=branch(site,island,kind==CALL);

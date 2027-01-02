@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "shortcut.h"
+#include "display_state.h"
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
 typedef z72_u32 u32;
@@ -30,13 +31,25 @@ static u32 cycle_next(u32 mask)
     return 0;
 }
 
+/* Preserve queued presses across the transient stock ISO overlay (0xb202be70 == 5). */
+static int af_iso_overlay_context(void)
+{
+    u32 output=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)&7u,scene=Z72_DISPLAY_BYTE(0xb181da91u);
+    u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
+    return ((output==Z72_LCD_OUTPUT && scene==0u) || (output==Z72_EVF_OUTPUT && scene==2u)) &&
+        !Z72_DISPLAY_BYTE(0xb1821b18u) && Z72_DISPLAY_WORD(0xb202f728u)==0xb1821b1cu &&
+        Z72_DISPLAY_BYTE(0xb202be70u)==5u && !Z72_DISPLAY_WORD(0xb25519b8u) &&
+        !Z72_DISPLAY_WORD(0xb181dabcu) && !Z72_DISPLAY_BYTE(0xb202c016u) &&
+        !Z72_DISPLAY_BYTE(0xb202c017u) && !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+}
+
 static void af_shortcut_input(z72_u32 packet)
 {
     /* The input callback precedes the GUI task. Capture only; never change
      * properties or write the CFG here. Native assignment None still reaches
      * this callback. +10/+38/+24 are press edges, not the held-state words. */
     if (!z72_f2_photo_context()) {
-        cancel_pending();
+        if (!af_iso_overlay_context()) cancel_pending();
         return;
     }
     if (!packet) return;
@@ -53,7 +66,9 @@ static void af_shortcut_update(void)
     for (u32 i=0;i<Z72_F2_BUTTONS;++i) {
         u32 presses=__atomic_load_n(&pending[i],__ATOMIC_RELAXED);
         if (!presses) continue;
-        if (!z72_f2_photo_context() || CALL(0x10580591u,u32,u32,u32)(0x44,0)) {
+        int in_photo=z72_f2_photo_context();
+        if (!in_photo && af_iso_overlay_context()) return;
+        if (!in_photo || CALL(0x10580591u,u32,u32,u32)(0x44,0)) {
             cancel_pending();
             return;
         }

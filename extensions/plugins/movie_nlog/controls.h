@@ -25,12 +25,21 @@ static int valid_choice(u32 value) { return (value>>1)<fields[NLOG_SPLIT].count;
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("NLOG",0x31474c4eu,valid_choice);
 
 static int enabled(void) { return load(&nlog_done_enabled)!=0; }
+static int mode_active(void) { return load(&nlog_done_enabled)!=0; }
+static int owns_capture(void) { return load(&nlog_done_enabled)!=0 || load(&mode_claimed)!=0; }
 
 static int enable_capture(void)
 {
     /* N-Log and RAW own the same exclusive encoder / capture resource. */
-    if (encoder_pending || !z72_movie_mode_claim(Z72_MOVIE_NLOG)) return 0;
+    reap_encoder();
+    if (load(&encoder_pending)) return 0;
+    if (!load(&mode_claimed)) {
+        if (!z72_movie_mode_claim(Z72_MOVIE_NLOG)) return 0;
+        publish(&mode_claimed,1);
+    }
     if (z72_raw_input_install()!=Z72_INLINE_READY) goto failed;
+    z72_task_wake_init(&capture_wake);
+    z72_task_wake_init(&card_wake);
     if (!start_worker(&producer,capture_worker,1u)) goto failed;
     if (!start_worker(&writer,card_worker,2u)) goto failed;
     if (!install()) goto failed;
@@ -42,15 +51,22 @@ static int enable_capture(void)
     publish(&nlog_done_enabled,1);
     return 1;
 failed:
-    z72_movie_mode_release(Z72_MOVIE_NLOG);
+    if (uninstall() && load(&mode_claimed)) {
+        publish(&mode_claimed,0);
+        z72_movie_mode_release(Z72_MOVIE_NLOG);
+    }
     return 0;
 }
 
 static int disable_capture(void)
 {
-    if (encoder_pending || !uninstall()) return 0;
+    reap_encoder();
+    if (load(&encoder_pending) || !uninstall()) return 0;
     publish(&stage,IDLE);
-    z72_movie_mode_release(Z72_MOVIE_NLOG);
+    if (load(&mode_claimed)) {
+        publish(&mode_claimed,0);
+        z72_movie_mode_release(Z72_MOVIE_NLOG);
+    }
     return 1;
 }
 
@@ -64,24 +80,25 @@ static void load_choice(void)
 
 static u32 selection(u32 field)
 {
-    return field==NLOG_ENABLE ? !enabled() : load(&split_choice);
+    return field==NLOG_ENABLE ? !mode_active() : load(&split_choice);
 }
 
 static int save_choice(u32 field,u32 row)
 {
     if (field>NLOG_SPLIT || row>=fields[field].count) return 0;
-    const int on=field==NLOG_ENABLE ? !row : enabled();
+    const int was_on=mode_active();
+    const int on=field==NLOG_ENABLE ? !row : was_on;
     const u32 split=field==NLOG_SPLIT ? row : load(&split_choice);
-    const int toggle=on!=enabled();
+    const int need_enable=on && !enabled();
+    const int need_disable=!on && (was_on || load(&mode_claimed)!=0);
     if (load(&session)!=OFF || WORD(GRAPH+4u) || BYTE(0xb1811788u) || BYTE(0xb181176cu)) {
         return 0;
     }
-    if (toggle && !(on ? enable_capture() : disable_capture())) return 0;
+    if (need_enable && !enable_capture()) return 0;
+    if (need_disable && !disable_capture()) return 0;
     if (!extension_settings_save(&settings,(split<<1)|(u32)on)) {
-        if (toggle) {
-            if (on) disable_capture();
-            else enable_capture();
-        }
+        if (need_enable) disable_capture();
+        else if (need_disable) enable_capture();
         return 0;
     }
     publish(&split_choice,split);
@@ -92,29 +109,35 @@ static int save_choice(u32 field,u32 row)
  * native MOV capture. Retain the key through release, including a hold. */
 static void input(u32 packet)
 {
+    if (!packet) return;
     enum { REC=4 };
     const int down=z72_f2_held(packet,REC);
     const int press=z72_f2_pressed(packet,REC);
     if (!claimed_key) {
-        if (!press || !enabled()) return;
-        if (WORD(0xb25519b8u)!=1u || BYTE(0xb1811788u) ||
-            BYTE(0xb181176cu) || WORD(0xb202f728u)!=0xb1821b1cu ||
-            (BYTE(0xb1824f0cu)>=1u && BYTE(0xb1824f0cu)<=3u) ||
-            (BYTE(0xb1828174u)>=1u && BYTE(0xb1828174u)<=3u)) return;
+        if (!press) return;
         const u32 state=load(&session);
-        if (state==OPENING || state==RUNNING) stop_stream(USER);
-        else if (state==OFF && load(&stage)==WARM && load(&range_active) && bound() &&
-                 !encoder_pending && !WORD(0xb26b38c8u)) {
-            publish(&failed,0);
-            publish(&stop_reason,0);
-            publish(&session,OPENING);
+        if (state==OPENING || state==RUNNING) {
+            stop_stream(USER);
+        } else {
+            if (!enabled() || WORD(0xb25519b8u)!=1u || BYTE(0xb1811788u) ||
+                BYTE(0xb181176cu) || WORD(0xb202f728u)!=0xb1821b1cu ||
+                (BYTE(0xb1824f0cu)>=1u && BYTE(0xb1824f0cu)<=3u) ||
+                (BYTE(0xb1828174u)>=1u && BYTE(0xb1828174u)<=3u)) return;
+            if (state==OFF && load(&stage)==WARM && load(&range_active) && bound() &&
+                reap_encoder() && !load(&encoder_pending) && !WORD(0xb26b38c8u)) {
+                publish(&failed,0);
+                publish(&stop_reason,0);
+                publish(&session,OPENING);
+                z72_task_wake_signal(&card_wake);
+                z72_task_wake_signal(&capture_wake);
+            }
         }
     }
     claimed_key=down;
     z72_f2_clear_key((u32 *)packet,REC);
 }
 
-static u32 value(void) { return enabled() ? Z72_VALUE_ON : Z72_VALUE_OFF; }
+static u32 value(void) { return mode_active() ? Z72_VALUE_ON : Z72_VALUE_OFF; }
 
 static u32 option_status(u32 field)
 {
@@ -168,6 +191,6 @@ static void collect(struct z72_diagnostic_log *log)
 static const struct z72_diagnostics_source diagnostics={"movie_nlog",collect};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_nlog={
-    .setup=&menu,.load_settings=load_choice,.observe_raw_input=input,.owns_movie_capture=enabled,
+    .setup=&menu,.load_settings=load_choice,.observe_raw_input=input,.owns_movie_capture=owns_capture,
     .movie_status_icon=icon,.resources=&resources,.diagnostics=&diagnostics,
 };

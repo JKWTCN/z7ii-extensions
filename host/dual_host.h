@@ -30,19 +30,31 @@ struct z72_slave_state {
 
 static inline void z72_clean_to_poc(const volatile void *data, unsigned int size)
 {
+    if (!size) return;
     unsigned int address = (unsigned int)data;
+    unsigned int last = size - 1u > ~0u - address ? ~0u : address + (size - 1u);
+    unsigned int p = address & ~31u, end = last & ~31u;
     __asm__ volatile("dsb sy" ::: "memory");
-    for (unsigned int offset = 0; offset < size; offset += 32)
-        __asm__ volatile("mcr p15,0,%0,c7,c10,1" :: "r"(address + offset) : "memory");
+    for (;;) {
+        __asm__ volatile("mcr p15,0,%0,c7,c10,1" :: "r"(p) : "memory");
+        if (p == end) break;
+        p += 32u;
+    }
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
 static inline void z72_invalidate_from_poc(const volatile void *data, unsigned int size)
 {
+    if (!size) return;
     unsigned int address = (unsigned int)data;
+    unsigned int last = size - 1u > ~0u - address ? ~0u : address + (size - 1u);
+    unsigned int p = address & ~31u, end = last & ~31u;
     __asm__ volatile("dsb sy" ::: "memory");
-    for (unsigned int offset = 0; offset < size; offset += 32)
-        __asm__ volatile("mcr p15,0,%0,c7,c6,1" :: "r"(address + offset) : "memory");
+    for (;;) {
+        __asm__ volatile("mcr p15,0,%0,c7,c6,1" :: "r"(p) : "memory");
+        if (p == end) break;
+        p += 32u;
+    }
     __asm__ volatile("dsb sy" ::: "memory");
 }
 

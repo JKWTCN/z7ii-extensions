@@ -117,6 +117,7 @@ static void og_record_retire_native_slots(void)
     if (og_record_count<=og_record_pool_first) return;
     store(&og_record_pool_retiring,1u);
     og_record_release_native_slots();
+    if (load(&og_record_pool_retiring)) og_worker_signal();
 }
 
 static void og_record_neutral_padding(u32 y,u32 rows,u32 end,u32 tone)
@@ -548,6 +549,7 @@ static int og_record_copy(u32 slot,u32 source,u32 deadline)
                 /* The ordinary Raster reaper owns the slot until the late reply. */
                 store(&og_record_timeout,slot+1u);
                 __atomic_fetch_add(&og_record_trace[OG_REC_COPY_TIMEOUT],1u,__ATOMIC_RELAXED);
+                og_worker_signal();
             }
         }
 
@@ -590,6 +592,7 @@ static int og_record_copy(u32 slot,u32 source,u32 deadline)
     if (!event) {
         store(&og_record_timeout,slot+1u);
         __atomic_fetch_add(&og_record_trace[OG_REC_COPY_TIMEOUT],1u,__ATOMIC_RELAXED);
+        og_worker_signal();
     }
     return event==1u;
 }

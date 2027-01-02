@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "diagnostics.h"
 #include "native_task.h"
+#include "task_wake.h"
 #include "wireless.h"
 #include "wireless_offsets.h"
 #include "send_main.h"
@@ -15,10 +16,12 @@ enum { SCAN_ROUTE=0xb10d651cu, SCAN_STOCK=0xb1070b81u, IPC_QUEUED=2u, BLE_STOP_I
 enum { WIRELESS_MODE=0xb297ad58u, WIRELESS_USERS=0xb297ad6cu, WIRELESS_OPERATION=0xb297ad71u,
        PAIRING_READY=2u, PAIRING_STOPPING=5u, PAIRING_USER=0x20u, PAIRING_OPERATION=4u };
 enum { PAIRING_DRIVER=0xb2aa2504u, PAIRING_IDLE=0u, PAIRING_CLOSE_PENDING=8u };
-enum { STANDBY_REFRESH_MS=500u, TLS_POLL_MS=1u };
+/* Worst-case ARM926 teardown: 8s socket + 11s link + 5s unlink + 6s AP stop. */
+enum { STANDBY_REFRESH_MS=500u, TLS_POLL_MS=1u, STOP_TIMEOUT_MS=32000u };
 
 static u32 job_ids[MTA_SEND_FILES],job_count,phase=SEND_DONE,outcome,request_start,request_stop,chosen=MTA_SEND_PEERS;
 static u32 worker_started,task[8],restore_failed;
+static struct z72_task_wake control_wake;
 static u32 standby_refreshed_at;
 static u32 ble_start=MTA_PENDING,ble_stop=MTA_PENDING;
 static u32 start_submit=MTA_PENDING,scan_submit=MTA_PENDING,scan_reply=MTA_PENDING,scan_reports;
@@ -149,6 +152,9 @@ static u32 transfer(volatile struct mta_send_request *request,
     struct mta_tls_peer peer={0};
     u32 result;
     for (;;) {
+        /* Load scan_reply before invalidating report so reply != MTA_PENDING
+         * cannot pair with a stale SEND_STARTING phase snapshot. */
+        const u32 reply=load(&scan_reply);
         invalidate(report,sizeof(*report));
         const u32 current=report->phase;
         store(&scan_reports,report->scan_reports);
@@ -186,9 +192,6 @@ static u32 transfer(volatile struct mta_send_request *request,
             store(&slave_tls_integrity_fallbacks,peer.integrity_fallbacks);
             result=report->outcome;
             store(&auxiliary_outcome,result);
-            volatile unsigned char *tls=(volatile unsigned char *)&data->tls;
-            for (u32 i=0;i<sizeof(data->tls);++i) tls[i]=0;
-            clean(data->tls,sizeof(data->tls));
             break;
         }
         if (current==SEND_STREAMING) {
@@ -203,7 +206,6 @@ static u32 transfer(volatile struct mta_send_request *request,
             }
             store(&slave_tls_state,peer.state);
         }
-        const u32 reply=load(&scan_reply);
         const u32 time=now();
         refresh_standby(time);
         const u32 consumed=report->consumed;
@@ -218,7 +220,7 @@ static u32 transfer(volatile struct mta_send_request *request,
             set_phase(SEND_RESTORING);
         }
         if (stopping) {
-            if (current==SEND_STARTING || now()-stop_at>=18000u) {
+            if ((current==SEND_STARTING && reply!=MTA_PENDING) || now()-stop_at>=STOP_TIMEOUT_MS) {
                 result=load(&request_stop) ? MTA_SEND_CANCELLED : SEND_ERR_RADIO;
                 break;
             }
@@ -260,6 +262,9 @@ static u32 transfer(volatile struct mta_send_request *request,
     }
     mta_tls_peer_close(&peer);
     mta_tls_clear_records();
+    volatile unsigned char *tls=(volatile unsigned char *)&data->tls;
+    for (u32 i=0;i<sizeof(data->tls);++i) tls[i]=0;
+    clean(data->tls,sizeof(data->tls));
     return result;
 }
 
@@ -409,14 +414,16 @@ static void control(void *argument)
             store(&outcome,run_send());
             store(&request_start,0);
             set_phase(SEND_DONE);
+            continue;
         }
-        pause(100);
+        z72_task_wake_wait(&control_wake,Z72_WAKE_FOREVER);
     }
 }
 
 int mta_sender_start_batch(const u32 *ids,u32 count)
 {
     if (!count || count>MTA_SEND_FILES || load(&phase)!=SEND_DONE) return 0;
+    z72_task_wake_init(&control_wake);
     if (!worker_started) {
         const unsigned char *template=z72_native_task_template();
         if (!template || !z72_native_task_start(template,task_args,task,control,1)) {
@@ -432,6 +439,7 @@ int mta_sender_start_batch(const u32 *ids,u32 count)
     store(&request_stop,0);
     set_phase(SEND_STARTING);
     store(&request_start,1);
+    z72_task_wake_signal(&control_wake);
     return 1;
 }
 

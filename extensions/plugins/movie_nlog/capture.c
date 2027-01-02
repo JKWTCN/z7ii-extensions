@@ -14,6 +14,7 @@
 #include "extension_settings.h"
 #include "card_slots.h"
 #include "movie_raster.h"
+#include "task_wake.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -57,9 +58,10 @@ static u32 source_size;
 static struct sample pending,jobs[JOBS];
 static u32 baseline[MAX_SLOTS][2];
 static u32 submitted[MAX_SLOTS],completed[MAX_SLOTS];
-static u32 stage,updates,previous,active,installed,wait_count,seen_count;
+static u32 stage,updates,previous,active,inline_hooks_mask,done_hooks_mask,mode_claimed,wait_count,seen_count;
 static u32 range_active,source_pitch,stable,table_match;
 static u32 session,stop_reason,issued,taken,produced,consumed,last_activity;
+static struct z72_task_wake capture_wake,card_wake;
 
 static u32 load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void publish(u32 *p,u32 v) { __atomic_store_n(p,v,__ATOMIC_RELEASE); }
@@ -80,7 +82,10 @@ static void sleep_ms(u32 ms) { CALL(0x103dc539u,void,u32)(ms); }
 static void stop_stream(u32 reason)
 {
     u32 empty=0;
-    __atomic_compare_exchange_n(&stop_reason,&empty,reason,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+    if (__atomic_compare_exchange_n(&stop_reason,&empty,reason,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+        z72_task_wake_signal(&capture_wake);
+        z72_task_wake_signal(&card_wake);
+    }
 }
 
 static int metadata(u32 addr,u32 bytes)
@@ -270,10 +275,19 @@ static __attribute__((used,noinline)) void side_cadence(u32 source,u32 target,u3
     CALL(0x10265355u,void,u32,u32,u32,u32)(source,target,count,pool);
 }
 
-/* Both side-list calls in 1026563E keep the current work item in r4. */
+/* Both side-list calls in 1026563E keep the current work item in r4.
+ * Allocate an 8-byte-aligned stack slot for the 5th AAPCS arg so it never
+ * aliases the saved r4 slot that pop {r4, pc} restores on return. */
 static __attribute__((naked)) void side_cadence_call(void)
 {
-    __asm__ volatile("push {r4,lr}\n bl side_cadence\n pop {r4,pc}\n");
+    __asm__ volatile(
+        "push {r4,lr}\n"
+        "sub sp, #8\n"
+        "str r4, [sp]\n"
+        "bl side_cadence\n"
+        "add sp, #8\n"
+        "pop {r4,pc}\n"
+    );
 }
 
 static int source_bank(const struct capture_layout *mode,u32 d,u32 size)
@@ -496,6 +510,7 @@ static void observe(u32 work,u32 observed,u32 expected,u32 result)
         if (n-load(&taken)>=JOBS) { stop_stream(BACKLOG); return; }
         jobs[n%JOBS]=pending;
         publish(&issued,n+1u);
+        z72_task_wake_signal(&capture_wake);
     }
     pending=(struct sample){seq,now,y,uv,signature(y),signature(uv)};
 }
@@ -682,30 +697,46 @@ static int uninstall(void)
         if (load(&range_active)) set_range(0);
     }
     publish(&nlog_done_enabled,0);
-    z72_movie_hook_replace(HD_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE);
-    z72_movie_hook_replace(NLOG_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE);
-    while (installed) {
-        const u32 i=installed-1u;
-        if (z72_inline_call_restore(&hooks[i].site,hooks[i].target)!=Z72_INLINE_READY) break;
-        --installed;
+    if ((done_hooks_mask&2u) &&
+        z72_movie_hook_replace(HD_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE))
+        done_hooks_mask&=~2u;
+    if ((done_hooks_mask&1u) &&
+        z72_movie_hook_replace(NLOG_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE))
+        done_hooks_mask&=~1u;
+    for (u32 i=sizeof(hooks)/sizeof(*hooks);i>0u;--i) {
+        const u32 bit=1u<<(i-1u);
+        if (!(inline_hooks_mask&bit)) continue;
+        if (z72_inline_call_restore(&hooks[i-1u].site,hooks[i-1u].target)==Z72_INLINE_READY)
+            inline_hooks_mask&=~bit;
     }
-    return !installed && !load(&active);
+    return !done_hooks_mask && !inline_hooks_mask && !load(&active);
 }
 
 static int install(void)
 {
-    if (!nlog_completion_watch_prepare(on_wait) ||
-        !z72_movie_hook_replace(NLOG_DONE_SLOT,NLOG_DONE_NATIVE,(u32)nlog_done_dispatch)) return 0;
-    if (!z72_movie_hook_replace(HD_DONE_SLOT,NLOG_DONE_NATIVE,(u32)nlog_done_dispatch)) {
-        z72_movie_hook_replace(NLOG_DONE_SLOT,(u32)nlog_done_dispatch,NLOG_DONE_NATIVE);
-        return 0;
+    if (!nlog_completion_watch_prepare(on_wait)) return 0;
+    if (!(done_hooks_mask&1u)) {
+        if (!z72_movie_hook_replace(NLOG_DONE_SLOT,NLOG_DONE_NATIVE,(u32)nlog_done_dispatch)) {
+            uninstall();
+            return 0;
+        }
+        done_hooks_mask|=1u;
+    }
+    if (!(done_hooks_mask&2u)) {
+        if (!z72_movie_hook_replace(HD_DONE_SLOT,NLOG_DONE_NATIVE,(u32)nlog_done_dispatch)) {
+            uninstall();
+            return 0;
+        }
+        done_hooks_mask|=2u;
     }
     for (u32 i=0;i<sizeof(hooks)/sizeof(*hooks);++i) {
+        const u32 bit=1u<<i;
+        if (inline_hooks_mask&bit) continue;
         if (z72_inline_call_install(&hooks[i].site,hooks[i].target)!=Z72_INLINE_READY) {
             uninstall();
             return 0;
         }
-        ++installed;
+        inline_hooks_mask|=bit;
     }
     return 1;
 }

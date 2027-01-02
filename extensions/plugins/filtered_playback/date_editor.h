@@ -145,4 +145,45 @@ static void prepare_date_page(void)
         }
     }
     copy_bytes(filter_menu.i_headers[DATE_EDITOR],editor->header,sizeof(editor->header));
+    filter_menu.i_choice_maps[DATE_EDITOR][0]=(z72_u32)filter_menu.i_date_events;
+    filter_menu.i_headers[DATE_EDITOR][4]=(z72_u32)filter_menu.i_choice_maps[DATE_EDITOR];
+    /* Playback i-menu date editor needs its own event table targeting state 0x4a
+     * and z72_playback_i_close instead of sharing the Setup Menu 0x430 table. */
+    z72_u32 (*i_events)[4]=filter_menu.i_date_events;
+    z72_u32 term[4];
+    copy_bytes(i_events,(const void *)0x1189fce4u,25*16);
+    copy_bytes(term,(const void *)(0x1189fce4u+25*16),16);
+    z72_u32 n=25;
+    for (z72_u32 i=0;i<n;++i) {
+        if (i_events[i][1]==0x10723aebu) i_events[i][1]=(z72_u32)z72_playback_i_close;
+    }
+    const struct { z72_u32 code,action; } date_actions[]={
+        {0x254,(z72_u32)date_up},{0x26f,(z72_u32)date_up},
+        {0x255,(z72_u32)date_down},{0x26e,(z72_u32)date_down},
+        {0x256,(z72_u32)date_left},{0x271,(z72_u32)date_left},
+        {0x257,(z72_u32)date_right},{0x270,(z72_u32)date_right},
+        {0x25c,(z72_u32)apply_date},{0x27d,(z72_u32)apply_date},
+        {0x2cb,(z72_u32)date_touch},
+        {0x252,(z72_u32)back_to_conditions},{0x2cf,(z72_u32)back_to_conditions},
+        {0x27f,(z72_u32)back_to_conditions},
+    };
+    for (z72_u32 k=0;k<COUNT(date_actions);++k) {
+        int found=0;
+        for (z72_u32 i=0;i<n;++i) {
+            if (i_events[i][0]==date_actions[k].code) {
+                i_events[i][1]=date_actions[k].action;
+                i_events[i][2]=0;
+                i_events[i][3]=0x4a;
+                found=1;
+            }
+        }
+        if (!found && n+1<I_DATE_EVENTS) {
+            i_events[n][0]=date_actions[k].code;
+            i_events[n][1]=date_actions[k].action;
+            i_events[n][2]=0;
+            i_events[n][3]=0x4a;
+            ++n;
+        }
+    }
+    copy_bytes(i_events[n],term,16);
 }

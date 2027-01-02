@@ -124,6 +124,7 @@ static void toggle_init(const u32 *page)
 static u32 open(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a;(void)b;(void)c;(void)d;
+    gallery_wake_worker();
     prepare_root(0);
     return open_page(root.header,root.callbacks);
 }
@@ -137,6 +138,7 @@ static u32 enter_toggle(u32 a,u32 b,u32 c,u32 d)
 static u32 refresh(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a;(void)b;(void)c;(void)d;
+    gallery_wake_worker();
     prepare_root(1);
     return z72_setup_menu_show_child(root.header,root.header,root.callbacks);
 }
@@ -247,5 +249,5 @@ static void install(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_browser_gallery={
     .prepare_hooks=gallery_service_prepare,.load_settings=gallery_load_settings,
-    .install_hooks=install,.setup=&setup,.menu_input=&menu_input,.holds_wifi=gallery_enabled
+    .install_hooks=install,.setup=&setup,.menu_input=&menu_input,.holds_wifi=gallery_holds_wifi
 };

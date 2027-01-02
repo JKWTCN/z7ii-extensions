@@ -26,6 +26,7 @@ static int close_movie(int h)
 {
     if (h!=DISCARD) return CALL(native_io[1],int,int)(h);
     STORE(mux,CLOSED);
+    wake_worker();
     return 0;
 }
 

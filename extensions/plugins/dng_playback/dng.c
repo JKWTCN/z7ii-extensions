@@ -227,18 +227,20 @@ static const struct { struct z72_inline_site site; void (*target)(void); } hooks
     {{.site=0x105d5d50u,.original=0xf9d6f624u,.continuation=0x21652203u,.island=0x100ff8b8u},(void (*)(void))show_quality},
     {{.site=0x105d5e3au,.original=0xf9bcf060u,.continuation=0xf24168f1u,.island=0x100ff8c0u},show_size_entry},
 };
-static u32 installed;
+static u32 installed,hook_failed,hook_lock,refreshed_cards;
 
 /* The catalogue of a card keeps the listing of each folder it has read and reads a missing one
  * on demand. Dropping a listing makes the camera read that folder again, now with these files. */
 enum { CATALOG_FOLDERS=0x186ac0, CATALOG_CURRENT=0x1c0b60, CATALOG_MUTEX=0x1dd410, CATALOG_OK=0x043a0080,
        INSTALL_TRIES=50 };
 #define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
-void dng_playback_refresh(u32 card,u32 number)
+static int refresh_card(u32 card,u32 number)
 {
+    if (!dng_playback_ready()) return 0;
     const u32 catalog=NATIVE(0x10509395u,u32,u32)(card);
-    if (!catalog || !dng_playback_ready() || NATIVE(0x104b791bu,u32,u32,u32,u32)(catalog+CATALOG_MUTEX,100,100)!=CATALOG_OK)
-        return;
+    if (!catalog) return 1;
+    if (NATIVE(0x104b791bu,u32,u32,u32,u32)(catalog+CATALOG_MUTEX,100,100)!=CATALOG_OK)
+        return 0;
     const u32 folders=catalog+CATALOG_FOLDERS;
     for (u32 folder=NATIVE(0x104b576fu,u32,u32)(folders);folder;folder=NATIVE(0x104b5781u,u32,u32,u32)(folders,folder)) {
         if ((number && NATIVE(0x104b50b5u,u32,u32)(folder)!=number) || !NATIVE(0x104b513bu,u32,u32)(folder)) continue;
@@ -251,22 +253,61 @@ void dng_playback_refresh(u32 card,u32 number)
             NATIVE(0x104938fdu,void,u32,u32)(catalog,folder);
     }
     NATIVE(0x104b7963u,u32,u32)(catalog+CATALOG_MUTEX);
+    return 1;
 }
 
-static void install(void)
+void dng_playback_refresh(u32 card,u32 number) { (void)refresh_card(card,number); }
+
+static void install_hooks_step(int allow_retry)
 {
+    if (__atomic_load_n(&installed,__ATOMIC_ACQUIRE)==sizeof(hooks)/sizeof(*hooks) ||
+        __atomic_load_n(&hook_failed,__ATOMIC_ACQUIRE))
+        return;
+    if (__atomic_exchange_n(&hook_lock,1u,__ATOMIC_ACQUIRE)) {
+        if (!allow_retry) return;
+        for (u32 wait=0;wait<INSTALL_TRIES;++wait) {
+            if (!__atomic_exchange_n(&hook_lock,1u,__ATOMIC_ACQUIRE)) goto locked;
+            NATIVE(0x103dc539u,void,u32)(10);
+        }
+        return;
+    }
+locked:
     /* Names last to first: a file must never be catalogued without its flag and its name. */
-    for (u32 i=sizeof(hooks)/sizeof(*hooks);i--;) {
+    while (installed<sizeof(hooks)/sizeof(*hooks) && !hook_failed) {
+        u32 i=sizeof(hooks)/sizeof(*hooks)-1u-installed;
         enum z72_inline_result result=Z72_INLINE_BUSY;
-        for (u32 attempt=0;attempt<INSTALL_TRIES && result==Z72_INLINE_BUSY;++attempt) {
+        u32 tries=allow_retry ? INSTALL_TRIES : 1u;
+        for (u32 attempt=0;attempt<tries && result==Z72_INLINE_BUSY;++attempt) {
             if (attempt) NATIVE(0x103dc539u,void,u32)(10);
             result=z72_inline_call_install(&hooks[i].site,(u32)hooks[i].target);
         }
-        if (result!=Z72_INLINE_READY) return;
-        ++installed;
+        if (result==Z72_INLINE_BUSY) break;
+        if (result!=Z72_INLINE_READY) {
+            __atomic_store_n(&hook_failed,1u,__ATOMIC_RELEASE);
+            break;
+        }
+        __atomic_store_n(&installed,installed+1u,__ATOMIC_RELEASE);
     }
-    for (u32 card=0;card<2;++card) dng_playback_refresh(card,0);
+    __atomic_store_n(&hook_lock,0u,__ATOMIC_RELEASE);
 }
-int dng_playback_ready(void) { return installed==sizeof(hooks)/sizeof(*hooks); }
 
-const struct z72_feature z72_dng_playback={.install_hooks=install};
+static void update(void) { install_hooks_step(0); }
+
+static void before_playback(void)
+{
+    if (__atomic_load_n(&refreshed_cards,__ATOMIC_ACQUIRE)==3u) return;
+    install_hooks_step(1);
+    if (!dng_playback_ready()) return;
+    for (u32 card=0;card<2;++card) {
+        u32 bit=1u<<card;
+        if (__atomic_load_n(&refreshed_cards,__ATOMIC_ACQUIRE)&bit) continue;
+        if (refresh_card(card,0)) __atomic_or_fetch(&refreshed_cards,bit,__ATOMIC_RELEASE);
+    }
+}
+
+int dng_playback_ready(void)
+{
+    return __atomic_load_n(&installed,__ATOMIC_ACQUIRE)==sizeof(hooks)/sizeof(*hooks);
+}
+
+const struct z72_feature z72_dng_playback={.update_live=update,.before_playback=before_playback};

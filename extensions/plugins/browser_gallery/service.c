@@ -4,6 +4,7 @@
 #include "dcim_index.h"
 #include "preview.h"
 #include "reference_files.h"
+#include "task_wake.h"
 #include "tcp_send_storage.h"
 #include "wireless.h"
 #include "wireless_offsets.h"
@@ -15,18 +16,36 @@ static const struct gallery_state *GALLERY_STATE;
 static unsigned char (*GALLERY_DATA)[GALLERY_SLOT_BYTES];
 static unsigned char *GALLERY_UPLOAD;
 
-enum { GALLERY_PAGE=24, GALLERY_MAX_FILE=256u*1024u*1024u };
+enum {
+    GALLERY_PAGE=24, GALLERY_MAX_FILE=256u*1024u*1024u,
+    GALLERY_WIFI_IDLE_MS=180000u, GALLERY_SEND_IDLE_MS=30000u,
+    GALLERY_ACTIVE_BURST_MS=3000u, GALLERY_NET_PROBE_MS=20000u
+};
 _Static_assert(GALLERY_PAGE*(GALLERY_NAME_BYTES+64u)+64u<GALLERY_CHUNK,"Gallery page fits one slot");
 static z72_u32 gallery_task_control[8];
 static _Alignas(4) unsigned char gallery_descriptor[28];
 static int gallery_worker_supported,gallery_worker_started;
+static struct z72_task_wake gallery_wake;
 static struct z72_buffer gallery_send;
-static z72_u32 gallery_send_serial;
+static z72_u32 gallery_send_serial,gallery_send_last_used;
+static z72_u32 gallery_last_serve_tick,gallery_probe_until,gallery_seen_hint;
+
+static z72_u32 gallery_now(void)
+{
+    return Z72_CARD_CALL(0x1062e59du,z72_u32,void)();
+}
 
 static void gallery_delay(z72_u32 ms)
 {
     gallery_menu_poll();
     Z72_CARD_CALL(0x103dc539u,void,z72_u32)(ms);
+}
+
+static void gallery_wait_idle(z72_u32 timeout_ms)
+{
+    gallery_menu_poll();
+    z72_task_wake_wait(&gallery_wake,timeout_ms);
+    gallery_menu_poll();
 }
 
 static int request_active(z72_u32 serial,z72_u32 epoch)
@@ -58,7 +77,8 @@ static void gallery_release_buffer(void)
 {
     if (!gallery_send.data) return;
     invalidate(GALLERY_STATE,64);
-    if ((GALLERY_CONTROL->epoch&1u) && GALLERY_STATE->network) return;
+    const int active=(GALLERY_CONTROL->epoch&1u) && GALLERY_STATE->network;
+    if (active && (z72_u32)(gallery_now()-gallery_send_last_used)<GALLERY_SEND_IDLE_MS) return;
     invalidate(GALLERY_REQUEST,64);
     /* The auxiliary task may still be about to attach the last address we
      * published. Wait for its acknowledgement before looking at ring ownership. */
@@ -229,15 +249,46 @@ static void gallery_stream(z72_u32 serial,z72_u32 epoch,z72_u32 *file,struct gal
 static void gallery_worker(void *argument)
 {
     (void)argument;
+    z72_task_wake_init(&gallery_wake);
+    z72_wireless_register_wake(&gallery_wake);
     z72_u32 last=0;
     for (;;) {
         gallery_release_buffer();
         invalidate(GALLERY_REQUEST,64);
         z72_u32 serial=GALLERY_REQUEST->serial;
         if (!serial || serial==last) {
-            gallery_delay(GALLERY_CONTROL->epoch&1u ? 10u : 100u);
+            z72_u32 wait;
+            if (!(GALLERY_CONTROL->epoch&1u)) {
+                wait=gallery_send.data ? 250u : Z72_WAKE_FOREVER;
+            } else {
+                invalidate(GALLERY_STATE,64);
+                if (!GALLERY_STATE->network) {
+                    const z72_u32 hint=z72_wireless_network_hint();
+                    const z72_u32 now=gallery_now();
+                    if (hint!=gallery_seen_hint) {
+                        gallery_seen_hint=hint;
+                        gallery_probe_until=now+GALLERY_NET_PROBE_MS;
+                        if (!gallery_probe_until) gallery_probe_until=1u;
+                    }
+                    if (gallery_send.data) wait=250u;
+                    else if (gallery_probe_until && (int)(gallery_probe_until-now)>0) wait=250u;
+                    else {
+                        gallery_probe_until=0;
+                        wait=z72_wireless_network_wakeup_armed() ? Z72_WAKE_FOREVER : 2000u;
+                    }
+                } else {
+                    gallery_probe_until=0;
+                    const z72_u32 now=gallery_now();
+                    const int hot=GALLERY_STATE->stage==GALLERY_SERVE ||
+                        (gallery_last_serve_tick && (z72_u32)(now-gallery_last_serve_tick)<GALLERY_ACTIVE_BURST_MS);
+                    wait=hot ? 10u : 100u;
+                }
+            }
+            gallery_wait_idle(wait);
             continue;
         }
+        gallery_last_serve_tick=gallery_now();
+        if (!gallery_last_serve_tick) gallery_last_serve_tick=1u;
         z72_u32 epoch=GALLERY_REQUEST->epoch,route=GALLERY_REQUEST->route,value=GALLERY_REQUEST->value;
         if (request_active(serial,epoch)) {
             if (route==GALLERY_REFERENCE_UPLOAD) {
@@ -264,7 +315,10 @@ static void gallery_worker(void *argument)
                             !(flags&GALLERY_META) && large) {
                             if (!gallery_send.data) tcp_allocate_send_buffer(&gallery_send);
                             send_address=(z72_u32)gallery_send.data;
-                            if (send_address) gallery_send_serial=serial;
+                            if (send_address) {
+                                gallery_send_serial=serial;
+                                gallery_send_last_used=gallery_now();
+                            }
                         }
                         char archive[DCIM_PATH_BYTES];
                         const char *name=basename(path);
@@ -275,12 +329,17 @@ static void gallery_worker(void *argument)
                             name=archive;
                         }
                         gallery_reply(serial,200,image.length,0,name,send_address);
-                        if (!(flags&GALLERY_META)) gallery_stream(serial,epoch,file,image);
+                        if (!(flags&GALLERY_META)) {
+                            gallery_stream(serial,epoch,file,image);
+                            if (send_address) gallery_send_last_used=gallery_now();
+                        }
                     }
                     card_close(file);
                 } else gallery_reply(serial,404,0,0,"",0);
             } else gallery_reply(serial,404,0,0,"",0);
         }
+        gallery_last_serve_tick=gallery_now();
+        if (!gallery_last_serve_tick) gallery_last_serve_tick=1u;
         last=serial;
         GALLERY_RESPONSE->released=serial;
         publish(GALLERY_RESPONSE,64);
@@ -290,6 +349,25 @@ static void gallery_worker(void *argument)
 int gallery_enabled(void)
 {
     return GALLERY_CONTROL && (__atomic_load_n(&GALLERY_CONTROL->epoch,__ATOMIC_ACQUIRE)&1u);
+}
+
+int gallery_holds_wifi(void)
+{
+    if (!gallery_enabled() || !GALLERY_STATE) return 0;
+    invalidate(GALLERY_STATE,64);
+    if (!GALLERY_STATE->network) return 0;
+    const z72_u32 stage=GALLERY_STATE->stage;
+    if (stage==GALLERY_SERVE) return 1;
+    if (stage!=GALLERY_LISTEN) return 0;
+    const z72_u32 last=GALLERY_STATE->last_activity_tick;
+    const z72_u32 aux=GALLERY_STATE->aux_tick;
+    if (!last || !aux) return 0;
+    return (z72_u32)(aux-last)<GALLERY_WIFI_IDLE_MS;
+}
+
+void gallery_wake_worker(void)
+{
+    z72_task_wake_signal(&gallery_wake);
 }
 
 z72_u32 gallery_status(z72_u32 *buffer)
@@ -309,6 +387,7 @@ static int prepare_worker(void)
         (address>=0xb1800000u && address<=0xb5f00000u-sizeof(gallery_descriptor)))) return 0;
     for (z72_u32 i=0;i<sizeof(gallery_descriptor);++i) gallery_descriptor[i]=original[i];
     gallery_descriptor[0]=1;
+    *(z72_u32 *)(gallery_descriptor+4)=30u;
     *(z72_u32 *)(gallery_descriptor+8)=8192;
     *(unsigned short *)(gallery_descriptor+26)=0;
     return 1;
@@ -334,6 +413,8 @@ int gallery_start_worker(void)
 {
     if (gallery_worker_started) return 1;
     if (!GALLERY_CONTROL || !gallery_worker_supported) return 0;
+    z72_task_wake_init(&gallery_wake);
+    z72_wireless_register_wake(&gallery_wake);
     if (!(int)gallery_task_control[0]) Z72_CARD_CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(
         gallery_task_control,gallery_worker,gallery_descriptor);
     if ((int)gallery_task_control[0]<=0 || Z72_CARD_CALL(0x103606dfu,int,void *)(gallery_task_control)) return 0;
@@ -346,4 +427,5 @@ void gallery_publish_enabled(int enabled)
     if (enabled==gallery_enabled()) return;
     __atomic_add_fetch(&GALLERY_CONTROL->epoch,1,__ATOMIC_RELEASE);
     publish(GALLERY_CONTROL,64);
+    z72_task_wake_signal(&gallery_wake);
 }

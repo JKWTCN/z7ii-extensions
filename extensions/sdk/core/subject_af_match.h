@@ -109,4 +109,46 @@ static inline void subject_patch_update(struct subject_patch *patch,const struct
             patch->pixels[i]=(unsigned char)((3*patch->pixels[i]+match->pixels[i]+2)>>2);
 }
 
+/* Copy only the patch+radius bounding box from an uncached DMA plane via
+ * 32-bit word loads into cached RAM. Preserves exact boundary checks. */
+static inline int subject_patch_crop_window(const struct subject_plane *frame,
+    const struct subject_patch *patch,int radius,uint32_t *crop_words,unsigned crop_bytes,
+    struct subject_plane *view,struct subject_patch *local,int *out_x0,int *out_y0)
+{
+    int half=patch->side/2;
+    int x0=patch->x-radius-half;
+    int x1=patch->x+radius-half+patch->side+1;
+    int y0=patch->y-radius-half;
+    int y1=patch->y+radius-half+patch->side+1;
+    if (x0<0) x0=0;
+    if (x1>frame->width) x1=frame->width;
+    if (y0<0) y0=0;
+    if (y1>frame->height) y1=frame->height;
+    x0&=~3;
+    x1=(x1+3)&~3;
+    if (x1>frame->width) x1=frame->width&~3;
+    if (x0>=x1 || y0>=y1) return 0;
+    unsigned w=(unsigned)(x1-x0),h=(unsigned)(y1-y0);
+    if (((uintptr_t)frame->pixels&3u) || (frame->width&3) || w*h>crop_bytes) {
+        *view=*frame;
+        *local=*patch;
+        *out_x0=0;
+        *out_y0=0;
+        return 1;
+    }
+    unsigned words=w>>2u;
+    for (unsigned y=0;y<h;++y) {
+        const volatile uint32_t *row=(const volatile uint32_t *)(frame->pixels+((unsigned)y0+y)*(unsigned)frame->width+(unsigned)x0);
+        uint32_t *dst=crop_words+y*words;
+        for (unsigned i=0;i<words;++i) dst[i]=row[i];
+    }
+    *view=(struct subject_plane){(const unsigned char *)crop_words,(int)w,(int)h};
+    *local=*patch;
+    local->x-=x0;
+    local->y-=y0;
+    *out_x0=x0;
+    *out_y0=y0;
+    return 1;
+}
+
 #endif

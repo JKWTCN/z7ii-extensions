@@ -51,6 +51,7 @@ int ftp_save_draft(const struct ftp_config *config);
 int ftp_read_draft(struct ftp_config *config);
 int ftp_set_auto(int enabled);
 int ftp_auto_enabled(void);
+int ftp_holds_wifi(void);
 int ftp_set_large(int enabled);
 int ftp_set_types(u32 types);
 void ftp_cancel_upload(void);

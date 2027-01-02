@@ -14,6 +14,7 @@
 #include "photo_capture_hooks.h"
 #include "photo_capture_state.h"
 #include "native_task.h"
+#include "task_wake.h"
 #include "dcim_index.h"
 #include "lens_exif.h"
 
@@ -25,6 +26,7 @@ static u32 lx_queue[LX_CAPACITY],lx_read,lx_write,lx_guard,lx_dropped;
 static struct { u32 busy,id; } lx_notices[LX_NOTICES];
 static u32 lx_results[LENS_EXIF_RESULTS];
 static int lx_started;
+static struct z72_task_wake lx_wake;
 
 static u32 lx_load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void lx_store(u32 *p,u32 value) { __atomic_store_n(p,value,__ATOMIC_RELEASE); }
@@ -62,6 +64,7 @@ static void lx_image_after(u32 token)
     else {
         lx_queue[write%LX_CAPACITY]=id;
         lx_store(&lx_write,write+1u);
+        z72_task_wake_signal(&lx_wake);
     }
     lx_store(&lx_guard,0);
 }
@@ -100,7 +103,7 @@ static void lx_worker(void *arg)
     for (;;) {
         u32 read=lx_load(&lx_read);
         if (read==lx_load(&lx_write)) {
-            lx_sleep(250);
+            z72_task_wake_wait(&lx_wake,Z72_WAKE_FOREVER);
             continue;
         }
         if (!lens_exif_enabled()) {
@@ -132,6 +135,7 @@ int lens_exif_start(void)
     if (!z72_photo_capture_hooks_active()) return 0;
     const unsigned char *original=z72_native_task_template();
     if (!original || (int)control[0]) return 0;
+    z72_task_wake_init(&lx_wake);
     int started=z72_native_task_start(original,descriptor,control,lx_worker,1);
     __atomic_store_n(&lx_started,started,__ATOMIC_RELEASE);
     return started;

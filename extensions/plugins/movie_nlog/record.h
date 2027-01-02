@@ -111,16 +111,24 @@ static void begin_recording(void)
     reset_pcm();
     const u32 split=load(&split_choice);
     file_cap=split ? 1ull<<(31u+split) : 0;
+    if (drive) {
+        const u32 vol=drive=='B' ? 1u : 0u;
+        if (BYTE(0xb2b464c0u+136u*vol+0x3au)!=4u && (!file_cap || file_cap>0xfffff000ull))
+            file_cap=0xfffff000ull;
+    }
     next_file=0;
     clip.capacity=allocate_buffers();
     if (clip.capacity<2u) stop_stream(BACKLOG);
     if (!drive || (!load(&stop_reason) && (!ensure_directory() || !open_part()))) stop_stream(IO_ERROR);
     if (load(&stop_reason)) {
         publish(&session,FLUSH);
+        z72_task_wake_signal(&capture_wake);
+        z72_task_wake_signal(&card_wake);
         return;
     }
     publish(&last_activity,tick());
     publish(&session,RUNNING);
+    z72_task_wake_signal(&capture_wake);
 }
 
 /* The release build has no variable-divisor runtime. Valid capacities
@@ -135,6 +143,7 @@ static void capture_step(void)
 {
     if (load(&stop_reason)) {
         publish(&session,FLUSH);
+        z72_task_wake_signal(&card_wake);
         return;
     }
     if (!load(&range_active) || WORD(0xb25519b8u)!=1u || WORD(0xb26b38c8u) ||
@@ -161,6 +170,7 @@ static void capture_step(void)
     if (error==OLD_PREVIEW && !n && next<layout->slots) return;
     if (error) { stop_stream(error); return; }
     publish(&produced,n+1u);
+    z72_task_wake_signal(&card_wake);
 }
 
 static void finish_recording(void)
@@ -169,9 +179,11 @@ static void finish_recording(void)
     if (!close_part(&tail)) clip.io_error=1;
     if (!close_part(&current)) clip.io_error=1;
     restore_timer();
+    reap_encoder();
     release_buffers();
     publish(&failed,clip.io_error || load(&stop_reason)!=USER || !clip.frames);
     publish(&session,OFF);
+    z72_task_wake_signal(&capture_wake);
 }
 
 static void card_step(void)
@@ -187,6 +199,7 @@ static void card_step(void)
             return;
         }
         publish(&consumed,n+1u);
+        z72_task_wake_signal(&capture_wake);
         update_timer();
         if (!service_pcm(0)) {
             clip.io_error=1;
@@ -214,7 +227,13 @@ static void capture_worker(void *unused)
             }
         }
         if (state==RUNNING) capture_step();
-        sleep_ms(load(&session)==RUNNING ? 1u : 10u);
+        const u32 cur=load(&session);
+        if (cur==OFF) z72_task_wake_wait(&capture_wake,Z72_WAKE_FOREVER);
+        else if (cur==RUNNING) {
+            if (!load(&stop_reason) && load(&taken)<load(&issued) &&
+                load(&produced)-load(&consumed)<clip.capacity) continue;
+            z72_task_wake_wait(&capture_wake,20u);
+        } else z72_task_wake_wait(&capture_wake,50u);
     }
 }
 
@@ -224,7 +243,14 @@ static void card_worker(void *unused)
     for (;;) {
         const u32 before=load(&consumed);
         card_step();
-        if (load(&consumed)==before) sleep_ms(load(&session)==OFF ? 10u : 1u);
+        const u32 cur=load(&session);
+        if (cur==OFF) {
+            reap_encoder();
+            if (load(&session)==OFF)
+                z72_task_wake_wait(&card_wake,Z72_WAKE_FOREVER);
+        } else if (load(&consumed)==before && load(&session)==cur) {
+            z72_task_wake_wait(&card_wake,10u);
+        }
     }
 }
 
@@ -236,7 +262,7 @@ static int start_worker(struct task *task,void (*entry)(void *),u32 core)
     if (!task->control[0]) {
         for (u32 i=0;i<7u;++i) task->descriptor[i]=((const u32 *)stock)[i];
         task->descriptor[0]=(task->descriptor[0]&~255u)|core;
-        if (task==&producer) task->descriptor[1]=30u;
+        task->descriptor[1]=30u;
         task->descriptor[2]=8192;
         task->descriptor[6]&=0xffffu;
         CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task->control,entry,task->descriptor);

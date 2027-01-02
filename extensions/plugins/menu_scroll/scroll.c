@@ -748,11 +748,11 @@ static int present(int offset,int animate)
     view->offset=list.rows.slots*list.pitch+offset;
     view->lcd.y=list.height+(offset<0 ? -delta : delta);
     view->lcd.bottom=view->lcd.y+list.height;
-    if (!animate && __atomic_load_n(&track.bitmap,__ATOMIC_ACQUIRE))
-        __atomic_store_n(&track.origin,list.origin,__ATOMIC_RELEASE);
+    if (!animate) track_begin_origin(list.origin,view->lcd.y);
     SCROLL_TRACE("PRESENT",list.origin*list.pitch+offset,animate,view->lcd.y,lcd_y(),list.elapsed);
     int ok=CALL(0x1063762du,u32,u32,volatile struct scroll_rect *,u32,u32)
         (1,&view->lcd,animate,animate ? (u32)frame_ready : 0);
+    if (!animate) track_finish_origin(list.origin,ok);
     if (!ok) SCROLL_TRACE("REJECT",offset,animate);
     return ok;
 }
@@ -859,7 +859,7 @@ static u32 start_view(u32 channel,u32 bitmap,u32 width,u32 height,
             output=&extended;
         }
         SCROLL_TRACE("TRACK",status,view->output.right,width,height,
-                     track.top,track.travel,track.length,track.left);
+                     track.cfg.top,track.cfg.travel,track.cfg.length,track.cfg.left);
     }
     return CALL(0x10637611u,u32,u32,u32,u32,u32,volatile struct scroll_rect *,volatile struct scroll_rect *)
         (channel,bitmap,width,height,lcd,output);

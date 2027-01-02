@@ -39,8 +39,10 @@ struct gallery_response {
 };
 struct gallery_state {
     volatile unsigned int stage, network, large_in_use, download_buffer;
+    volatile unsigned int last_activity_tick, aux_tick;
 };
 
 _Static_assert(sizeof(struct gallery_response)<=64,"Gallery response fits its cache line");
+_Static_assert(sizeof(struct gallery_state)<=64,"Gallery state fits its cache line");
 
 #endif

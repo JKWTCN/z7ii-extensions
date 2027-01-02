@@ -29,9 +29,14 @@ _Static_assert(sizeof(struct packet)==64,"NLC8 packet header");
 _Static_assert(2u*PLANE<=SPACE && !(PLANE&63u),"aligned private frame");
 /* The card task owns a separate aligned page after both DMA input planes. */
 enum { PCM_OFFSET=(2u*PLANE+ALIGNMENT-1u)&~(ALIGNMENT-1u), PCM_PAGE=24u*ALIGNMENT };
+enum {
+    PENDING_RASTER_PRIMARY=3u, PENDING_RASTER_ALT=12u,
+    PENDING_RASTER=PENDING_RASTER_PRIMARY|PENDING_RASTER_ALT,
+    PENDING_NEF=16u
+};
 static struct z72_buffer frame,packets[BUFFERS];
 static u32 nef_desc[27]=Z72_NEF_DESCRIPTOR(LIMIT);
-static u32 encoder_pending,terminal,finished;
+static u32 encoder_pending,terminal,finished,nef_event,reap_busy;
 
 static void encoded(u32 code,u32 context)
 {
@@ -39,6 +44,10 @@ static void encoded(u32 code,u32 context)
     if (code==NEF_DONE || code==NEF_ERROR) {
         finished=tick();
         publish(&terminal,code);
+        if ((int)__atomic_load_n(&nef_event,__ATOMIC_ACQUIRE)>0)
+            CALL(0x103610cdu,void,u32 *,u32)(&nef_event,1u);
+        if (load(&encoder_pending)&PENDING_NEF)
+            z72_task_wake_signal(&card_wake);
     }
 }
 
@@ -56,9 +65,45 @@ static void cache_blocks(u32 address,u32 size,int clean)
 
 static void release_buffers(void)
 {
-    if (encoder_pending) return;
+    if (load(&encoder_pending)) return;
     z72_buffer_release(&frame);
     for (u32 i=0;i<BUFFERS;++i) z72_buffer_release(&packets[i]);
+}
+
+static int reap_encoder(void)
+{
+    if (!load(&encoder_pending)) return 1;
+    if (__atomic_exchange_n(&reap_busy,1u,__ATOMIC_ACQUIRE)) return 0;
+    const u32 pending=load(&encoder_pending);
+    u32 rmask=pending&PENDING_RASTER;
+    if (rmask && (int)raster_event>0) {
+        u32 events=0;
+        if (CALL(0x10361117u,int,u32 *,u32,u32 *,u32)(&raster_event,rmask,&events,0u)) {
+            events&=rmask;
+            if (events&PENDING_RASTER_PRIMARY) {
+                CALL(0x103610d3u,void,u32 *,u32)(&raster_event,PENDING_RASTER_PRIMARY);
+                rmask&=~PENDING_RASTER_PRIMARY;
+            }
+            if (events&PENDING_RASTER_ALT) {
+                CALL(0x103610d3u,void,u32 *,u32)(&raster_event,PENDING_RASTER_ALT);
+                rmask&=~PENDING_RASTER_ALT;
+            }
+        }
+    }
+    u32 nmask=pending&PENDING_NEF;
+    if (nmask && load(&terminal)) {
+        if ((int)nef_event>0) {
+            u32 ev=0;
+            CALL(0x10361117u,int,u32 *,u32,u32 *,u32)(&nef_event,1u,&ev,0u);
+            CALL(0x103610d3u,void,u32 *,u32)(&nef_event,1u);
+        }
+        nmask=0;
+    }
+    const u32 remaining=rmask|nmask;
+    publish(&encoder_pending,remaining);
+    if (!remaining && load(&session)==OFF) release_buffers();
+    publish(&reap_busy,0u);
+    return !remaining;
 }
 
 /* Each block stays contiguous, but the queue may span all three pools. */
@@ -90,11 +135,22 @@ static u32 allocate_buffers(void)
 enum { SECOND_QUEUE=0xb1d53284u, SECOND_LOCK=RASTER_MODE+0x14u };
 static __typeof__(raster) second;
 
+static void primary_complete(u32 code,u32 context)
+{
+    raster_complete(code,context);
+    if ((code==RASTER_SUCCESS || code==RASTER_FAILURE) &&
+        (load(&encoder_pending)&PENDING_RASTER_PRIMARY))
+        z72_task_wake_signal(&card_wake);
+}
+
 static void second_complete(u32 code,u32 context)
 {
     (void)context;
-    if (code==0x42190c01u || code==0x42190c08u)
+    if (code==0x42190c01u || code==0x42190c08u) {
         CALL(0x103610cdu,void,u32 *,u32)(&raster_event,code==0x42190c01u ? 4u : 8u);
+        if (load(&encoder_pending)&PENDING_RASTER_ALT)
+            z72_task_wake_signal(&card_wake);
+    }
 }
 
 static __typeof__(raster_message) second_message={{0},second_complete,0x42190c01u,&second,0};
@@ -109,7 +165,10 @@ static void start_plane(int alternate,u32 src,u32 dst)
     rect->dest=dst;
     CALL(0x103610d3u,void,u32 *,u32)(&raster_event,alternate ? 12u : 3u);
     if (alternate) CALL(0x10389f75u,void,void *)(&second_message);
-    else CALL(0x10389f7du,void,void *)(&raster_message);
+    else {
+        raster_message.callback=primary_complete;
+        CALL(0x10389f7du,void,void *)(&raster_message);
+    }
 }
 
 static u32 wait_planes(u32 pending,u32 start)
@@ -124,7 +183,7 @@ static u32 wait_planes(u32 pending,u32 start)
             events=0;
         events&=pending;
         if (!events) {
-            encoder_pending=1; /* Keep descriptors and DMA destination until power-off. */
+            __atomic_fetch_or(&encoder_pending,pending&PENDING_RASTER,__ATOMIC_ACQ_REL);
             return TIMEOUT;
         }
         if (events&10u) result=DMA_ERROR;
@@ -211,6 +270,7 @@ static u32 encode_plane(u32 plane,u32 dst,u32 *bytes,u32 *ms)
 {
     if ((int)WORD(NEF_QUEUE+0x20u)<=0 || (int)WORD(NEF_LOCK)<=0 || !WORD(0xb1809638u))
         return ENCODER;
+    if ((int)nef_event<=0) CALL(0x10361083u,void,u32 *)(&nef_event);
     for (u32 i=0;i<GUARD;i+=4) WORD(dst+LIMIT+i)=0x5ac39867u;
     cache_blocks(dst+LIMIT,GUARD,1);
     if (!CALL(0x10360f2fu,int,u32,u32)(NEF_LOCK,1u)) return ENCODER;
@@ -218,13 +278,22 @@ static u32 encode_plane(u32 plane,u32 dst,u32 *bytes,u32 *ms)
     nef_desc[18]=dst;
     for (u32 i=22;i<27;++i) nef_desc[i]=0;
     publish(&terminal,0);
+    if ((int)nef_event>0) CALL(0x103610d3u,void,u32 *,u32)(&nef_event,1u);
     const u32 start=tick();
     CALL(0x103b57bdu,void,void *)(&request);
-    u32 result;
-    while (!(result=load(&terminal)) && tick()-start<3200u) sleep_ms(1);
+    u32 result=0;
+    if ((int)nef_event>0) {
+        u32 events=0;
+        if (CALL(0x10361117u,int,u32 *,u32,u32 *,u32)(&nef_event,1u,&events,3200u) && (events&1u)) {
+            CALL(0x103610d3u,void,u32 *,u32)(&nef_event,1u);
+            result=load(&terminal);
+        }
+    } else {
+        while (!(result=load(&terminal)) && tick()-start<3200u) sleep_ms(1);
+    }
     CALL(0x10360f13u,void,u32)(NEF_LOCK);
     if (!result) {
-        encoder_pending=1;
+        __atomic_fetch_or(&encoder_pending,PENDING_NEF,__ATOMIC_ACQ_REL);
         return TIMEOUT;
     }
     *ms=finished-start;
