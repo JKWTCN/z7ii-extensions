@@ -11,10 +11,12 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent
@@ -24,6 +26,7 @@ HOST_DIR = REPO_ROOT / "host"
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 DEFAULT_SDK_INCLUDES = (
@@ -554,22 +557,68 @@ void _z72_entry(void) {
 
 
 @dataclass
+class WrapSpec:
+    repo_rel_path: str
+    as_name: str
+    strip_asm: bool = False
+    guard_macros: tuple[str, ...] = ()
+    emit_line_directives: bool = True
+
+
+@dataclass
 class CDirectives:
     extra_srcs: list[Path] = field(default_factory=list)
     includes: list[Path] = field(default_factory=list)
     defines: list[str] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)
+    wrap_srcs: list[WrapSpec] = field(default_factory=list)
     arch: str | None = None
 
 
 _DIRECTIVE_RE = re.compile(r"z72-test\s*:\s*([a-zA-Z0-9_-]+)\s*=\s*(.+?)(?:\*/|$)")
 
 
+def _parse_bool_flag(raw: str) -> bool:
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_wrap_src_directive(val: str) -> WrapSpec | None:
+    tokens = shlex.split(val.replace("\\", "/"))
+    if not tokens:
+        return None
+    repo_rel = tokens[0].strip()
+    as_name = Path(repo_rel).name
+    strip_asm = False
+    guard_macros: list[str] = []
+    emit_line_directives = True
+    for tok in tokens[1:]:
+        if "=" not in tok:
+            continue
+        k, v = tok.split("=", 1)
+        kl = k.strip().lower()
+        vs = v.strip()
+        if kl == "as" and vs:
+            as_name = vs
+        elif kl == "strip-asm":
+            strip_asm = _parse_bool_flag(vs)
+        elif kl == "guard-macros":
+            guard_macros.extend(m.strip() for m in vs.split(",") if m.strip())
+        elif kl == "emit-line-directives":
+            emit_line_directives = _parse_bool_flag(vs)
+    return WrapSpec(
+        repo_rel_path=repo_rel,
+        as_name=as_name,
+        strip_asm=strip_asm,
+        guard_macros=tuple(guard_macros),
+        emit_line_directives=emit_line_directives,
+    )
+
+
 def parse_c_directives(source_path: Path) -> CDirectives:
-    """Parse optional `/* z72-test: key=value */` directives in the top 80 lines."""
+    """Parse optional `/* z72-test: key=value */` directives in the top 120 lines."""
     directives = CDirectives()
     try:
-        lines = source_path.read_text(encoding="utf-8", errors="replace").splitlines()[:80]
+        lines = source_path.read_text(encoding="utf-8", errors="replace").splitlines()[:120]
     except OSError:
         return directives
     for line in lines:
@@ -592,6 +641,10 @@ def parse_c_directives(source_path: Path) -> CDirectives:
             directives.defines.extend(shlex.split(val))
         elif key == "flags":
             directives.flags.extend(shlex.split(val))
+        elif key == "wrap-src":
+            spec = _parse_wrap_src_directive(val)
+            if spec is not None:
+                directives.wrap_srcs.append(spec)
         elif key == "arch":
             directives.arch = val.strip().lower()
     return directives
@@ -718,10 +771,11 @@ class WindowsUcrtShimCache:
         directives: CDirectives,
         out_dir: Path,
         arch_override: str | None = None,
+        wrap_includes: list[Path] | None = None,
     ) -> tuple[Path | None, str]:
         arch = arch_override or directives.arch or self.toolchain.default_arch
         crt_obj, libs = self.ensure_arch(arch)
-        includes = [test_file.parent, TESTS_DIR, *directives.includes, *DEFAULT_SDK_INCLUDES]
+        includes = [*(wrap_includes or []), test_file.parent, TESTS_DIR, *directives.includes, *DEFAULT_SDK_INCLUDES]
         sources = [test_file, *directives.extra_srcs]
         base_flags = [
             *self._compile_flags(arch),
@@ -765,13 +819,73 @@ class WindowsUcrtShimCache:
         return exe, "".join(logs)
 
 
+def _find_coverage_clang(toolchain: HostToolchain) -> Path:
+    """Resolve LLVM clang for source-based coverage (-fprofile-instr-generate)."""
+    candidates: list[Path] = []
+    env_bin = os.environ.get("Z72_LLVM_BIN", "").strip()
+    if env_bin:
+        candidates.append(Path(env_bin) / ("clang.exe" if os.name == "nt" else "clang"))
+    candidates.append(Path("/usr/lib/llvm-20/bin/clang"))
+    if "clang" in toolchain.cc.name.lower():
+        candidates.append(toolchain.cc)
+    found = shutil.which("clang")
+    if found:
+        candidates.append(Path(found))
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return toolchain.cc
+
+
+def _unique_cov_tag(stem: str) -> str:
+    return f"{os.getpid()}_{time.monotonic_ns()}_{uuid.uuid4().hex[:8]}_{stem}"
+
+
+def _materialize_wrap_srcs(
+    directives: CDirectives,
+    base_dir: Path,
+    cov_dir: Path | None,
+) -> tuple[list[Path], list[Path]]:
+    """Materialize wrap-src directives and return (prefix_includes, fallback_includes)."""
+    if not directives.wrap_srcs:
+        return [], []
+    wrap_dir = base_dir / "wrap"
+    wrap_dir.mkdir(parents=True, exist_ok=True)
+    prefix_includes: list[Path] = [wrap_dir]
+    fallback_includes: list[Path] = []
+    for spec in directives.wrap_srcs:
+        real_src = Path(spec.repo_rel_path)
+        if not real_src.is_absolute():
+            real_src = (REPO_ROOT / real_src).resolve()
+        else:
+            real_src = real_src.resolve()
+        out_path = wrap_dir / spec.as_name
+        z72_host_harness.write_wrapped_source(
+            spec.repo_rel_path,
+            out_path,
+            coverage_dir=cov_dir,
+            strip_asm=spec.strip_asm,
+            guard_macros=spec.guard_macros,
+            emit_line_directives=spec.emit_line_directives,
+        )
+        parent = real_src.parent
+        if parent not in fallback_includes:
+            fallback_includes.append(parent)
+    return prefix_includes, fallback_includes
+
+
 def compile_c_native(
     toolchain: HostToolchain,
     test_file: Path,
     directives: CDirectives,
     out_dir: Path,
     arch_override: str | None = None,
+    *,
+    coverage_dir: Path | str | None = None,
+    wrap_prefix_includes: list[Path] | None = None,
+    wrap_fallback_includes: list[Path] | None = None,
 ) -> tuple[Path | None, str]:
+    cov_dir = z72_host_harness.resolve_coverage_dir(coverage_dir)
     arch = arch_override or directives.arch or toolchain.default_arch
     arch_flags: list[str] = []
     machine = platform.machine().lower()
@@ -780,16 +894,33 @@ def compile_c_native(
             arch_flags = ["-m32", "-malign-double", "-msse2", "-mfpmath=sse"]
         elif arch == "x86_64":
             arch_flags = ["-m64"]
-    includes = [test_file.parent, TESTS_DIR, *directives.includes, *DEFAULT_SDK_INCLUDES]
+    includes = [
+        *(wrap_prefix_includes or []),
+        test_file.parent,
+        TESTS_DIR,
+        *directives.includes,
+        *(wrap_fallback_includes or []),
+        *DEFAULT_SDK_INCLUDES,
+    ]
     sources = [test_file, *directives.extra_srcs]
-    exe = out_dir / (test_file.stem + (".exe" if os.name == "nt" else ""))
+    ext = ".exe" if os.name == "nt" else ""
+    if cov_dir is not None:
+        cc = _find_coverage_clang(toolchain)
+        bin_dir = cov_dir / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        exe = bin_dir / f"{_unique_cov_tag(test_file.stem)}{ext}"
+        opt_and_cov_flags = ["-O1", "-g", "-fprofile-instr-generate", "-fcoverage-mapping"]
+    else:
+        cc = toolchain.cc
+        exe = out_dir / (test_file.stem + ext)
+        opt_and_cov_flags = ["-O2"]
     # Use -iquote for project/SDK include dirs so project headers like
     # extensions/sdk/core/features.h do not shadow glibc's <features.h>.
     cmd = [
-        str(toolchain.cc),
+        str(cc),
         *arch_flags,
         "-std=gnu11",
-        "-O2",
+        *opt_and_cov_flags,
         "-Wall",
         "-Wextra",
         "-Werror",
@@ -806,6 +937,8 @@ def compile_c_native(
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         return None, f"Compile/link failed ({test_file.name}):\n{proc.stdout}{proc.stderr}"
+    if cov_dir is not None:
+        z72_host_harness.record_binary(exe, cov_dir)
     return exe, proc.stdout + proc.stderr
 
 
@@ -832,22 +965,48 @@ def run_c_test(
     work_root: Path,
     timeout: int,
     arch_override: str | None,
+    coverage_dir: Path | str | None = None,
 ) -> tuple[bool, float, str]:
     t0 = time.monotonic()
+    cov_dir = z72_host_harness.resolve_coverage_dir(coverage_dir)
     directives = parse_c_directives(test_file)
     case_dir = Path(tempfile.mkdtemp(prefix=f"{test_file.stem}_", dir=work_root))
+    wrap_base = (cov_dir / "wrappers" / _unique_cov_tag(test_file.stem)) if cov_dir is not None else case_dir
+    try:
+        wrap_prefix_incs, wrap_fallback_incs = _materialize_wrap_srcs(directives, wrap_base, cov_dir)
+    except (OSError, ValueError, AssertionError) as exc:
+        return False, time.monotonic() - t0, f"wrap-src failed ({test_file.name}): {exc}\n"
+
     if toolchain.kind == "llvm-ucrt":
         assert shim_cache is not None
-        exe, build_log = shim_cache.compile_and_link(test_file, directives, case_dir, arch_override)
+        win_incs = [*wrap_prefix_incs, *wrap_fallback_incs] if (wrap_prefix_incs or wrap_fallback_incs) else None
+        exe, build_log = shim_cache.compile_and_link(test_file, directives, case_dir, arch_override, wrap_includes=win_incs)
     else:
-        exe, build_log = compile_c_native(toolchain, test_file, directives, case_dir, arch_override)
+        exe, build_log = compile_c_native(
+            toolchain,
+            test_file,
+            directives,
+            case_dir,
+            arch_override,
+            coverage_dir=cov_dir,
+            wrap_prefix_includes=wrap_prefix_incs,
+            wrap_fallback_includes=wrap_fallback_incs,
+        )
     if exe is None:
         return False, time.monotonic() - t0, build_log
+
+    run_env = None
+    if cov_dir is not None:
+        profraw_dir = cov_dir / "profraw"
+        profraw_dir.mkdir(parents=True, exist_ok=True)
+        run_env = dict(os.environ)
+        run_env["LLVM_PROFILE_FILE"] = str(profraw_dir / f"{exe.stem}-%m-%p.profraw")
 
     try:
         proc = subprocess.run(
             [str(exe)],
             cwd=str(REPO_ROOT),
+            env=run_env,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -855,7 +1014,36 @@ def run_c_test(
     except subprocess.TimeoutExpired as exc:
         return False, time.monotonic() - t0, f"TIMEOUT after {timeout}s\n{exc.stdout or ''}{exc.stderr or ''}"
     output = build_log + proc.stdout + proc.stderr
+    diag = _format_exit_diagnostic(proc.returncode, output)
+    if diag:
+        output = (output + ("\n" if output and not output.endswith("\n") else "")) + diag
     return proc.returncode == 0, time.monotonic() - t0, output
+
+
+def _format_exit_diagnostic(returncode: int, output: str) -> str:
+    if returncode == 0:
+        return ""
+    if returncode < 0:
+        sig_num = -returncode
+        try:
+            sig_name = signal.Signals(sig_num).name
+        except ValueError:
+            sig_name = f"SIG{sig_num}"
+        return f"TERMINATED by signal {sig_num} ({sig_name})\n"
+    if not output.strip():
+        return f"EXITED with non-zero status {returncode} (no output)\n"
+    return ""
+
+
+def _should_trace_py_test(test_file: Path, text: str) -> bool:
+    try:
+        rel = test_file.resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        rel = test_file.as_posix()
+    if rel.startswith("tests/tooling/"):
+        return True
+    markers = ("extensions.tools", "extensions/tools", "dev_cli", "build_ad_card_host", "coverage_report", "build_modules")
+    return any(m in text for m in markers)
 
 
 def run_py_test(test_file: Path, py_env: dict[str, str], timeout: int) -> tuple[bool, float, str]:
@@ -879,21 +1067,35 @@ def run_py_test(test_file: Path, py_env: dict[str, str], timeout: int) -> tuple[
         ]
     else:
         cmd = [sys.executable, "-B", str(test_file)]
+
+    env = dict(py_env)
+    cov_dir = z72_host_harness.resolve_coverage_dir(env.get(z72_host_harness.COVERAGE_ENV_VAR))
+    if cov_dir is not None and _should_trace_py_test(test_file, text):
+        site_dir = z72_host_harness.write_py_trace_sitecustomize(cov_dir)
+        env["Z72_PY_TRACE"] = "1"
+        env["Z72_REPO_ROOT"] = str(REPO_ROOT)
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(site_dir) + (os.pathsep + existing_pp if existing_pp else "")
+
     try:
         proc = subprocess.run(
             cmd,
             cwd=str(REPO_ROOT),
-            env=py_env,
+            env=env,
             capture_output=True,
             text=True,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
         return False, time.monotonic() - t0, f"TIMEOUT after {timeout}s\n{exc.stdout or ''}{exc.stderr or ''}"
-    return proc.returncode == 0, time.monotonic() - t0, proc.stdout + proc.stderr
+    output = proc.stdout + proc.stderr
+    diag = _format_exit_diagnostic(proc.returncode, output)
+    if diag:
+        output = (output + ("\n" if output and not output.endswith("\n") else "")) + diag
+    return proc.returncode == 0, time.monotonic() - t0, output
 
 
-def build_py_env() -> dict[str, str]:
+def build_py_env(coverage_dir: Path | str | None = None) -> dict[str, str]:
     try:
         env = z72_test_arm.llvm_env()
     except FileNotFoundError:
@@ -902,6 +1104,12 @@ def build_py_env() -> dict[str, str]:
     existing = env.get("PYTHONPATH", "")
     extra = os.pathsep.join([str(TESTS_DIR), str(REPO_ROOT)])
     env["PYTHONPATH"] = extra + (os.pathsep + existing if existing else "")
+    cov_dir = z72_host_harness.resolve_coverage_dir(coverage_dir)
+    if cov_dir is not None:
+        env[z72_host_harness.COVERAGE_ENV_VAR] = str(cov_dir)
+        profraw_dir = cov_dir / "profraw"
+        profraw_dir.mkdir(parents=True, exist_ok=True)
+        env["LLVM_PROFILE_FILE"] = str(profraw_dir / "fallback-%m-%p.profraw")
     return env
 
 
@@ -924,7 +1132,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="Show output for passing tests too")
     parser.add_argument("--list", action="store_true", help="List discovered tests and exit")
     parser.add_argument("--show-toolchain", action="store_true", help="Print detected toolchain info")
-    parser.add_argument("--timeout", type=int, default=60, help="Per-test timeout in seconds (default: 60)")
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        help="Per-test timeout in seconds (default: 120, or 180 with --coverage)",
+    )
+    parser.add_argument(
+        "--coverage",
+        action="store_true",
+        help="Enable LLVM source-based C coverage and Python stdlib trace coverage",
+    )
+    parser.add_argument(
+        "--coverage-dir",
+        default="build/coverage",
+        help="Directory for coverage profraws, binaries, manifest, and reports (default: build/coverage)",
+    )
     args = parser.parse_args(argv)
 
     if args.c_only and args.py_only:
@@ -960,42 +1183,65 @@ def main(argv: list[str] | None = None) -> int:
         print("No matching tests found.", file=sys.stderr)
         return 1
 
-    py_env = build_py_env()
-    passed = 0
-    failed = 0
-    t_all = time.monotonic()
+    prev_cov_env = os.environ.get(z72_host_harness.COVERAGE_ENV_VAR)
+    cov_dir: Path | None = None
+    if args.coverage:
+        raw_cov = Path(args.coverage_dir)
+        cov_target = raw_cov if raw_cov.is_absolute() else (REPO_ROOT / raw_cov)
+        cov_dir = z72_host_harness.init_coverage_dir(cov_target)
+        os.environ[z72_host_harness.COVERAGE_ENV_VAR] = str(cov_dir)
+    else:
+        cov_dir = z72_host_harness.resolve_coverage_dir()
 
-    with tempfile.TemporaryDirectory(prefix="z72-tests-") as tmp:
-        work_root = Path(tmp)
-        shim_cache = (
-            WindowsUcrtShimCache(toolchain, work_root)
-            if (toolchain is not None and toolchain.kind == "llvm-ucrt")
-            else None
-        )
-        for test_file in tests:
-            rel = test_file.relative_to(REPO_ROOT).as_posix()
-            if test_file.suffix == ".c":
-                assert toolchain is not None
-                ok, dt, out = run_c_test(test_file, toolchain, shim_cache, work_root, args.timeout, args.arch)
+    effective_timeout = args.timeout if args.timeout is not None else (180 if (args.coverage or cov_dir is not None) else 120)
+
+    try:
+        py_env = build_py_env(coverage_dir=cov_dir)
+        passed = 0
+        failed = 0
+        t_all = time.monotonic()
+
+        with tempfile.TemporaryDirectory(prefix="z72-tests-") as tmp:
+            work_root = Path(tmp)
+            shim_cache = (
+                WindowsUcrtShimCache(toolchain, work_root)
+                if (toolchain is not None and toolchain.kind == "llvm-ucrt")
+                else None
+            )
+            for test_file in tests:
+                rel = test_file.relative_to(REPO_ROOT).as_posix()
+                if test_file.suffix == ".c":
+                    assert toolchain is not None
+                    ok, dt, out = run_c_test(
+                        test_file, toolchain, shim_cache, work_root, effective_timeout, args.arch, coverage_dir=cov_dir
+                    )
+                else:
+                    ok, dt, out = run_py_test(test_file, py_env, effective_timeout)
+
+                tag = "PASS" if ok else "FAIL"
+                print(f"[{tag}] {rel} ({dt:.2f}s)")
+                if ok:
+                    passed += 1
+                    if args.verbose and out.strip():
+                        for line in out.rstrip().splitlines():
+                            print(f"    {line}")
+                else:
+                    failed += 1
+                    if out.strip():
+                        for line in out.rstrip().splitlines():
+                            print(f"    {line}")
+
+        total_dt = time.monotonic() - t_all
+        print(f"\nSummary: {passed}/{passed + failed} passed, {failed} failed ({total_dt:.2f}s)")
+        if cov_dir is not None:
+            print(f"Coverage artifacts: {cov_dir}")
+        return 0 if failed == 0 else 1
+    finally:
+        if args.coverage:
+            if prev_cov_env is None:
+                os.environ.pop(z72_host_harness.COVERAGE_ENV_VAR, None)
             else:
-                ok, dt, out = run_py_test(test_file, py_env, args.timeout)
-
-            tag = "PASS" if ok else "FAIL"
-            print(f"[{tag}] {rel} ({dt:.2f}s)")
-            if ok:
-                passed += 1
-                if args.verbose and out.strip():
-                    for line in out.rstrip().splitlines():
-                        print(f"    {line}")
-            else:
-                failed += 1
-                if out.strip():
-                    for line in out.rstrip().splitlines():
-                        print(f"    {line}")
-
-    total_dt = time.monotonic() - t_all
-    print(f"\nSummary: {passed}/{passed + failed} passed, {failed} failed ({total_dt:.2f}s)")
-    return 0 if failed == 0 else 1
+                os.environ[z72_host_harness.COVERAGE_ENV_VAR] = prev_cov_env
 
 
 if __name__ == "__main__":
