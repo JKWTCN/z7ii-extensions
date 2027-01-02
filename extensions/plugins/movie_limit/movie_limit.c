@@ -88,8 +88,8 @@ static void movie_limit_record(z72_u32 events)
 
 static void movie_limit_ui(void)
 {
-    if (ML_BYTE(0xb188abd2u)) return;
-    ML_CALL(0x10360f19u,void,z72_u32)(0xb188abd8u);
+    if (ML_BYTE(0xb188abd2u) || z72_active_movie_timing()) return;
+    if (!ML_CALL(0x10360f19u,int,z72_u32)(0xb188abd8u)) return;
     const z72_u32 configs[2]={0xb2982160u,0xb2982518u};
     z72_u32 changed=0;
     for (z72_u32 i=0;i<2;++i) {

@@ -916,25 +916,40 @@ static const struct {u32 slot,native,hook;} hooks[]={
     {OG_RECORD_TASK_SLOT,OG_RECORD_TASK_NATIVE,(u32)og_record_task},
 };
 
+static u32 hooks_pending;
+
 static int install(void)
 {
     if (!nlog_completion_prepare(capture_completed)) return 0;
+    u32 installed=0;
     for (u32 i=0;i<sizeof(hooks)/sizeof(hooks[0]);++i) {
-        if (z72_movie_hook_replace(hooks[i].slot,hooks[i].native,hooks[i].hook)) continue;
+        if (z72_movie_hook_replace(hooks[i].slot,hooks[i].native,hooks[i].hook)) {
+            installed|=1u<<i;
+            continue;
+        }
         while (i) {
             --i;
-            z72_movie_hook_replace(hooks[i].slot,hooks[i].hook,hooks[i].native);
+            if (z72_movie_hook_replace(hooks[i].slot,hooks[i].hook,hooks[i].native))
+                installed&=~(1u<<i);
         }
+        hooks_pending=installed;
         return 0;
     }
+    hooks_pending=installed;
     return 1;
 }
 
-static void uninstall(void)
+static int uninstall(void)
 {
+    u32 remaining=hooks_pending;
     for (u32 i=0;i<sizeof(hooks)/sizeof(hooks[0]);++i) {
-        z72_movie_hook_replace(hooks[i].slot,hooks[i].hook,hooks[i].native);
+        const u32 bit=1u<<i;
+        if (!(remaining&bit)) continue;
+        if (z72_movie_hook_replace(hooks[i].slot,hooks[i].hook,hooks[i].native))
+            remaining&=~bit;
     }
+    hooks_pending=remaining;
+    return !remaining;
 }
 
 static void worker(void *arg)
@@ -979,11 +994,12 @@ static void worker(void *arg)
             !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) && !BYTE(LIVE_CODEC_STATE) &&
             !load(&live_codec_active) && !WORD(NATIVE_A8_HANDLE) && !load(&og_record_busy) &&
             !load(&og_full_showing) && !WORD(PENDING_STOP)) {
-            uninstall();
-            og_record_discard();
-            store(&og_i_refresh_pending,0u);
-            store(&state,IDLE);
-            z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);
+            if (uninstall()) {
+                og_record_discard();
+                store(&og_i_refresh_pending,0u);
+                store(&state,IDLE);
+                z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);
+            }
         }
         const u32 cur=load(&state);
         if (load(&og_full_job)==OG_FULL_OFFERED) {
@@ -1036,6 +1052,11 @@ static int start_worker(void)
 static int og_engaged(void)
 {
     return load(&state)!=IDLE;
+}
+
+static int og_owns_movie_capture(void)
+{
+    return og_engaged() || z72_movie_mode_claimed(Z72_MOVIE_OPEN_GATE);
 }
 
 static int arm_expand(u32 choice)
@@ -1235,6 +1256,7 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate={
     .resources=&og_resources,.movie_i=&og_i_menu,.settings_profiles=og_profiles,
     .prepare_hooks=og_prepare,
     .install_hooks=og_size_publish,
+    .owns_movie_capture=og_owns_movie_capture,
     .update_live=og_before_live,
     .after_live=og_after_live,
     .after_live_idle=og_refresh_hud,

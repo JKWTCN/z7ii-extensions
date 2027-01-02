@@ -14,29 +14,16 @@ Compiles wrapped real C sources from extensions/ with clang -m32 and verifies:
   * frame_producers zebra lease + firmware slot reset recovery
   * movie_dispatch mux recovery + single movie_ui override rejection
   * Mid-recording stop/error/power-off/card-switch/FAT32-split edge cases
-- Confirmed real bugs in extensions/ (kept visible as @unittest.expectedFailure):
-  * BUG 1  (movie_dispatch.c:12-15 + movie_ui.c:14-15 + movie_limit.c:87-109):
-            VFR slow shutter bypasses movie_limit_record() while movie_limit_ui()
-            still rewrites config+0xd0 past 29:59.
-  * BUG 2  (movie_open_gate.c:933-938, 981-986):
-            uninstall() ignores failed hook restores and worker() unconditionally
-            releases Z72_MOVIE_OPEN_GATE.
-  * BUG 3  (movie_raw_mov_sink.h:126-138 + movie_raw/record.c:1674-1680):
-            mov_sink_uninstall() ignores CAS failure and clears mov_sink_installed=0.
-  * BUG 4  (movie_slow_shutter.c:328-336 + frames.h:113-118,430-433 + vfr.h:468-473):
-            slow_release_if_clean() checks only ENCODER_SLOT, ignoring GRAPH/codec/VFR hooks.
-  * BUG 5  (movie_open_gate.c:1233-1243, movie_slow_shutter/menu.c:74-80, c_series/burst.c:459-462):
-            Neither z72_open_gate nor z72_slow_shutter implements .owns_movie_capture,
-            so c_series free_camera() returns true while they own the pipeline.
-  * BUG 6  (movie_slow_shutter.c:1008-1029):
-            z72_slow_shutter_set(1, 1) does not check z72_movie_capture_owned().
-  * BUG 7  (movie_nlog/controls.h:28, 52-57, 138):
-            Partial uninstall failure leaves mode_claimed=1 while nlog_done_enabled=0,
-            causing mode_active()/value() to report ON after enable failure.
-  * BUG 8  (movie_slow_shutter_vfr.h:444 vs movie_dispatch.c:37-43):
-            vfr_prepare() checks z72_movie_mux_owned() without calling z72_movie_mux_ensure().
-  * BUG 11 (c_series/burst.c:616-619):
-            On power-off during C30/C60 SAVE teardown, z72_og_burst_retire() is skipped.
+- Verified fixes in extensions/ (all 11 former @unittest.expectedFailure bugs now pass strictly):
+  * BUG 1  (movie_limit.c): movie_limit_ui() skips rewriting config+0xd0 when z72_active_movie_timing() is active.
+  * BUG 2  (movie_open_gate.c): uninstall() tracks hooks_pending and worker() keeps Z72_MOVIE_OPEN_GATE claimed on failure.
+  * BUG 3  (movie_raw_mov_sink.h + movie_raw/record.c): mov_sink_uninstall() checks CAS restores before clearing mov_sink_installed.
+  * BUG 4  (movie_slow_shutter.c + frames.h + vfr.h): slow_release_if_clean() verifies ENCODER/GRAPH/codec/VFR hooks are clean.
+  * BUG 5  (movie_open_gate.c, movie_slow_shutter/menu.c, c_series/burst.c): z72_open_gate and z72_slow_shutter expose .owns_movie_capture.
+  * BUG 6  (movie_slow_shutter.c): z72_slow_shutter_set(1, 1) and manual_movie() check other_movie_capture_owned().
+  * BUG 7  (movie_nlog/controls.h): mode_active()/value() report OFF when enable fails, while owns_capture retains mode_claimed safety.
+  * BUG 8  (movie_slow_shutter_vfr.h): vfr_prepare() calls z72_movie_mux_ensure().
+  * BUG 11 (c_series/burst.c): power-off SAVE teardown still calls z72_og_burst_retire() once.
 """
 
 from __future__ import annotations
@@ -405,13 +392,12 @@ def _og_teardown_hdr() -> str:
     hook_table = _extract_snippet(
         "extensions/plugins/movie_open_gate/movie_open_gate.c",
         "static const struct {u32 slot,native,hook;} hooks[]={",
-        "static void uninstall(void)\n{\n    for (u32 i=0;i<sizeof(hooks)/sizeof(hooks[0]);++i) {\n"
-        "        z72_movie_hook_replace(hooks[i].slot,hooks[i].hook,hooks[i].native);\n    }\n}",
+        "    hooks_pending=remaining;\n    return !remaining;\n}",
     )
     worker_td = _extract_snippet(
         "extensions/plugins/movie_open_gate/movie_open_gate.c",
         "} else if ((stage==RESTORED || stage==DECLINED)",
-        "z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);\n        }",
+        "z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);\n            }\n        }",
     )
     og_desc = _extract_snippet(
         "extensions/plugins/movie_open_gate/movie_open_gate.c",
@@ -468,9 +454,14 @@ def _og_teardown_hdr() -> str:
 
 
 def _slow_teardown_hdr() -> str:
+    other_owned_fn = _extract_snippet(
+        "extensions/plugins/movie_slow_shutter/movie_slow_shutter.c",
+        "static int other_movie_capture_owned(void)",
+        "    return 0;\n}",
+    )
     release_fn = _extract_snippet(
         "extensions/plugins/movie_slow_shutter/movie_slow_shutter.c",
-        "static void slow_release_if_clean(void)",
+        "static void slow_release_if_clean(void)\n{",
         "z72_movie_mode_release(Z72_MOVIE_SLOW);\n    }\n}",
     )
     set_fn = _extract_snippet(
@@ -478,10 +469,15 @@ def _slow_teardown_hdr() -> str:
         "int z72_slow_shutter_set(u32 on,int persist)",
         "else z72_task_wake_signal(&slow_wake);\n    return 1;\n}",
     )
+    owns_fn = _extract_snippet(
+        "extensions/plugins/movie_slow_shutter/movie_slow_shutter.c",
+        "int z72_slow_shutter_owns_capture(void)",
+        "!=CAPTURE_IDLE;\n}",
+    )
     vfr_prep = _extract_snippet(
         "extensions/plugins/movie_slow_shutter/movie_slow_shutter_vfr.h",
         "static int vfr_prepare(u32 audio_mode)",
-        "return z72_movie_hook_replace(VFR_CODEC_SLOT,VFR_CODEC_NATIVE,(u32)vfr_codec_task);\n}",
+        "vfr_codec_installed=1;\n    return 1;\n}",
     )
     slow_desc = _extract_snippet(
         "extensions/plugins/movie_slow_shutter/menu.c",
@@ -498,10 +494,23 @@ def _slow_teardown_hdr() -> str:
         "#define BYTE(a) (*(volatile u8 *)harness_mem((u32)(a)))\n"
         "static u32 enabled, slow_mode_claimed, preview_rate, stock_count, capture, capture_fault;\n"
         "static u32 worker_running, encoder_task, vfr_codec_task, vfr_aac_trim_installed, vfr_aac_budget_installed, vfr_prepared;\n"
+        "static int graph_installed, vfr_codec_installed;\n"
+        "static struct { u32 codec_slot; } output;\n"
         "static struct z72_task_wake slow_wake;\n"
         "static u32 z72_slow_shutter_enabled(void) { return __atomic_load_n(&enabled, __ATOMIC_ACQUIRE); }\n"
         "static int vfr_build_dispatch(u32 fn) { (void)fn; return 1; }\n"
         "static void vfr_rec_clock(void) {}\n"
+        + owns_fn
+        + "\n"
+        "static int mock_other_movie_owns(void) { return mock_capture_owned; }\n"
+        "static const struct z72_feature z72_slow_shutter = { .owns_movie_capture = z72_slow_shutter_owns_capture };\n"
+        "static const struct z72_feature mock_other_feature = { .owns_movie_capture = mock_other_movie_owns };\n"
+        "static const struct z72_feature mock_empty_feature = { 0 };\n"
+        "const struct z72_feature *z72_feature_registry[Z72_FEATURE_COUNT] = {\n"
+        "    &z72_slow_shutter, &mock_other_feature, &mock_empty_feature, &mock_empty_feature\n"
+        "};\n"
+        + other_owned_fn
+        + "\n"
         + release_fn
         + "\n"
         + set_fn
@@ -560,16 +569,29 @@ def _c_series_hdr() -> str:
         "__atomic_compare_exchange_n(&table[i],&expected,native_io[i],0,\n"
         "                                               __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);\n    }\n}",
     )
+    og_desc = _extract_snippet(
+        "extensions/plugins/movie_open_gate/movie_open_gate.c",
+        '__attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate={',
+        "};",
+    )
+    slow_desc = _extract_snippet(
+        "extensions/plugins/movie_slow_shutter/menu.c",
+        '__attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter={',
+        "};",
+    )
+    og_has_owns = 1 if ".owns_movie_capture" in og_desc else 0
+    slow_has_owns = 1 if ".owns_movie_capture" in slow_desc else 0
     retire_block = _extract_snippet(
         "extensions/plugins/c_series/burst.c",
-        "if (mode->fps!=120 && !z72_photo_powering_off()) {",
-        "if (!z72_og_burst_retire() && !error) error=55;\n            }",
+        "if (mode->fps!=120) {",
+        "if (!retired && !z72_photo_powering_off() && !error) error=55;\n            }",
     )
     return (
         "enum { MUX=0xb1f2d598u, DISCARD=0x5a720001u, WAITING=1, OPEN, CLOSED, ARMED=1 };\n"
         "#define LOAD(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)\n"
         "#define STORE(x,v) __atomic_store_n(&(x), (v), __ATOMIC_RELEASE)\n"
         "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))\n"
+        f"enum {{ OG_HAS_OWNS_MOVIE_CAPTURE = {og_has_owns}, SLOW_HAS_OWNS_MOVIE_CAPTURE = {slow_has_owns} }};\n"
         "static u32 mux, state, error;\n"
         "static const struct z72_feature z72_c_series = {0};\n"
         "static void wake_worker(void) {}\n"
@@ -758,9 +780,8 @@ class TestVideoCombinations(unittest.TestCase):
         self.assertTrue(ok, f"c_series combination suite failed:\n{out}")
 
     # ------------------------------------------------------------------
-    # Confirmed unfixed bugs in extensions/ (real-code reproducers)
+    # Regression checks for previously confirmed video bugs (now fixed)
     # ------------------------------------------------------------------
-    @unittest.expectedFailure
     def test_bug1_vfr_slow_shutter_movie_limit_ui_mismatch(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_LIMIT_INTERACTIONS",
@@ -777,7 +798,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug2_open_gate_uninstall_ignores_hook_restore_failure(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_OPEN_GATE_TEARDOWN",
@@ -787,7 +807,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug3_raw_mov_sink_uninstall_ignores_cas_failure(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_RAW_TEARDOWN",
@@ -809,7 +828,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug4_slow_shutter_release_ignores_graph_codec_vfr_hooks(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_SLOW_SHUTTER_TEARDOWN",
@@ -819,7 +837,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug5a_open_gate_missing_owns_movie_capture(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_OPEN_GATE_TEARDOWN",
@@ -829,7 +846,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug5b_slow_shutter_missing_owns_movie_capture(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_SLOW_SHUTTER_TEARDOWN",
@@ -839,7 +855,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug5c_c_series_ignores_unowned_open_gate_and_slow_shutter(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_C_SERIES",
@@ -849,7 +864,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug6_slow_shutter_set_ignores_capture_owned(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_SLOW_SHUTTER_TEARDOWN",
@@ -859,7 +873,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug7_nlog_partial_uninstall_failure_reports_active(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_NLOG_TEARDOWN",
@@ -869,7 +882,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug8_slow_shutter_vfr_missing_mux_ensure(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_SLOW_SHUTTER_TEARDOWN",
@@ -879,7 +891,6 @@ class TestVideoCombinations(unittest.TestCase):
         )
         self.assertTrue(ok, out)
 
-    @unittest.expectedFailure
     def test_bug11_c_series_poweroff_skips_og_burst_retire(self) -> None:
         ok, out = _run_suite(
             "COMBO_SUITE_C_SERIES",

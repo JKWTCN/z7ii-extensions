@@ -612,7 +612,7 @@ static void *harness_mem(u32 address)
 static void fn_mode_lookup(const void *req, u8 *out_idx) { (void)req; *out_idx = (u8)mock_req_index; }
 static void *fn_memcpy(void *d, const void *s, u32 n) { return memcpy(d, s, n); }
 static int fn_trylock(u32 m, u32 t) { (void)t; if (m == 0xb188abd8u) mock_ml_mutex_held = 1; return 1; }
-static void fn_lock(u32 m) { if (m == 0xb188abd8u) mock_ml_mutex_held = 1; }
+static int fn_lock(u32 m) { if (m == 0xb188abd8u) mock_ml_mutex_held = 1; return 1; }
 static void fn_unlock(u32 m) { if (m == 0xb188abd8u) mock_ml_mutex_held = 0; }
 static u32 fn_calc_duration(u32 req_addr)
 {
@@ -738,6 +738,7 @@ volatile z72_u32 *z72_frame_target_slot(z72_u32 slot, z72_u32 expected)
 /* Services table pointing to real plugin callbacks */
 static struct z72_services combo_services;
 const struct z72_services *const z72_services = &combo_services;
+const struct z72_movie_timing *z72_active_movie_timing(void) { return 0; }
 
 /* Include real open_gate og_mux_header snippet via harness wrapper */
 #include "og_mux_header_under_test.h"
@@ -1059,7 +1060,7 @@ static void *harness_mem(u32 address)
 static void fn_mode_lookup(const void *req, u8 *out_idx) { (void)req; *out_idx = (u8)mock_req_index; }
 static void *fn_memcpy(void *d, const void *s, u32 n) { return memcpy(d, s, n); }
 static int fn_trylock(u32 m, u32 t) { (void)m; (void)t; return 1; }
-static void fn_lock(u32 m) { (void)m; }
+static int fn_lock(u32 m) { (void)m; return 1; }
 static void fn_unlock(u32 m) { (void)m; }
 static u32 fn_calc_duration(u32 req_addr)
 {
@@ -1425,7 +1426,7 @@ static int fn_native_close(int h) { (void)h; return 0; }
 static int fn_native_write(int h, const void *d, u32 b, u32 *a) { (void)h; (void)d; if (a) *a = b; return 0; }
 static int fn_native_seek(int h, long long o, u32 org) { (void)h; (void)o; (void)org; return 0; }
 static int fn_native_flush(int h) { return h; }
-static void fn_lock(u32 m) { if (m == 0xb188abdcu) mock_raw_mutex_held = 1; }
+static int fn_lock(u32 m) { if (m == 0xb188abdcu) mock_raw_mutex_held = 1; return 1; }
 static void fn_unlock(u32 m) { if (m == 0xb188abdcu) mock_raw_mutex_held = 0; }
 static u32 fn_get_prop(u32 k) { return k == 0xc3au ? mock_slot_prop_c3a : 0u; }
 static void fn_noop(void) {}
@@ -1717,6 +1718,7 @@ static void reset_og_slots(void)
     og_record_busy = 0;
     og_full_showing = 0;
     live_codec_active = 0;
+    hooks_pending = 0;
 }
 
 Z72_TEST(test_og_install_rollback_on_partial_hook_failure)
@@ -1830,6 +1832,11 @@ static void *harness_mem(u32 address)
 int z72_movie_capture_owned(void) { return mock_capture_owned; }
 int z72_movie_record_owned(void) { return mock_record_slot == 0x55550001u; }
 int z72_movie_mux_owned(void) { return mock_mux_task_slot == 0x55550002u; }
+int z72_movie_mux_ensure(void)
+{
+    if (mock_mux_task_slot == 0x104df59du) mock_mux_task_slot = 0x55550002u;
+    return z72_movie_mux_owned();
+}
 void z72_task_wake_init(struct z72_task_wake *w) { memset(w, 0, sizeof(*w)); }
 void z72_task_wake_signal(struct z72_task_wake *w) { (void)w; }
 int z72_task_wake_wait(struct z72_task_wake *w, u32 t) { (void)w; (void)t; return 0; }
@@ -1875,6 +1882,9 @@ static void reset_slow(void)
     stock_count = 0;
     capture = CAPTURE_IDLE;
     capture_fault = 0;
+    graph_installed = 0;
+    vfr_codec_installed = 0;
+    output.codec_slot = 0;
 }
 
 Z72_TEST(test_slow_shutter_blocked_by_open_gate_and_poweroff)
@@ -1927,10 +1937,16 @@ Z72_TEST(test_bug_slow_shutter_set_ignores_capture_owned)
     Z72_ASSERT(z72_movie_mode_claim(Z72_MOVIE_RAW));
     mock_capture_owned = 1;
 
-    /* Invariant: z72_slow_shutter_set(1, 1) should not claim/enable ON while another owner
-     * holds movie capture. BUG 6: movie_slow_shutter.c:1008-1029 does not check
-     * z72_movie_capture_owned(). */
     Z72_ASSERT(!z72_slow_shutter_set(1u, 1));
+
+    /* Own .owns_movie_capture must NOT block self when no other owner holds capture */
+    z72_movie_mode_release(Z72_MOVIE_RAW);
+    mock_capture_owned = 0;
+    enabled = 1;
+    slow_mode_claimed = 1;
+    Z72_ASSERT(z72_slow_shutter_owns_capture());
+    Z72_ASSERT(!other_movie_capture_owned());
+    Z72_ASSERT(z72_slow_shutter_set(1u, 1));
 }
 
 Z72_TEST(test_bug_slow_shutter_missing_owns_movie_capture)
@@ -2121,11 +2137,13 @@ volatile z72_u32 *z72_frame_target_slot(z72_u32 slot, z72_u32 expected)
 
 static int raw_owns_cb(void) { return mock_raw_owns_capture; }
 static int nlog_owns_cb(void) { return mock_nlog_owns_capture; }
+static int og_owns_cb(void) { return z72_movie_mode_claimed(Z72_MOVIE_OPEN_GATE); }
+static int slow_owns_cb(void) { return z72_movie_mode_claimed(Z72_MOVIE_SLOW); }
 static struct z72_feature f_raw = { .owns_movie_capture = raw_owns_cb };
 static struct z72_feature f_nlog = { .owns_movie_capture = nlog_owns_cb };
-/* Match real movie_open_gate.c:1233-1243 & movie_slow_shutter/menu.c:74-80 (NULL owns_movie_capture!) */
-static struct z72_feature f_og = { .owns_movie_capture = 0 };
-static struct z72_feature f_slow = { .owns_movie_capture = 0 };
+/* Mirror real movie_open_gate.c and movie_slow_shutter/menu.c descriptors. */
+static struct z72_feature f_og = { 0 };
+static struct z72_feature f_slow = { 0 };
 const struct z72_feature *z72_feature_registry[Z72_FEATURE_COUNT] = { &f_raw, &f_nlog, &f_og, &f_slow };
 
 int z72_movie_capture_owned(void)
@@ -2164,6 +2182,8 @@ static void reset_c_series(void)
     mock_poweroff = 0;
     mock_og_burst_retire_calls = 0;
     mock_og_burst_ready_val = 0;
+    f_og.owns_movie_capture = OG_HAS_OWNS_MOVIE_CAPTURE ? og_owns_cb : 0;
+    f_slow.owns_movie_capture = SLOW_HAS_OWNS_MOVIE_CAPTURE ? slow_owns_cb : 0;
     mux = 0;
 }
 

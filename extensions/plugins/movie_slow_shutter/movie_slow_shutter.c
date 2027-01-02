@@ -6,6 +6,9 @@
 #include "inline_call.h"
 #include "code_copy.h"
 #include "task_wake.h"
+#include "features.h"
+
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter;
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -102,9 +105,19 @@ static u32 tick(void) { return CALL(0x1062e59du,u32,void)(); }
 static void sleep_ms(u32 ms) { CALL(0x103dc539u,void,u32)(ms); }
 static u32 property(u32 id) { return CALL(0x10634177u,u32,u32)(id); }
 
+static int other_movie_capture_owned(void)
+{
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        if (feature && feature!=&z72_slow_shutter && feature->owns_movie_capture &&
+            feature->owns_movie_capture()) return 1;
+    }
+    return 0;
+}
+
 static int manual_movie(void)
 {
-    return !z72_movie_capture_owned() && WORD(SHOOTING_MODE)==1u && property(MOVIE_MODE)==1u &&
+    return !other_movie_capture_owned() && WORD(SHOOTING_MODE)==1u && property(MOVIE_MODE)==1u &&
            CALL(0x10779877u,u32,void)()==1u && !CALL(0x1063c7d5u,u32,u32)(MOVIE_SLOW_MOTION);
 }
 
@@ -322,17 +335,12 @@ static int owns_range(const struct shutter_range *range)
 
 static int install_timing(void);
 static int install_shutter_hud(void);
-
-static void slow_release_if_clean(void)
-{
-    if (!__atomic_load_n(&enabled,__ATOMIC_ACQUIRE) &&
-        !__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE) &&
-        !stock_count && WORD(ENCODER_SLOT)!=(u32)encoder_task &&
-        __atomic_load_n(&capture,__ATOMIC_ACQUIRE)==CAPTURE_IDLE &&
-        __atomic_exchange_n(&slow_mode_claimed,0u,__ATOMIC_ACQ_REL)) {
-        z72_movie_mode_release(Z72_MOVIE_SLOW);
-    }
-}
+static void slow_release_if_clean(void);
+static int uninstall_graph(void);
+static int uninstall_codec(void);
+static void vfr_release_tables(void);
+static int graph_installed;
+static int vfr_codec_installed;
 
 static void sync_range(void)
 {
@@ -342,6 +350,9 @@ static void sync_range(void)
         const struct movie_rate *preview=__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE);
         if (preview && !restore_preview(preview)) return;
         if (WORD(ENCODER_SLOT)==(u32)encoder_task) uninstall_encoder();
+        if (graph_installed) uninstall_graph();
+        uninstall_codec();
+        if (vfr_codec_installed && !vfr_active()) vfr_release_tables();
         slow_release_if_clean();
         return;
     }
@@ -432,6 +443,20 @@ static int sensor_shutter_matches(const struct movie_rate *rate,u32 tv)
 #include "movie_slow_shutter_frames.h"
 #include "movie_slow_shutter_vfr.h"
 #include "movie_slow_shutter_hud.h"
+
+static void slow_release_if_clean(void)
+{
+    if (!__atomic_load_n(&enabled,__ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE) &&
+        !stock_count && WORD(ENCODER_SLOT)==ENCODER_NATIVE &&
+        WORD(GRAPH_SLOT)==GRAPH_NATIVE && !output.codec_slot &&
+        WORD(VFR_CODEC_SLOT)==VFR_CODEC_NATIVE &&
+        !graph_installed && !vfr_codec_installed &&
+        __atomic_load_n(&capture,__ATOMIC_ACQUIRE)==CAPTURE_IDLE &&
+        __atomic_exchange_n(&slow_mode_claimed,0u,__ATOMIC_ACQ_REL)) {
+        z72_movie_mode_release(Z72_MOVIE_SLOW);
+    }
+}
 
 static int timing_callback_ready(void)
 {
@@ -965,7 +990,9 @@ static void worker(void *arg)
         if (__atomic_load_n(&capture,__ATOMIC_ACQUIRE)==CAPTURE_REQUESTED) continue;
         const int on=__atomic_load_n(&enabled,__ATOMIC_ACQUIRE)!=0;
         const int clean=!stock_count && !__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE) &&
-            WORD(ENCODER_SLOT)!=(u32)encoder_task &&
+            WORD(ENCODER_SLOT)==ENCODER_NATIVE && WORD(GRAPH_SLOT)==GRAPH_NATIVE &&
+            !output.codec_slot && WORD(VFR_CODEC_SLOT)==VFR_CODEC_NATIVE &&
+            !graph_installed && !vfr_codec_installed &&
             __atomic_load_n(&capture,__ATOMIC_ACQUIRE)==CAPTURE_IDLE;
         if (powering_off() ||
             (clean && ((!on && !__atomic_load_n(&slow_mode_claimed,__ATOMIC_ACQUIRE)) ||
@@ -989,6 +1016,7 @@ static int start_worker(void)
             (address>=0xb1800000u && address<=0xb5f00000u-sizeof(task_descriptor)))) return 0;
         for (u32 i=0;i<7u;++i) task_descriptor[i]=source[i];
         task_descriptor[0]=(task_descriptor[0]&~255u)|2u;
+        task_descriptor[1]=30u;
         task_descriptor[2]=8192u;
         task_descriptor[6]&=0xffffu;
         CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task_control,worker,task_descriptor);
@@ -1010,6 +1038,7 @@ int z72_slow_shutter_set(u32 on,int persist)
     if (powering_off() || BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) ||
         __atomic_load_n(&capture,__ATOMIC_ACQUIRE)!=CAPTURE_IDLE) return 0;
     const int enable=on && !z72_slow_shutter_enabled();
+    if (enable && other_movie_capture_owned()) return 0;
     int claimed_now=0;
     if (enable && !__atomic_load_n(&slow_mode_claimed,__ATOMIC_ACQUIRE)) {
         if (!z72_movie_mode_claim(Z72_MOVIE_SLOW)) return 0;
@@ -1040,6 +1069,13 @@ void z72_slow_shutter_update_live(void)
 u32 z72_slow_shutter_enabled(void)
 {
     return __atomic_load_n(&enabled,__ATOMIC_ACQUIRE);
+}
+
+int z72_slow_shutter_owns_capture(void)
+{
+    return z72_slow_shutter_enabled() ||
+        __atomic_load_n(&slow_mode_claimed,__ATOMIC_ACQUIRE)!=0 ||
+        __atomic_load_n(&capture,__ATOMIC_ACQUIRE)!=CAPTURE_IDLE;
 }
 
 /* Both callbacks are dispatched only while this clip uses variable frame timing. */

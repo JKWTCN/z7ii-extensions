@@ -25,7 +25,8 @@ static int valid_choice(u32 value) { return (value>>1)<fields[NLOG_SPLIT].count;
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("NLOG",0x31474c4eu,valid_choice);
 
 static int enabled(void) { return load(&nlog_done_enabled)!=0; }
-static int mode_active(void) { return load(&nlog_done_enabled)!=0 || load(&mode_claimed)!=0; }
+static int mode_active(void) { return load(&nlog_done_enabled)!=0; }
+static int owns_capture(void) { return load(&nlog_done_enabled)!=0 || load(&mode_claimed)!=0; }
 
 static int enable_capture(void)
 {
@@ -89,7 +90,7 @@ static int save_choice(u32 field,u32 row)
     const int on=field==NLOG_ENABLE ? !row : was_on;
     const u32 split=field==NLOG_SPLIT ? row : load(&split_choice);
     const int need_enable=on && !enabled();
-    const int need_disable=!on && was_on;
+    const int need_disable=!on && (was_on || load(&mode_claimed)!=0);
     if (load(&session)!=OFF || WORD(GRAPH+4u) || BYTE(0xb1811788u) || BYTE(0xb181176cu)) {
         return 0;
     }
@@ -108,6 +109,7 @@ static int save_choice(u32 field,u32 row)
  * native MOV capture. Retain the key through release, including a hold. */
 static void input(u32 packet)
 {
+    if (!packet) return;
     enum { REC=4 };
     const int down=z72_f2_held(packet,REC);
     const int press=z72_f2_pressed(packet,REC);
@@ -189,6 +191,6 @@ static void collect(struct z72_diagnostic_log *log)
 static const struct z72_diagnostics_source diagnostics={"movie_nlog",collect};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_nlog={
-    .setup=&menu,.load_settings=load_choice,.observe_raw_input=input,.owns_movie_capture=mode_active,
+    .setup=&menu,.load_settings=load_choice,.observe_raw_input=input,.owns_movie_capture=owns_capture,
     .movie_status_icon=icon,.resources=&resources,.diagnostics=&diagnostics,
 };

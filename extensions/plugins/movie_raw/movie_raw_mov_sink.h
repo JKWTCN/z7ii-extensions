@@ -21,7 +21,7 @@ static int mov_sink_installed;
 static u32 mov_file_token(u32 handle)
 {
     u32 token=0;
-    CALL(0x10360f19u,void,u32)(0xb188ac4cu);
+    if (!CALL(0x10360f19u,int,u32)(0xb188ac4cu)) return 0;
     const u32 count=WORD(0xb188ac54u);
     for (u32 i=0;count<=10u && i<count;++i) {
         const u32 row=0xb2989228u+i*0x68u;
@@ -123,16 +123,20 @@ static int mov_sink_install(void)
     return 1;
 }
 
-static void mov_sink_uninstall(void)
+static int mov_sink_uninstall(void)
 {
-    if (!mov_sink_installed) return;
+    if (!mov_sink_installed) return 1;
     /* Restore open first. The card worker calls this after native recording and
      * any synthetic handle have closed. */
     u32 *const slots=(u32 *)MOV_FILE_CALLBACKS;
+    int ok=1;
     for (u32 i=0;i<sizeof(mov_replacement)/sizeof(*mov_replacement);++i) {
         u32 expected=mov_replacement[i];
-        if (expected!=mov_original[i])
-            __atomic_compare_exchange_n(slots+i,&expected,mov_original[i],0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        if (expected==mov_original[i]) continue;
+        if (!__atomic_compare_exchange_n(slots+i,&expected,mov_original[i],0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED) &&
+            expected!=mov_original[i])
+            ok=0;
     }
-    mov_sink_installed=0;
+    if (ok) mov_sink_installed=0;
+    return ok;
 }

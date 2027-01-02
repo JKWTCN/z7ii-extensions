@@ -7,6 +7,7 @@
 struct z72_diagnostic_log;
 extern __attribute__((visibility("hidden"))) const struct z72_movie_timing z72_slow_timing;
 z72_u32 z72_slow_shutter_enabled(void);
+int z72_slow_shutter_owns_capture(void);
 int z72_slow_shutter_set(z72_u32 on,int persist);
 void z72_slow_shutter_update_live(void);
 int z72_slow_shutter_save_settings(z72_u32 on);

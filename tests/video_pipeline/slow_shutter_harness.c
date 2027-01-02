@@ -19,6 +19,7 @@ static enum z72_inline_result z72_inline_call_install(const struct z72_inline_si
 
 #define Z72_CODE_COPY_H
 #include "diagnostics.h"
+#include "features.h"
 
 /* Mock settings.c helpers */
 static int mock_save_settings_ok = 1;
@@ -26,14 +27,21 @@ int z72_slow_shutter_save_settings(z72_u32 value) { (void)value; return mock_sav
 void z72_slow_shutter_collect_settings(struct z72_diagnostic_log *log) { (void)log; }
 int z72_movie_capture_owned(void) { return 0; }
 int z72_property_reader_ready(void) { return 1; }
+int z72_slow_shutter_owns_capture(void);
+__attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter = { .owns_movie_capture = z72_slow_shutter_owns_capture };
+__attribute__((visibility("hidden"))) const struct z72_feature *z72_feature_registry[Z72_FEATURE_COUNT] = { &z72_slow_shutter };
 
 /* Frame producer slot mock for real movie_capture.c */
 static u32 mock_encoder_slot = 0x10485e77u; /* ENCODER_NATIVE */
+static u32 mock_graph_slot = 0x10269f0du;   /* GRAPH_NATIVE */
+static u32 mock_vfr_codec_slot = 0x1075bb95u; /* VFR_CODEC_NATIVE */
 #define Z72_FRAME_PRODUCERS_H
 volatile z72_u32 *z72_frame_target_slot(z72_u32 slot, z72_u32 expected)
 {
     (void)expected;
     if (slot == 0xb1f58dfcu) return &mock_encoder_slot;
+    if (slot == 0xb2bd0fa4u) return &mock_graph_slot;
+    if (slot == 0xb1d41b2cu) return &mock_vfr_codec_slot;
     return 0;
 }
 
@@ -83,6 +91,8 @@ static void *harness_mem(u32 address)
     if (address == PENDING_STOP) return &mock_pending_stop;
     if (address == CAPTURE_TYPE) return &mock_capture_type;
     if (address == ENCODER_SLOT) return &mock_encoder_slot;
+    if (address == GRAPH_SLOT) return &mock_graph_slot;
+    if (address == VFR_CODEC_SLOT) return &mock_vfr_codec_slot;
     if (address == SENSOR_EVENTS + 0x20u) return &mock_sensor_events_id;
     if (address >= SENSOR_STATE && address < SENSOR_STATE + sizeof(mock_sensor_state))
         return mock_sensor_state + (address - SENSOR_STATE);
@@ -248,6 +258,11 @@ static void reset_slow(void)
     timing_installed = 0;
     slow_wake.event = 0;
     slow_mode_claimed = 0;
+    mock_graph_slot = GRAPH_NATIVE;
+    mock_vfr_codec_slot = VFR_CODEC_NATIVE;
+    graph_installed = 0;
+    vfr_codec_installed = 0;
+    output.codec_slot = 0;
     memset(task_control, 0, sizeof(task_control));
 }
 

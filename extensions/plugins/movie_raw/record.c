@@ -1405,7 +1405,7 @@ static void writer_step(void)
         log.route.settings=load(&raw_settings);
         log.route.factory=CALL(0x10100491u,u32,u32)(0xc3a);
         /* 0x10457BBC builds the kind-0 descriptor under this semaphore. */
-        CALL(0x10360f19u,void,u32)(0xb188abd8u);
+        if (!CALL(0x10360f19u,int,u32)(0xb188abd8u)) return;
         log.route.descriptor_valid=WORD(0xb2982160u);
         log.route.descriptor_slot=BYTE(0xb2982178u);
         CALL(0x10360f13u,void,u32)(0xb188abd8u);
@@ -1673,8 +1673,7 @@ static void card_worker(void *arg)
         writer_step();
         if (!raw_enabled() && load(&state)==IDLE && !BYTE(MOVIE_PHASE) &&
             !BYTE(RECORDER_PHASE) && load(&mov_sink_state)!=MOV_SINK_ACTIVE) {
-            mov_sink_uninstall();
-            if (!mov_sink_installed && !raw_irq_installed() &&
+            if (mov_sink_uninstall() && !mov_sink_installed && !raw_irq_installed() &&
                 __atomic_exchange_n(&raw_mode_claimed,0u,__ATOMIC_ACQ_REL)) {
                 z72_movie_mode_release(Z72_MOVIE_RAW);
             }
@@ -1714,10 +1713,8 @@ static int start_worker(struct worker_task *task,void (*entry)(void *),u32 core_
             (address>=0xb1800000u && address<=0xb5f00000u-sizeof(task->descriptor)))) return 0;
         for (u32 i=0;i<7u;++i) task->descriptor[i]=source[i];
         task->descriptor[0]=(task->descriptor[0]&~255u)|core_mask;
-        /* Keep the RAW copy below the native GUISRV (priority 26). */
-        if (task==&capture_task
-            || task==&prefetch_task
-        ) task->descriptor[1]=Z72_RAW_PREVIEW_PRIORITY;
+        /* Keep RAW workers below Core 2 movie tasks and GUISRV (priority 26). */
+        task->descriptor[1]=Z72_RAW_PREVIEW_PRIORITY;
         task->descriptor[2]=8192u;
         task->descriptor[6]&=0xffffu;
         CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task->control,entry,task->descriptor);
@@ -1804,13 +1801,17 @@ void raw_movie_ui(u32 events,void (*next)(u32))
     }
     volatile unsigned char *slot=(volatile unsigned char *)0xb298239cu;
     const unsigned char choice=dest==0 ? 1 : 0;
-    CALL(0x10360f19u,void,u32)(0xb188abdcu);
-    *slot=choice;
-    CALL(0x10360f13u,void,u32)(0xb188abdcu);
+    int overridden=0;
+    if (CALL(0x10360f19u,int,u32)(0xb188abdcu)) {
+        *slot=choice;
+        CALL(0x10360f13u,void,u32)(0xb188abdcu);
+        overridden=1;
+    }
     next(events);
-    CALL(0x10360f19u,void,u32)(0xb188abdcu);
-    *slot=(unsigned char)CALL(0x10100491u,u32,u32)(0xc3a);
-    CALL(0x10360f13u,void,u32)(0xb188abdcu);
+    if (overridden && CALL(0x10360f19u,int,u32)(0xb188abdcu)) {
+        *slot=(unsigned char)CALL(0x10100491u,u32,u32)(0xc3a);
+        CALL(0x10360f13u,void,u32)(0xb188abdcu);
+    }
 }
 
 int raw_enabled(void)

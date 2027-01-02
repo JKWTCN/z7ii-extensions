@@ -441,7 +441,7 @@ static int vfr_owns_hooks(void)
 
 static int vfr_prepare(u32 audio_mode)
 {
-    if (WORD(VFR_CODEC_SLOT)!=VFR_CODEC_NATIVE || !z72_movie_record_owned() || !z72_movie_mux_owned())
+    if (WORD(VFR_CODEC_SLOT)!=VFR_CODEC_NATIVE || !z72_movie_record_owned() || !z72_movie_mux_ensure())
         return 0;
     if (audio_mode==2u && !vfr_aac_trim_installed) {
         static const struct z72_inline_site site={
@@ -461,12 +461,16 @@ static int vfr_prepare(u32 audio_mode)
         if (!vfr_build_dispatch((u32)vfr_rec_clock)) return 0;
         vfr_prepared=1;
     }
-    return z72_movie_hook_replace(VFR_CODEC_SLOT,VFR_CODEC_NATIVE,(u32)vfr_codec_task);
+    if (!z72_movie_hook_replace(VFR_CODEC_SLOT,VFR_CODEC_NATIVE,(u32)vfr_codec_task)) return 0;
+    vfr_codec_installed=1;
+    return 1;
 }
 
 static void vfr_release_tables(void)
 {
-    z72_movie_hook_replace(VFR_CODEC_SLOT,(u32)vfr_codec_task,VFR_CODEC_NATIVE);
+    if (z72_movie_hook_replace(VFR_CODEC_SLOT,(u32)vfr_codec_task,VFR_CODEC_NATIVE) ||
+        WORD(VFR_CODEC_SLOT)==VFR_CODEC_NATIVE)
+        vfr_codec_installed=0;
     vfr_tables=0;
     z72_buffer_release(&vfr_storage);
 }

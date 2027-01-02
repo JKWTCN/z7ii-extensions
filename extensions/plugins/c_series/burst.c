@@ -613,9 +613,11 @@ static void worker(void *arg)
                 for (u32 i=0;i<200 && BYTE(0xb1869361u);++i) wait_ms(5);
                 rec_owned=0;
             }
-            if (mode->fps!=120 && !z72_photo_powering_off()) {
-                for (u32 i=0;i<160 && !z72_og_burst_retire();++i) wait_ms(10);
-                if (!z72_og_burst_retire() && !error) error=55;
+            if (mode->fps!=120) {
+                const int tries=z72_photo_powering_off() ? 1 : 160;
+                int retired=0;
+                for (int i=0;i<tries && !(retired=z72_og_burst_retire());++i) wait_ms(10);
+                if (!retired && !z72_photo_powering_off() && !error) error=55;
             }
             if (restore_photo && z72_photo_property(4)==1 && !z72_photo_powering_off()) {
                 if (!z72_photo_set_property(4,0)) error=14;

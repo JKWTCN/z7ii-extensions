@@ -13,7 +13,7 @@ static int select_movie_directory(char target)
 {
     char path[MOV_NAME_BYTES];
     const u32 row=0xb2989228u;
-    CALL(0x10360f19u,void,u32)(0xb188ac4cu);
+    if (!CALL(0x10360f19u,int,u32)(0xb188ac4cu)) return 0;
     const u32 kind=BYTE(row);
     for (u32 i=0;i<sizeof(path);++i) path[i]=(char)BYTE(row+0x38u+i);
     CALL(0x10360f13u,void,u32)(0xb188ac4cu);

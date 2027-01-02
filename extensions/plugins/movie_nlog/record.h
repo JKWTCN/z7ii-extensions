@@ -262,7 +262,7 @@ static int start_worker(struct task *task,void (*entry)(void *),u32 core)
     if (!task->control[0]) {
         for (u32 i=0;i<7u;++i) task->descriptor[i]=((const u32 *)stock)[i];
         task->descriptor[0]=(task->descriptor[0]&~255u)|core;
-        if (task==&producer) task->descriptor[1]=30u;
+        task->descriptor[1]=30u;
         task->descriptor[2]=8192;
         task->descriptor[6]&=0xffffu;
         CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task->control,entry,task->descriptor);

@@ -10,6 +10,7 @@ static void *harness_call(u32 address);
 static void *harness_mem(u32 address);
 
 /* Include real movie_limit.c with ML_WORD/ML_BYTE/ML_CALL redirected */
+const struct z72_movie_timing *z72_active_movie_timing(void) { return 0; }
 #include "movie_limit_under_test.c"
 
 static u8 mock_limit_blocked = 0;

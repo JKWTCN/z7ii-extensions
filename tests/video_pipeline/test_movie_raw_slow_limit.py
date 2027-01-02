@@ -142,14 +142,14 @@ class TestMovieRawSlowLimit(unittest.TestCase):
                 "static void isp_early_retire_row(void) {}\n"
             ),
             "test_stub_ss_frames.h": (
-                "enum { GRAPH_SLOT = 0xb238ba44u, CODEC_STATE = 0xb1808d48u, CODEC_INPUT_MODE = 0xb1d41c5cu, CODEC_NOTICE = 0x104a22f5u };\n"
-                "static struct { u32 enabled, active, failed, graph_frames, last_frame_ms; } output;\n"
+                "enum { GRAPH_SLOT = 0xb2bd0fa4u, GRAPH_NATIVE = 0x10269f0du, CODEC_STATE = 0xb1808d48u, CODEC_INPUT_MODE = 0xb1d41c5cu, CODEC_NOTICE = 0x104a22f5u };\n"
+                "static struct { u32 enabled, active, failed, graph_frames, last_frame_ms, codec_slot; } output;\n"
                 "static u32 repeat_count;\n"
                 "static void video_graph(void) {}\n"
                 "static int install_graph(void) { return 1; }\n"
-                "static void uninstall_graph(void) {}\n"
+                "static int uninstall_graph(void) { return 1; }\n"
                 "static int install_codec(void) { return 1; }\n"
-                "static void uninstall_codec(void) {}\n"
+                "static int uninstall_codec(void) { return 1; }\n"
                 "static int owns_codec(void) { return 1; }\n"
                 "static int codec_accepts_input(void) { return 1; }\n"
                 "static u32 codec_handler_slot(void) { return 0; }\n"
@@ -157,7 +157,7 @@ class TestMovieRawSlowLimit(unittest.TestCase):
                 "static int release_repeats(void) { return 1; }\n"
             ),
             "test_stub_ss_vfr.h": (
-                "enum { VFR_AUDIO_VIDEO_COUNT = 0xb1f58f48u };\n"
+                "enum { VFR_AUDIO_VIDEO_COUNT = 0xb1f58f48u, VFR_CODEC_SLOT = 0xb1d41b2cu, VFR_CODEC_NATIVE = 0x1075bb95u };\n"
                 "static struct { u32 active, preview_start, audio_mode, stop_ms, video_written, prefix_ready, mux_written; } vfr;\n"
                 "static int vfr_active(void) { return 0; }\n"
                 "static int vfr_arm(u32 a) { (void)a; return 0; }\n"
