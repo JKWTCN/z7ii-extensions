@@ -48,6 +48,9 @@ TASK_STACK_12K = 12288
 
 DEFAULT_OUT_DIR = "build"
 DEFAULT_BASELINE = "releases/latest"
+DEFAULT_COV_BASE_REF = "7465934"
+DEFAULT_MIN_DIFF_LINE = 85.0
+DEFAULT_BENCH_BASELINE = "7465934"
 DEFAULT_READ_CHUNK_KIB = 256
 DEFAULT_STACK_LIMIT_MAIN = 2560
 DEFAULT_STACK_LIMIT_SLAVE = 6144
@@ -498,6 +501,117 @@ def cmd_test(args: argparse.Namespace) -> int:
     sys.stdout.flush()
     proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=env)
     return proc.returncode
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: coverage, bench, bench-quick
+# ---------------------------------------------------------------------------
+
+def cmd_coverage(args: argparse.Namespace) -> int:
+    try:
+        llvm_bin = find_llvm_bin(args.llvm_bin)
+    except FileNotFoundError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 1
+
+    env = build_llvm_env(llvm_bin)
+    out_dir = resolve_repo_path(args.out_dir)
+    cov_dir = resolve_repo_path(args.coverage_dir) if args.coverage_dir else (out_dir / "coverage")
+
+    test_cmd = [
+        sys.executable,
+        "-B",
+        str(REPO_ROOT / "tests" / "run_tests.py"),
+        "--coverage",
+        "--coverage-dir",
+        str(cov_dir),
+    ]
+    for flt in args.filter or ():
+        if flt.strip():
+            test_cmd.extend(["--filter", flt.strip()])
+    extra = list(args.extra or ())
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    test_cmd.extend(extra)
+
+    sys.stdout.flush()
+    test_proc = subprocess.run(test_cmd, cwd=str(REPO_ROOT), env=env)
+    if test_proc.returncode != 0:
+        return test_proc.returncode
+
+    report_cmd = [
+        sys.executable,
+        "-B",
+        str(REPO_ROOT / "tools" / "coverage_report.py"),
+        "--coverage-dir",
+        str(cov_dir),
+        "--base-ref",
+        str(args.base_ref),
+        "--llvm-bin",
+        str(llvm_bin),
+        "--min-diff-line",
+        str(args.min_diff_line),
+    ]
+    sys.stdout.flush()
+    report_proc = subprocess.run(report_cmd, cwd=str(REPO_ROOT), env=env)
+    return report_proc.returncode
+
+
+def _run_benchmarks(args: argparse.Namespace, *, quick: bool) -> int:
+    try:
+        llvm_bin = find_llvm_bin(args.llvm_bin)
+    except FileNotFoundError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 1
+
+    env = build_llvm_env(llvm_bin)
+    out_dir = resolve_repo_path(args.out_dir)
+    bench_dir = out_dir / "bench"
+    default_json = bench_dir / ("quick.json" if quick else "results.json")
+    default_md = bench_dir / ("quick.md" if quick else "report.md")
+    json_path = resolve_repo_path(args.json) if args.json else default_json
+    md_path = resolve_repo_path(args.md) if args.md else default_md
+
+    cmd = [
+        sys.executable,
+        "-B",
+        str(REPO_ROOT / "benchmarks" / "run_benchmarks.py"),
+        "--baseline",
+        str(args.baseline),
+    ]
+    if quick:
+        cmd.extend(["--quick", "--check-regression"])
+    elif args.check_regression:
+        cmd.append("--check-regression")
+    for suite in args.suite or ():
+        if suite.strip():
+            cmd.extend(["--suite", suite.strip()])
+    if args.no_unicorn:
+        cmd.append("--no-unicorn")
+    cmd.extend([
+        "--llvm-bin",
+        str(llvm_bin),
+        "--json",
+        str(json_path),
+        "--md",
+        str(md_path),
+    ])
+    extra = list(args.extra or ())
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    cmd.extend(extra)
+
+    sys.stdout.flush()
+    proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=env)
+    return proc.returncode
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    return _run_benchmarks(args, quick=False)
+
+
+def cmd_bench_quick(args: argparse.Namespace) -> int:
+    return _run_benchmarks(args, quick=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1549,6 +1663,48 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--filter", action="append", default=[])
     p_test.add_argument("extra", nargs=argparse.REMAINDER, help="Extra arguments forwarded to tests/run_tests.py")
     p_test.set_defaults(func=cmd_test)
+
+    p_cov = sub.add_parser(
+        "coverage",
+        parents=[common],
+        help="Run tests with LLVM/Python coverage and enforce PR diff line gate",
+    )
+    p_cov.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    p_cov.add_argument("--coverage-dir", default=None, help="Explicit coverage dir (default: <out-dir>/coverage)")
+    p_cov.add_argument("--base-ref", default=DEFAULT_COV_BASE_REF, help="Git base ref for PR diff coverage")
+    p_cov.add_argument("--min-diff-line", type=float, default=DEFAULT_MIN_DIFF_LINE, help="Minimum PR diff line coverage %%")
+    p_cov.add_argument("--filter", action="append", default=[])
+    p_cov.add_argument("extra", nargs=argparse.REMAINDER, help="Extra arguments forwarded to tests/run_tests.py")
+    p_cov.set_defaults(func=cmd_coverage)
+
+    p_bnc = sub.add_parser(
+        "bench",
+        parents=[common],
+        help="Run full baseline-vs-HEAD benchmark suite (benchmarks/run_benchmarks.py)",
+    )
+    p_bnc.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    p_bnc.add_argument("--baseline", default=DEFAULT_BENCH_BASELINE, help="Baseline git ref for A/B benchmarks")
+    p_bnc.add_argument("--suite", action="append", default=[], help="Filter benchmark modules by substring")
+    p_bnc.add_argument("--no-unicorn", action="store_true", help="Disable Unicorn and use llvm-mca fallback")
+    p_bnc.add_argument("--check-regression", action="store_true", help="Fail on bit-exact mismatch or deterministic regression")
+    p_bnc.add_argument("--json", default=None, help="Override JSON output path (default: <out-dir>/bench/results.json)")
+    p_bnc.add_argument("--md", default=None, help="Override Markdown output path (default: <out-dir>/bench/report.md)")
+    p_bnc.add_argument("extra", nargs=argparse.REMAINDER, help="Extra arguments forwarded to run_benchmarks.py")
+    p_bnc.set_defaults(func=cmd_bench)
+
+    p_bqk = sub.add_parser(
+        "bench-quick",
+        parents=[common],
+        help="Run quick deterministic benchmark suite with regression gate",
+    )
+    p_bqk.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    p_bqk.add_argument("--baseline", default=DEFAULT_BENCH_BASELINE, help="Baseline git ref for A/B benchmarks")
+    p_bqk.add_argument("--suite", action="append", default=[], help="Filter benchmark modules by substring")
+    p_bqk.add_argument("--no-unicorn", action="store_true", help="Disable Unicorn and use llvm-mca fallback")
+    p_bqk.add_argument("--json", default=None, help="Override JSON output path (default: <out-dir>/bench/quick.json)")
+    p_bqk.add_argument("--md", default=None, help="Override Markdown output path (default: <out-dir>/bench/quick.md)")
+    p_bqk.add_argument("extra", nargs=argparse.REMAINDER, help="Extra arguments forwarded to run_benchmarks.py")
+    p_bqk.set_defaults(func=cmd_bench_quick)
 
     p_bud = sub.add_parser("budget", parents=[common], help="Print size & RAM delta table vs baseline and enforce hard limits")
     p_bud.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
