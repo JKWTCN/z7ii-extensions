@@ -19,7 +19,9 @@ static u8 mock_config_mem[256];
 static u8 mock_parent_mem[256];
 static u8 mock_ui_desc_mem[256];
 static int mock_mutex_held = 0;
+static int mock_mutex_contended = 0;
 static int mock_mutex_held_during_capacity = -1;
+static int mock_trylock_attempts = 0;
 static int mock_mutex_acquires = 0;
 static int mock_mutex_releases = 0;
 static int mock_native_record_called = 0;
@@ -39,9 +41,15 @@ static void *harness_mem(u32 address)
     return &dummy[(address >> 2) & 15u];
 }
 
-static int fn_lock(u32 mutex)
+static int fn_trylock(u32 mutex, u32 timeout_ms)
 {
+    if (timeout_ms != 0u) {
+        fprintf(stderr, "Expected non-blocking timeout 0, got %u\n", timeout_ms);
+        abort();
+    }
     if (mutex == 0xb188abd8u) {
+        ++mock_trylock_attempts;
+        if (mock_mutex_contended) return 0;
         mock_mutex_held = 1;
         ++mock_mutex_acquires;
     }
@@ -73,7 +81,7 @@ static void fn_native_record(u32 events)
 static void *harness_call(u32 address)
 {
     switch (address) {
-    case 0x10360f19u: return (void *)fn_lock;
+    case 0x10360f2fu: return (void *)fn_trylock;
     case 0x10360f13u: return (void *)fn_unlock;
     case 0x1048fcfdu: return (void *)fn_calc_duration;
     case Z72_MOVIE_RECORD_NATIVE: return (void *)fn_native_record;
@@ -83,7 +91,7 @@ static void *harness_call(u32 address)
     }
 }
 
-Z72_TEST(test_08_movie_limit_record_holds_mutex)
+static void reset_ml_state(void)
 {
     memset(mock_config_mem, 0, sizeof(mock_config_mem));
     memset(mock_parent_mem, 0, sizeof(mock_parent_mem));
@@ -91,7 +99,9 @@ Z72_TEST(test_08_movie_limit_record_holds_mutex)
     mock_limit_blocked = 0;
     mock_rec_active = 0;
     mock_mutex_held = 0;
+    mock_mutex_contended = 0;
     mock_mutex_held_during_capacity = -1;
+    mock_trylock_attempts = 0;
     mock_mutex_acquires = 0;
     mock_mutex_releases = 0;
     mock_native_record_called = 0;
@@ -112,11 +122,16 @@ Z72_TEST(test_08_movie_limit_record_holds_mutex)
     *(u32 *)(mock_ui_desc_mem + 0x90) = 1u;        /* file reserve */
     *(u32 *)(mock_ui_desc_mem + 0x94) = 0x1000u;   /* byte reserve */
     *(u32 *)(mock_ui_desc_mem + 0xcc) = 1u;        /* files needed */
+}
 
+Z72_TEST(test_08_movie_limit_record_holds_mutex)
+{
+    reset_ml_state();
     movie_limit_record(1u);
 
     Z72_ASSERT_EQ(mock_native_record_called, 1);
     Z72_ASSERT_EQ(mock_mutex_held_during_capacity, 1);
+    Z72_ASSERT_EQ(mock_trylock_attempts, 1);
     Z72_ASSERT_EQ(mock_mutex_acquires, 1);
     Z72_ASSERT_EQ(mock_mutex_releases, 1);
     Z72_ASSERT_EQ(mock_mutex_held, 0);
@@ -124,8 +139,24 @@ Z72_TEST(test_08_movie_limit_record_holds_mutex)
     Z72_ASSERT_EQ(*(u32 *)(mock_parent_mem + 0x5c), 7200000u);
 }
 
+Z72_TEST(test_08_movie_limit_record_contended_nonblocking)
+{
+    reset_ml_state();
+    mock_mutex_contended = 1;
+    movie_limit_record(1u | 8u);
+
+    Z72_ASSERT_EQ(mock_trylock_attempts, 1);
+    Z72_ASSERT_EQ(mock_mutex_acquires, 0);
+    Z72_ASSERT_EQ(mock_mutex_releases, 0);
+    Z72_ASSERT_EQ(mock_mutex_held_during_capacity, -1);
+    Z72_ASSERT_EQ(mock_native_record_called, 1);
+    Z72_ASSERT_EQ(*(u32 *)(mock_config_mem + 0x5c), ML_STOCK_MS);
+    Z72_ASSERT_EQ(*(u32 *)(mock_parent_mem + 0x5c), ML_STOCK_MS);
+}
+
 int main(void)
 {
     Z72_RUN(test_08_movie_limit_record_holds_mutex);
+    Z72_RUN(test_08_movie_limit_record_contended_nonblocking);
     return z72_test_summary();
 }

@@ -52,7 +52,7 @@ static void movie_limit_record(z72_u32 events)
         ML_WORD(config+0x5c)==ML_STOCK_MS && !ML_BYTE(parent+0x64) &&
         !ML_BYTE(parent+0x58) && ML_WORD(parent+0x5c)==ML_STOCK_MS) {
         z72_u32 duration=0;
-        if (ML_CALL(0x10360f19u,int,z72_u32)(0xb188abd8u)) {
+        if (ML_CALL(0x10360f2fu,int,z72_u32,z72_u32)(0xb188abd8u,0u)) {
             duration=movie_limit_capacity(0xb2982518u);
             ML_CALL(0x10360f13u,void,z72_u32)(0xb188abd8u);
         }

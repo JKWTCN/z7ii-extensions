@@ -61,21 +61,36 @@ class TestVideoPipelineArm(unittest.TestCase):
         )
 
     def test_08_movie_limit_record_locks_ui_capacity(self) -> None:
-        """Item 8: movie_limit_record must acquire/release 0xb188abd8 around movie_limit_capacity."""
+        """Item 8: movie_limit_record must try-lock/unlock 0xb188abd8 without blocking 0x10360f19."""
         res = _compile_plugin("extensions/plugins/movie_limit/movie_limit.c")
         asm = res.function_disasm("movie_limit_record")
         self.assertTrue(asm, "Missing disassembly for movie_limit_record")
 
         has_unlock_fn = bool(re.search(r"0x0?f13\b|10360f13", asm, re.I))
-        # LLVM may materialize 0x10360f19 directly (#0xf19) or via 0x10360f13 + 6 (add.w rX, rY, #0x6).
-        has_lock_fn = bool(re.search(r"0x0?f19\b|10360f19", asm, re.I)) or (
-            has_unlock_fn and bool(re.search(r"\badd(?:\.w)?\s+r\d+,\s*r\d+,\s*#(?:0x)?6\b", asm, re.I))
+        # LLVM may materialize 0x10360f2f directly (#0xf2f) or via 0x10360f13 + 0x1c.
+        has_trylock_fn = bool(re.search(r"0x0?f2f\b|10360f2f", asm, re.I)) or (
+            has_unlock_fn and bool(re.search(r"\badd(?:\.w)?\s+r\d+,\s*r\d+,\s*#(?:0x)?1c\b", asm, re.I))
         )
+        has_blocking_fn = bool(re.search(r"0x0?f19\b|10360f19", asm, re.I))
         has_mutex_addr = bool(re.search(r"0xabd8\b|b188abd8", asm, re.I))
         self.assertTrue(
-            has_lock_fn and has_unlock_fn and has_mutex_addr,
-            f"movie_limit_record does not lock/unlock 0xb188abd8 via 0x10360f19/0x10360f13:\n{asm}",
+            has_trylock_fn and has_unlock_fn and has_mutex_addr and not has_blocking_fn,
+            f"movie_limit_record must use non-blocking 0x10360f2f/0x10360f13 on 0xb188abd8 (no 0x10360f19):\n{asm}",
         )
+
+    def test_open_gate_worker_priority_and_yield(self) -> None:
+        """Open Gate worker must run at priority 30 (below Core 2 MOVS/MRAP_M/GUISRV)."""
+        res = _compile_plugin(
+            "extensions/plugins/movie_open_gate/movie_open_gate.c",
+            extra_flags=("-fomit-frame-pointer",),
+        )
+        asm = res.function_disasm("start_worker")
+        if asm:
+            self.assertRegex(
+                asm,
+                re.compile(r"\bmovs?(?:\.w)?\s+r\d+,\s*#(?:0x)?(?:1e|30)\b", re.I),
+                f"start_worker must lower task_descriptor[1] priority to 30:\n{asm}",
+            )
 
     def test_10_open_gate_full_preview_stack_and_ops(self) -> None:
         """Item 10: og_full_publish must eliminate 1 KiB line[256] stack frame, memcpy, and pre-overwrite invalidate."""

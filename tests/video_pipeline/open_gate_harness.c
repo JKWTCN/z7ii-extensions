@@ -9,6 +9,7 @@ typedef unsigned char u8;
 static void *harness_call(u32 address);
 static void *harness_mem(u32 address);
 static void *harness_mem_raw(u32 address);
+static void mock_after_og_full_process(void);
 static volatile int worker_stop;
 
 /* ---- Pre-include mocks for SDK headers ---- */
@@ -1010,6 +1011,65 @@ Z72_TEST(test_og_after_live_mode_icons_wakes)
     state = IDLE;
 }
 
+static int mock_og_reoffer_enabled;
+static u32 mock_og_reoffer_iters;
+static u32 mock_og_reoffer_limit;
+static void mock_after_og_full_process(void)
+{
+    if (!mock_og_reoffer_enabled) return;
+    ++mock_og_reoffer_iters;
+    mock_clock_us_val += OG_FULL_SCALE_US;
+    if (mock_og_reoffer_iters >= mock_og_reoffer_limit) {
+        worker_stop = 1;
+    }
+    og_full_pin = 1u;
+    og_full_job = OG_FULL_OFFERED;
+}
+
+Z72_TEST(test_og_50p_worker_priority_and_yield)
+{
+    reset_og();
+    /* Part A: Verify start_worker() drops inherited 0x10005 (AUTOOP) prio 12 to 30 on Core 2. */
+    mock_task_template[0] = 1u;
+    mock_task_template[1] = 12u;
+    worker_running = 0u;
+    task_control[0] = 0u;
+    Z72_ASSERT_EQ(start_worker(), 1);
+    Z72_ASSERT_EQ(task_descriptor[0], 2u);
+    Z72_ASSERT_EQ(task_descriptor[1], 30u);
+
+    /* Part B: Simulate saturated 50p preview scaling with back-to-back OG_FULL_OFFERED frames. */
+    u32 choice_50p = 0u;
+    for (u32 c = 0; c < 16u; ++c) {
+        if (og_high_rate(c)) { choice_50p = c; break; }
+    }
+    Z72_ASSERT_EQ(og_high_rate(choice_50p), 1);
+    state = WIDE;
+    og_active_choice = choice_50p;
+    og_record_count = 2u;
+    og_record_pool_first = 2u;
+    mock_movie_phase = 1u;
+    mock_encoder_phase = 1u;
+    og_full_disabled = 0u;
+    og_full_pin = 1u;
+    og_full_job = OG_FULL_OFFERED;
+    mock_sleep_calls = 0u;
+    mock_wait_forever_calls = 0u;
+    mock_wait_timed_calls = 0u;
+    mock_og_reoffer_iters = 0u;
+    mock_og_reoffer_limit = 5u;
+    mock_og_reoffer_enabled = 1;
+    worker_stop = 0;
+
+    worker(0);
+
+    mock_og_reoffer_enabled = 0;
+    Z72_ASSERT_EQ(mock_og_reoffer_iters, 5u);
+    Z72_ASSERT_GE(mock_sleep_calls, 4u);
+    Z72_ASSERT_EQ(og_full_disabled, 0u);
+    reset_og();
+}
+
 int main(void)
 {
     Z72_RUN(test_03_live_output_sps_dcache_invalidate);
@@ -1018,5 +1078,6 @@ int main(void)
     Z72_RUN(test_09_open_gate_worker_0hz_idle_and_burst);
     Z72_RUN(test_10_open_gate_full_preview_direct_and_not_updated_safety);
     Z72_RUN(test_og_after_live_mode_icons_wakes);
+    Z72_RUN(test_og_50p_worker_priority_and_yield);
     return z72_test_summary();
 }

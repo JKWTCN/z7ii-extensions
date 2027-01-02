@@ -941,7 +941,8 @@ static void worker(void *arg)
 {
     (void)arg;
     for (;;) {
-        if (load(&og_full_job)==OG_FULL_OFFERED) og_full_process();
+        const int scaled_now=(load(&og_full_job)==OG_FULL_OFFERED);
+        if (scaled_now) og_full_process();
         if (load(&og_record_timeout) && !load(&live_codec_active) &&
             !__atomic_exchange_n(&og_record_busy,1u,__ATOMIC_ACQUIRE)) {
             og_record_reap_copy();
@@ -985,7 +986,10 @@ static void worker(void *arg)
             z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);
         }
         const u32 cur=load(&state);
-        if (load(&og_full_job)==OG_FULL_OFFERED) continue;
+        if (load(&og_full_job)==OG_FULL_OFFERED) {
+            if (scaled_now) CALL(0x103dc539u,void,u32)(2u);
+            continue;
+        }
         if (cur==IDLE) {
             if (load(&og_record_timeout) && !load(&live_codec_active))
                 z72_task_wake_wait(&og_worker_wake,20u);
@@ -1018,6 +1022,9 @@ static int start_worker(void)
             known_ram(address,sizeof(task_descriptor)))) return 0;
         for (u32 i=0;i<7u;++i) task_descriptor[i]=source[i];
         task_descriptor[0]=(task_descriptor[0]&~255u)|2u;
+        /* Keep Open Gate preview scaling below Core 2 movie/stop/GUI tasks
+         * (LVMIPU/MOVS_RW=16, MOVS_RM=20, MRAP_M=24, GUISRV=26). */
+        task_descriptor[1]=30u;
         task_descriptor[2]=8192u;
         task_descriptor[6]&=0xffffu;
         CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task_control,worker,task_descriptor);

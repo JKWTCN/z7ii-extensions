@@ -192,7 +192,12 @@ static void stub_memset_zero(void *p, z72_u32 n) { memset(p, 0, n); }
 static void stub_memcpy(void *d, const void *s, z72_u32 n) { memcpy(d, s, n); }
 static int stub_ml_lock(z72_u32 m) { (void)m; ++mock_mutex_acqs; return 1; }
 static void stub_ml_unlock(z72_u32 m) { (void)m; ++mock_mutex_rels; }
-static int stub_trylock(z72_u32 m, z72_u32 t) { (void)m; (void)t; ++mock_mutex_acqs; return mock_mutex_ok; }
+static int stub_trylock(z72_u32 m, z72_u32 t)
+{
+    (void)t;
+    if (m == 0xb188abd8u) ++mock_mutex_acqs;
+    return mock_mutex_ok;
+}
 static z72_u32 stub_calc_dur(z72_u32 a) { (void)a; return mock_calc_dur_val; }
 static void stub_native_rec(z72_u32 ev) { (void)ev; ++mock_native_rec_calls; }
 static int stub_ev_wait(z72_u32 *ev, z72_u32 mask, z72_u32 *out, z72_u32 tmo)

@@ -163,9 +163,10 @@ enum { Z72_PICTURE_32 = 1 };
 static z72_u32 z72_value_picture_id(z72_u32 v) { return v; }
 
 #define Z72_F2_MENU_H
-static int z72_f2_held(z72_u32 p, z72_u32 k) { (void)p; (void)k; return 0; }
-static int z72_f2_pressed(z72_u32 p, z72_u32 k) { (void)p; (void)k; return 0; }
-static void z72_f2_clear_key(z72_u32 *p, z72_u32 k) { (void)p; (void)k; }
+static int mock_rec_down, mock_rec_edge, mock_rec_cleared;
+static int z72_f2_held(z72_u32 p, z72_u32 k) { (void)p; return k == 4u ? mock_rec_down : 0; }
+static int z72_f2_pressed(z72_u32 p, z72_u32 k) { (void)p; return k == 4u ? mock_rec_edge : 0; }
+static void z72_f2_clear_key(z72_u32 *p, z72_u32 k) { (void)p; if (k == 4u) mock_rec_cleared = 1; }
 
 #define Z72_CARD_SLOTS_H
 #define Z72_STORAGE_OK 0x043a0080u
@@ -178,6 +179,10 @@ static char z72_ready_drive(z72_u32 index) { return index == (u32)(mock_drive_ch
 
 /* ---- Simulated hardware RAM & RTOS / FS / DMA mocks ---- */
 static u32 mock_graph_state;
+static u32 mock_shoot_mode = 1u;
+static u32 mock_top_view = 0xb1821b1cu;
+static u8 mock_menu_state = 0u;
+static u8 mock_playback_state = 0u;
 static u8 mock_movie_phase, mock_rec_phase;
 static u8 mock_primary_card;
 static u8 mock_fs_type[2] = { 4, 4 }; /* 4 = exFAT, 3 = FAT32 */
@@ -219,6 +224,10 @@ static u32 mock_event_clear_calls;
 static void *harness_mem(u32 address)
 {
     if (address == GRAPH + 4u) return &mock_graph_state;
+    if (address == 0xb25519b8u) return &mock_shoot_mode;
+    if (address == 0xb202f728u) return &mock_top_view;
+    if (address == 0xb1824f0cu) return &mock_menu_state;
+    if (address == 0xb1828174u) return &mock_playback_state;
     if (address == 0xb1811788u) return &mock_movie_phase;
     if (address == 0xb181176cu) return &mock_rec_phase;
     if (address == 0xb189dab8u) return &mock_primary_card;
@@ -468,6 +477,14 @@ static void reset_all(void)
     mock_graph_state = 0;
     mock_movie_phase = 0;
     mock_rec_phase = 0;
+    mock_shoot_mode = 1u;
+    mock_top_view = 0xb1821b1cu;
+    mock_menu_state = 0u;
+    mock_playback_state = 0u;
+    mock_rec_down = 0;
+    mock_rec_edge = 0;
+    mock_rec_cleared = 0;
+    claimed_key = 0;
     mock_primary_card = Z72_CARD_CFB;
     mock_drive_char = 'A';
     mock_fs_type[0] = 4;
@@ -729,6 +746,56 @@ Z72_TEST(test_09_nlog_0hz_idle_and_event_encode)
     session = OFF;
 }
 
+Z72_TEST(test_nlog_rec_stop_during_ui_transitions)
+{
+    static const struct { u32 view; u8 menu; u8 pb; } cases[] = {
+        { 0xb1821b1cu, 0u, 0u }, /* normal live view */
+        { 0xb1821b20u, 0u, 0u }, /* non-LV top window */
+        { 0xb1821b1cu, 1u, 0u }, /* menu open */
+        { 0xb1821b1cu, 0u, 1u }, /* playback open */
+    };
+    static const u32 active_sessions[] = { OPENING, RUNNING };
+    u32 pkt[4] = { 0 };
+
+    /* While recording (OPENING or RUNNING), REC edge MUST stop and consume key in ALL UI states. */
+    for (u32 s = 0; s < 2u; ++s) {
+        for (u32 i = 0; i < 4u; ++i) {
+            reset_all();
+            nlog_done_enabled = 1u;
+            session = active_sessions[s];
+            mock_top_view = cases[i].view;
+            mock_menu_state = cases[i].menu;
+            mock_playback_state = cases[i].pb;
+            mock_rec_down = 1;
+            mock_rec_edge = 1;
+            mock_rec_cleared = 0;
+            input((u32)(uintptr_t)pkt);
+            Z72_ASSERT_EQ(stop_reason, (u32)USER);
+            Z72_ASSERT_EQ(claimed_key, 1);
+            Z72_ASSERT_EQ(mock_rec_cleared, 1);
+        }
+    }
+
+    /* While idle (OFF), non-live-view UI states must NOT start N-Log or steal REC. */
+    for (u32 i = 1u; i < 4u; ++i) {
+        reset_all();
+        nlog_done_enabled = 1u;
+        session = OFF;
+        stage = WARM;
+        range_active = 1u;
+        mock_top_view = cases[i].view;
+        mock_menu_state = cases[i].menu;
+        mock_playback_state = cases[i].pb;
+        mock_rec_down = 1;
+        mock_rec_edge = 1;
+        mock_rec_cleared = 0;
+        input((u32)(uintptr_t)pkt);
+        Z72_ASSERT_EQ(session, (u32)OFF);
+        Z72_ASSERT_EQ(claimed_key, 0);
+        Z72_ASSERT_EQ(mock_rec_cleared, 0);
+    }
+}
+
 int main(void)
 {
     Z72_RUN(test_02_partial_uninstall_no_deadlock);
@@ -736,5 +803,6 @@ int main(void)
     Z72_RUN(test_05b_nlog_pcm_boundary_no_audio_drop);
     Z72_RUN(test_07a_nlog_encoder_pending_late_reaper);
     Z72_RUN(test_09_nlog_0hz_idle_and_event_encode);
+    Z72_RUN(test_nlog_rec_stop_during_ui_transitions);
     return z72_test_summary();
 }

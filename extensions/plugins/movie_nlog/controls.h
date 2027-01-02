@@ -112,20 +112,23 @@ static void input(u32 packet)
     const int down=z72_f2_held(packet,REC);
     const int press=z72_f2_pressed(packet,REC);
     if (!claimed_key) {
-        if (!press || !enabled()) return;
-        if (WORD(0xb25519b8u)!=1u || BYTE(0xb1811788u) ||
-            BYTE(0xb181176cu) || WORD(0xb202f728u)!=0xb1821b1cu ||
-            (BYTE(0xb1824f0cu)>=1u && BYTE(0xb1824f0cu)<=3u) ||
-            (BYTE(0xb1828174u)>=1u && BYTE(0xb1828174u)<=3u)) return;
+        if (!press) return;
         const u32 state=load(&session);
-        if (state==OPENING || state==RUNNING) stop_stream(USER);
-        else if (state==OFF && load(&stage)==WARM && load(&range_active) && bound() &&
-                 reap_encoder() && !load(&encoder_pending) && !WORD(0xb26b38c8u)) {
-            publish(&failed,0);
-            publish(&stop_reason,0);
-            publish(&session,OPENING);
-            z72_task_wake_signal(&card_wake);
-            z72_task_wake_signal(&capture_wake);
+        if (state==OPENING || state==RUNNING) {
+            stop_stream(USER);
+        } else {
+            if (!enabled() || WORD(0xb25519b8u)!=1u || BYTE(0xb1811788u) ||
+                BYTE(0xb181176cu) || WORD(0xb202f728u)!=0xb1821b1cu ||
+                (BYTE(0xb1824f0cu)>=1u && BYTE(0xb1824f0cu)<=3u) ||
+                (BYTE(0xb1828174u)>=1u && BYTE(0xb1828174u)<=3u)) return;
+            if (state==OFF && load(&stage)==WARM && load(&range_active) && bound() &&
+                reap_encoder() && !load(&encoder_pending) && !WORD(0xb26b38c8u)) {
+                publish(&failed,0);
+                publish(&stop_reason,0);
+                publish(&session,OPENING);
+                z72_task_wake_signal(&card_wake);
+                z72_task_wake_signal(&capture_wake);
+            }
         }
     }
     claimed_key=down;

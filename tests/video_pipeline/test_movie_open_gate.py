@@ -118,7 +118,16 @@ class TestMovieOpenGate(unittest.TestCase):
             vp_host_util.WrappedFileSpec(og_pfx + "open_gate_native_writer.h", "open_gate_native_writer.h", transforms=prep_transforms(naked_fns=("native_writer_entry",))),
             vp_host_util.WrappedFileSpec(og_pfx + "open_gate_native_record.h", "open_gate_native_record.h", transforms=prep_transforms()),
             vp_host_util.WrappedFileSpec(og_pfx + "open_gate_raster_pair.h", "open_gate_raster_pair.h", transforms=prep_transforms()),
-            vp_host_util.WrappedFileSpec(og_pfx + "open_gate_full_preview.h", "open_gate_full_preview.h", transforms=prep_transforms()),
+            vp_host_util.WrappedFileSpec(
+                og_pfx + "open_gate_full_preview.h",
+                "open_gate_full_preview.h",
+                transforms=prep_transforms(extra=[
+                    (
+                        "store(&og_full_job,ready ? OG_FULL_SCALED : OG_FULL_IDLE);",
+                        "store(&og_full_job,ready ? OG_FULL_SCALED : OG_FULL_IDLE); mock_after_og_full_process();",
+                    ),
+                ]),
+            ),
             vp_host_util.WrappedFileSpec(og_pfx + "open_gate_record_menu.h", "open_gate_record_menu.h", transforms=prep_transforms()),
             vp_host_util.WrappedFileSpec(og_pfx + "open_gate_mode_icons.h", "open_gate_mode_icons.h", transforms=prep_transforms()),
             vp_host_util.WrappedFileSpec(og_pfx + "open_gate_icon_assets.h", "open_gate_icon_assets.h", transforms=prep_transforms()),
