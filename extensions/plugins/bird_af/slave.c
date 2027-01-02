@@ -26,12 +26,13 @@ int z72_bird_af_infer(const unsigned char *frame,const struct z72_subject_af_roi
     if (req) last_tick=req->source_tick;
 
     struct z72_subject_af_peer_eye eye;
-    int target=bird_twostage_detect(frame,roi,epoch,0,hit,&eye);
+    struct z72_slave_parallel_stats pstats;
+    int target=bird_twostage_detect(frame,roi,epoch,0,hit,&eye,&pstats);
     struct z72_subject_af_work work;
     work.tag=Z72_BIRD_WORK_TAG;
-    work.rows=0;
-    work.assisted=0;
-    work.core_mask=2u;
+    work.rows=pstats.rows;
+    work.assisted=pstats.assisted;
+    work.core_mask=pstats.core_mask;
     work.target=(uint32_t)target;
     z72_subject_af_report_work(&work);
     if (eye.tag==Z72_BIRD_EYE_TAG) z72_subject_af_report_eye(&eye);

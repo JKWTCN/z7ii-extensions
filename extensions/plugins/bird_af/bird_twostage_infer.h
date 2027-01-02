@@ -4,6 +4,9 @@
 
 #include <stdint.h>
 #include "subject_af_peer.h"
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+#include "subject_af_slave_parallel.h"
+#endif
 #include "bird_twostage_conv.h"
 #include "bird_twostage_stage1_weights.h"
 #include "bird_twostage_stage2_weights.h"
@@ -59,7 +62,7 @@ struct bird_ts_s2_dec {
 };
 
 /* Stage 1 (218,112 B) and Stage 2 + roi48 (63,360 B) have strictly disjoint lifetimes. */
-static _Alignas(4) union {
+static _Alignas(64) union {
     struct {
         int16_t p3[BIRD_TS_P3_N * 20];
         int16_t p4[BIRD_TS_P4_N * 32];
@@ -91,15 +94,15 @@ static inline unsigned bird_ts_byte_reduce(bird_word value, int maximum)
 }
 #endif
 
-static inline void bird_ts_s8_input(const uint8_t *frame, int16_t *dst)
+static inline void bird_ts_s8_input_rows(const uint8_t *src_rows, int16_t *dst_rows, unsigned n_rows)
 {
-    for (unsigned y = 0; y < BIRD_TS_S8_H; ++y) {
+    for (unsigned y = 0; y < n_rows; ++y) {
         for (unsigned x = 0; x < BIRD_TS_S8_W; ++x) {
-            const uint8_t *p = frame + (8u * y) * BIRD_TS_FRAME_W + 8u * x;
-            int16_t *out = dst + (y * BIRD_TS_S8_W + x) * 8u;
+            const uint8_t *p = src_rows + (8u * y) * BIRD_TS_FRAME_W + 8u * x;
+            int16_t *out = dst_rows + (y * BIRD_TS_S8_W + x) * 8u;
             int q0, q1, q2, q3, hi, lo;
 #if defined(__arm__)
-            if (!((uintptr_t)frame & 3u)) {
+            if (!((uintptr_t)src_rows & 3u)) {
                 bird_word vlo = 0xffffffffu, vhi = 0u;
                 int qs[4];
                 for (unsigned i = 0; i < 4u; ++i) {
@@ -153,6 +156,140 @@ static inline void bird_ts_s8_input(const uint8_t *frame, int16_t *dst)
     }
 }
 
+static inline void bird_ts_s8_input(const uint8_t *frame, int16_t *dst)
+{
+    bird_ts_s8_input_rows(frame, dst, BIRD_TS_S8_H);
+}
+
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+struct bird_ts_s1_par_ctx {
+    const uint8_t *frame;
+    const uint8_t *lower_pixels;
+    unsigned stage;
+};
+
+static void bird_ts_s1_half(void *raw, unsigned lower)
+{
+    const struct bird_ts_s1_par_ctx *c = (const struct bird_ts_s1_par_ctx *)raw;
+    const struct bird_ts_layer *L = bird_ts_s1_layers;
+    switch (c->stage) {
+    case 0u: {
+        const uint8_t *src = lower ? c->lower_pixels : c->frame;
+        unsigned off8 = lower * 16u * 48u * 8u;
+        bird_ts_s8_input_rows(src, bird_ts_buf.s1.scratch0 + off8, 16u);
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch0 + off8, bird_ts_buf.s1.scratch1 + off8, 48u, 16u, &L[0], 1);
+        break;
+    }
+    case 1u: {
+        unsigned y0 = lower * 16u;
+        unsigned off8 = y0 * 48u * 8u;
+        unsigned off20 = y0 * 48u * 20u;
+        bird_ts_conv_dw_rows(bird_ts_buf.s1.scratch1, bird_ts_buf.s1.scratch0, 48u, 32u, &L[1], y0, y0 + 16u);
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch0 + off8, bird_ts_buf.s1.p3 + off20, 48u, 16u, &L[2], 1);
+        break;
+    }
+    case 2u: {
+        unsigned y0 = lower * 8u;
+        unsigned off20 = y0 * 24u * 20u;
+        unsigned off32 = y0 * 24u * 32u;
+        bird_ts_conv_dw_rows(bird_ts_buf.s1.p3, bird_ts_buf.s1.scratch0, 48u, 32u, &L[3], y0, y0 + 8u);
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch0 + off20, bird_ts_buf.s1.p4 + off32, 24u, 8u, &L[4], 1);
+        break;
+    }
+    case 3u: {
+        unsigned off48 = lower * 4u * 12u * 48u;
+        unsigned off64 = lower * 4u * 12u * 64u;
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch0 + off48, bird_ts_buf.s1.scratch1 + off64, 12u, 4u, &L[8], 1);
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch1 + off64, bird_ts_buf.s1.scratch0 + off48, 12u, 4u, &L[9], 1);
+        bird_ts_add_sat(bird_ts_buf.s1.p5 + off48, bird_ts_buf.s1.scratch0 + off48, 4u * 12u * 48u);
+        break;
+    }
+    case 4u: {
+        /* out[] is unused until L[18]; keep L[11]/L[12]/L[13] slices strictly disjoint across halves. */
+        unsigned off48 = lower * 2u * 6u * 48u;
+        unsigned off96 = lower * 2u * 6u * 96u;
+        int16_t *t_exp = bird_ts_buf.s1.out + off96;
+        int16_t *t_mid = bird_ts_buf.s1.out + 4u * 6u * 96u + off96;
+        bird_ts_conv_pw_tiled(bird_ts_buf.s1.scratch0 + off48, t_exp, 6u, 2u, &L[11], 1);
+        bird_ts_conv_pw_tiled(t_exp, t_mid, 6u, 2u, &L[12], 1);
+        bird_ts_conv_pw_tiled(t_mid, bird_ts_buf.s1.scratch1 + off48, 6u, 2u, &L[13], 1);
+        break;
+    }
+    case 5u: {
+        unsigned y0 = lower * 8u;
+        unsigned off32 = y0 * 24u * 32u;
+        unsigned off20 = y0 * 24u * 20u;
+        bird_ts_conv_dw_rows(bird_ts_buf.s1.p4, bird_ts_buf.s1.scratch0, 24u, 16u, &L[15], y0, y0 + 8u);
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch0 + off32, bird_ts_buf.s1.scratch1 + off20, 24u, 8u, &L[16], 1);
+        bird_ts_upadd_sat(bird_ts_buf.s1.p3 + (lower * 16u) * 48u * 20u,
+                          bird_ts_buf.s1.scratch1 + off20, 48u, 16u, 20u);
+        break;
+    }
+    case 6u: {
+        unsigned y0 = lower * 16u;
+        unsigned off20 = y0 * 48u * 20u;
+        unsigned off12 = y0 * 48u * 12u;
+        bird_ts_conv_dw_rows(bird_ts_buf.s1.p3, bird_ts_buf.s1.scratch0, 48u, 32u, &L[17], y0, y0 + 16u);
+        bird_ts_conv_pw(bird_ts_buf.s1.scratch0 + off20, bird_ts_buf.s1.out + off12, 48u, 16u, &L[18], 0);
+        break;
+    }
+    }
+}
+
+static inline int bird_ts_stage1_infer_slave(const uint8_t *frame, int dual_ready,
+                                             struct z72_slave_parallel_stats *stats)
+{
+    const struct bird_ts_layer *L = bird_ts_s1_layers;
+    /* Static storage stays valid if a timed-out helper resumes after return. */
+    static struct bird_ts_s1_par_ctx ctx;
+    ctx.frame = frame;
+    if (dual_ready) {
+        /* Copy lower half (128x384 = 49,152 B <= p3 61,440 B) so a timed-out
+         * helper never reads the shared mailbox after this frame returns. */
+        const uint8_t *src_b = frame + 128u * BIRD_TS_FRAME_W;
+        uint8_t *dst_b = (uint8_t *)bird_ts_buf.s1.p3;
+        if (!((uintptr_t)src_b & 3u)) {
+            bird_word *dst = (bird_word *)dst_b;
+            const bird_word *src = (const bird_word *)src_b;
+            for (unsigned i = 0; i < (128u * BIRD_TS_FRAME_W) / sizeof(*dst); ++i) dst[i] = src[i];
+        } else {
+            for (unsigned i = 0; i < 128u * BIRD_TS_FRAME_W; ++i) dst_b[i] = src_b[i];
+        }
+        ctx.lower_pixels = dst_b;
+    } else {
+        ctx.lower_pixels = frame + 128u * BIRD_TS_FRAME_W;
+    }
+
+    ctx.stage = 0u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 32u, stats)) return 0;
+    ctx.stage = 1u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 32u, stats)) return 0;
+    ctx.stage = 2u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 16u, stats)) return 0;
+
+    bird_ts_conv_dw(bird_ts_buf.s1.p4,       bird_ts_buf.s1.scratch0, 24u, 16u, &L[5]);
+    bird_ts_conv_pw(bird_ts_buf.s1.scratch0, bird_ts_buf.s1.p5,       12u,  8u, &L[6], 1);
+    bird_ts_conv_dw(bird_ts_buf.s1.p5,       bird_ts_buf.s1.scratch0, 12u,  8u, &L[7]);
+
+    ctx.stage = 3u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 8u, stats)) return 0;
+
+    bird_ts_conv_dw(bird_ts_buf.s1.p5,       bird_ts_buf.s1.scratch0, 12u,  8u, &L[10]);
+
+    ctx.stage = 4u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 4u, stats)) return 0;
+
+    bird_ts_upadd_sat(bird_ts_buf.s1.p5, bird_ts_buf.s1.scratch1, 12u, 8u, 48u);
+    bird_ts_conv_pw(bird_ts_buf.s1.p5,       bird_ts_buf.s1.scratch0, 12u,  8u, &L[14], 1);
+    bird_ts_upadd_sat(bird_ts_buf.s1.p4, bird_ts_buf.s1.scratch0, 24u, 16u, 32u);
+
+    ctx.stage = 5u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 16u, stats)) return 0;
+    ctx.stage = 6u;
+    if (!z72_slave_parallel_split(&bird_ts_buf, bird_ts_s1_half, &ctx, 32u, stats)) return 0;
+    return 1;
+}
+#else
 static inline void bird_ts_stage1_infer(const uint8_t *frame)
 {
     const struct bird_ts_layer *L = bird_ts_s1_layers;
@@ -191,6 +328,7 @@ static inline void bird_ts_stage1_infer(const uint8_t *frame)
     bird_ts_conv_dw(bird_ts_buf.s1.p3,       bird_ts_buf.s1.scratch0, 48u, 32u, &L[17]);
     bird_ts_conv_pw(bird_ts_buf.s1.scratch0, bird_ts_buf.s1.out,      48u, 32u, &L[18], 0);
 }
+#endif
 
 static inline void bird_ts_crop_roi_48(const uint8_t *frame, int cx, int cy, int side,
                                         uint8_t *roi_out, int *out_left, int *out_top, int *out_side)
@@ -712,9 +850,20 @@ static inline int bird_ts_try_fast_stage2(const unsigned char *frame, const stru
 
 static inline int bird_twostage_detect(const unsigned char *frame, const struct z72_subject_af_roi *roi,
                                   uint32_t epoch, int (*current)(uint32_t),
-                                  struct z72_subject_af_hit *hit, struct z72_subject_af_peer_eye *eye_out)
+                                  struct z72_subject_af_hit *hit, struct z72_subject_af_peer_eye *eye_out
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+                                  , struct z72_slave_parallel_stats *par_stats
+#endif
+                                  )
 {
     eye_out->tag = 0;
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+    int dual_ready = 0;
+    if (!z72_slave_parallel_begin(&bird_ts_buf, &dual_ready, par_stats)) {
+        bird_ts_track_reset();
+        return 0;
+    }
+#endif
     int xmin = (int)roi->left > 1 ? (int)roi->left : 1;
     int xmax = (int)roi->right - 1 < 382 ? (int)roi->right - 1 : 382;
     int ymin = (int)roi->top > 1 ? (int)roi->top : 1;
@@ -731,7 +880,19 @@ static inline int bird_twostage_detect(const unsigned char *frame, const struct 
     if (fast < 0) return 0;
     if (fast > 0) return fast;
 
+#if defined(Z72_SUBJECT_AF_SLAVE) && defined(Z72_BIRD_S4)
+    if (!bird_ts_stage1_infer_slave(frame, dual_ready, par_stats)) {
+        bird_ts_track_reset();
+        if (par_stats) {
+            par_stats->rows = 0u;
+            par_stats->assisted = 0u;
+            par_stats->core_mask = 2u;
+        }
+        return 0;
+    }
+#else
     bird_ts_stage1_infer(frame);
+#endif
     if (current && !current(epoch)) return 0;
 
     struct bird_ts_s1_dec s1;

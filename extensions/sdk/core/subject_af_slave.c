@@ -169,8 +169,110 @@ static void worker(void)
 
 #ifdef Z72_BIRD_S4
 #include "subject_af_slave_task.h"
+#include "subject_af_slave_parallel.h"
 static const struct z72_af_slave_task task=Z72_AF_SLAVE_TASK(worker,2);
 static const struct z72_af_slave_task unbound_task=Z72_AF_SLAVE_TASK(worker,0);
+
+enum { PAR_IDLE, PAR_READY, PAR_RUNNING, PAR_SPIN=4096u, PAR_WAIT_MS=32u };
+static _Alignas(64) union {
+    struct {
+        unsigned state;
+        int id;
+        const void *owner;
+        z72_slave_half_fn fn;
+        void *ctx;
+    } s;
+    unsigned char line[64];
+} slave_par;
+_Static_assert(sizeof(slave_par)==64,"slave_par must fill one cache line");
+
+static void slave_parallel_helper(void)
+{
+    for (;;) {
+        if (CALL(0x1003edd0u,int,int)(-1)<0) {
+            CALL(0x10036009u,int,u32)(5u);
+            continue;
+        }
+        unsigned expected=PAR_READY;
+        if (!__atomic_compare_exchange_n(&slave_par.s.state,&expected,PAR_RUNNING,0,
+                                         __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) continue;
+        z72_slave_half_fn fn=slave_par.s.fn;
+        void *ctx=slave_par.s.ctx;
+        fn(ctx,1u);
+        __atomic_store_n(&slave_par.s.state,PAR_IDLE,__ATOMIC_RELEASE);
+    }
+}
+
+__attribute__((visibility("hidden"))) int z72_slave_parallel_begin(
+    const void *owner,int *dual_ready,struct z72_slave_parallel_stats *stats)
+{
+    static const struct z72_af_slave_task helper_task=Z72_AF_SLAVE_TASK(slave_parallel_helper,1);
+    if (stats) {
+        stats->rows=0u;
+        stats->assisted=0u;
+        stats->core_mask=2u;
+    }
+    if (__atomic_load_n(&slave_par.s.state,__ATOMIC_ACQUIRE)!=PAR_IDLE) {
+        if (slave_par.s.owner==owner) {
+            if (dual_ready) *dual_ready=0;
+            return 0;
+        }
+        if (dual_ready) *dual_ready=0;
+        return 1;
+    }
+    if (!slave_par.s.id) {
+        int id=CALL(0x1003bc3cu,int,const void *)(&helper_task);
+        slave_par.s.id=id>0 && CALL(0x1003c2f0u,int,int,u32)(id,0)>=0 ? id : -1;
+    }
+    if (dual_ready) *dual_ready=slave_par.s.id>0;
+    return 1;
+}
+
+__attribute__((visibility("hidden"))) int z72_slave_parallel_split(
+    const void *owner,z72_slave_half_fn fn,void *ctx,unsigned stage_rows,
+    struct z72_slave_parallel_stats *stats)
+{
+    int use_helper=slave_par.s.id>0 &&
+        __atomic_load_n(&slave_par.s.state,__ATOMIC_ACQUIRE)==PAR_IDLE;
+    if (use_helper) {
+        slave_par.s.owner=owner;
+        slave_par.s.fn=fn;
+        slave_par.s.ctx=ctx;
+        __atomic_store_n(&slave_par.s.state,PAR_READY,__ATOMIC_RELEASE);
+        CALL(0x1003f000u,int,int)(slave_par.s.id);
+    }
+    fn(ctx,0u);
+    if (!use_helper) {
+        fn(ctx,1u);
+        if (stats) stats->rows+=stage_rows;
+        return 1;
+    }
+    unsigned expected=PAR_READY;
+    if (__atomic_compare_exchange_n(&slave_par.s.state,&expected,PAR_IDLE,0,
+                                    __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+        fn(ctx,1u);
+        if (stats) stats->rows+=stage_rows;
+        return 1;
+    }
+    if (expected==PAR_IDLE) goto assisted;
+    for (unsigned spin=0; spin<PAR_SPIN; ++spin) {
+        if (__atomic_load_n(&slave_par.s.state,__ATOMIC_ACQUIRE)==PAR_IDLE) goto assisted;
+    }
+    for (unsigned n=0; __atomic_load_n(&slave_par.s.state,__ATOMIC_ACQUIRE)!=PAR_IDLE; ++n) {
+        if (n==PAR_WAIT_MS) {
+            slave_par.s.id=-1;
+            return 0;
+        }
+        CALL(0x10036009u,int,u32)(1u);
+    }
+assisted:
+    if (stats) {
+        stats->rows+=stage_rows;
+        stats->assisted+=stage_rows>>1u;
+        stats->core_mask|=1u;
+    }
+    return 1;
+}
 #else
 static const struct {
     u32 exinf,attributes;
