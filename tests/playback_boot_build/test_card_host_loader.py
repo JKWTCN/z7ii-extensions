@@ -15,68 +15,84 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
+
+
+def _sub_preserve_lines(pattern: str, repl: str, *, count: int = 0, flags: int = 0):
+    def _transform(text: str) -> str:
+        def _rep(match: re.Match[str]) -> str:
+            orig_nl = match.group(0).count("\n")
+            new_nl = repl.count("\n")
+            return repl + ("\n" * (orig_nl - new_nl) if orig_nl > new_nl else "")
+
+        return re.sub(pattern, _rep, text, count=count, flags=flags)
+
+    return _transform
 
 
 def _extract_host_c_subset(work: Path) -> None:
     """Extract read_module, copy, zero_memory (if present) from host/host.c for host execution."""
-    src = (REPO_ROOT / "host/host.c").read_text(encoding="utf-8")
-    # Cut off at card_api (after read_module) so host test exercises real copy, read_block, checksum, valid_header, read_module
-    cut = src.index("#ifdef Z72_CARD_LOADER\nstatic struct z72_card_load_api card_api;")
-    subset = src[:cut]
-
     # Provide stub headers for host-only compilation
     for hdr in ("card_load_metrics.h", "host_version.h", "menu.h", "card_slave.h", "dev_pair.h"):
         (work / hdr).write_text("/* host test stub */\n", encoding="ascii")
 
     # Provide host-safe platform.h redirecting FN() to mock_host_fn()
-    plat = (REPO_ROOT / "host/platform.h").read_text(encoding="utf-8")
-    plat = plat.replace(
-        "#define FN(a, result, ...) ((result (*)(__VA_ARGS__))(a))",
-        "#define FN(a, result, ...) ((result (*)(__VA_ARGS__))mock_host_fn(a))",
-        1,
-    )
-    (work / "platform.h").write_text(plat, encoding="utf-8")
-
-    # Provide minimal dual_host.h without ARM inline asm
-    dual = (REPO_ROOT / "host/dual_host.h").read_text(encoding="utf-8")
-    dual = re.sub(r"static inline void z72_clean_to_poc\(.*?\n\}", "", dual, flags=re.DOTALL)
-    dual = re.sub(r"static inline void z72_invalidate_from_poc\(.*?\n\}", "", dual, flags=re.DOTALL)
-    (work / "dual_host.h").write_text(dual, encoding="utf-8")
-
-    # Strip compile-time address _Static_assert (host uses runtime buffer addresses)
-    subset = re.sub(r"_Static_assert\(.*?\);\s*", "", subset, flags=re.DOTALL)
-
-    # Strip ARM-only private_scratch and executable bodies (not called in host test)
-    subset = re.sub(
-        r"static u8 \*private_scratch\(void\)\s*\{.*?\n\}",
-        "static u8 *private_scratch(void) { return (u8 *)Z72_PRIVATE_LOADER_SCRATCH; }",
-        subset,
-        count=1,
-        flags=re.DOTALL,
-    )
-    subset = re.sub(
-        r"static void executable\(u8 \*image, u32 size\)\s*\{.*?\n\}",
-        "static void executable(u8 *image, u32 size) { (void)image; (void)size; }",
-        subset,
-        count=1,
-        flags=re.DOTALL,
+    z72_host_harness.write_wrapped_source(
+        "host/platform.h",
+        work / "platform.h",
+        transforms=[(
+            "#define FN(a, result, ...) ((result (*)(__VA_ARGS__))(a))",
+            "#define FN(a, result, ...) ((result (*)(__VA_ARGS__))mock_host_fn(a))",
+        )],
     )
 
-    # Instrument copy() entry to record calls/bytes without changing behavior
-    subset = subset.replace(
-        "static void copy(u8 *dst, const u8 *src, u32 size)\n{",
-        "static void copy(u8 *dst, const u8 *src, u32 size)\n{\n    ++stat_copy_calls; stat_copy_bytes += size;",
-        1,
+    # Provide minimal dual_host.h without ARM inline asm (keep line mapping clean)
+    z72_host_harness.write_wrapped_source(
+        "host/dual_host.h",
+        work / "dual_host.h",
+        transforms=[
+            _sub_preserve_lines(r"static inline void z72_clean_to_poc\(.*?\n\}", "", flags=re.DOTALL),
+            _sub_preserve_lines(r"static inline void z72_invalidate_from_poc\(.*?\n\}", "", flags=re.DOTALL),
+        ],
     )
 
-    # Expose harness_zero_bss calling zero_memory if present, else byte loop matching unfixed host.c
-    if "static void zero_memory(" in subset:
-        subset += "\nstatic void harness_zero_bss(u8 *dst, u32 size) { zero_memory(dst, size); }\n"
-    else:
-        subset += "\nstatic void harness_zero_bss(u8 *dst, u32 size) { for (u32 i=0;i<size;++i) dst[i]=0; }\n"
+    def _cut_after_read_module(text: str) -> str:
+        cut = text.index("#ifdef Z72_CARD_LOADER\nstatic struct z72_card_load_api card_api;")
+        # Blank out tail while keeping exact newline count for 1:1 coverage attribution.
+        tail_nls = text[cut:].count("\n")
+        return text[:cut] + ("\n" * tail_nls)
 
-    (work / "host_under_test.c").write_text(subset, encoding="utf-8")
+    def _append_zero_helper(text: str) -> str:
+        if "static void zero_memory(" in text:
+            return text + "static void harness_zero_bss(u8 *dst, u32 size) { zero_memory(dst, size); }\n"
+        return text + "static void harness_zero_bss(u8 *dst, u32 size) { for (u32 i=0;i<size;++i) dst[i]=0; }\n"
+
+    z72_host_harness.write_wrapped_source(
+        "host/host.c",
+        work / "host_under_test.c",
+        transforms=[
+            _cut_after_read_module,
+            _sub_preserve_lines(r"_Static_assert\(.*?\);", "", flags=re.DOTALL),
+            _sub_preserve_lines(
+                r"static u8 \*private_scratch\(void\)\s*\{.*?\n\}",
+                "static u8 *private_scratch(void) { return (u8 *)Z72_PRIVATE_LOADER_SCRATCH; }",
+                count=1,
+                flags=re.DOTALL,
+            ),
+            _sub_preserve_lines(
+                r"static void executable\(u8 \*image, u32 size\)\s*\{.*?\n\}",
+                "static void executable(u8 *image, u32 size) { (void)image; (void)size; }",
+                count=1,
+                flags=re.DOTALL,
+            ),
+            (
+                "static void copy(u8 *dst, const u8 *src, u32 size)\n{",
+                "static void copy(u8 *dst, const u8 *src, u32 size)\n{ ++stat_copy_calls; stat_copy_bytes += size;",
+            ),
+            _append_zero_helper,
+        ],
+    )
 
 
 class TestCardHostLoader(unittest.TestCase):

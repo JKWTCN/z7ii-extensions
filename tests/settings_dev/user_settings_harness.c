@@ -27,7 +27,7 @@ static inline int z72_native_task_start(const unsigned char *original, unsigned 
 {
     (void)original; (void)descriptor; (void)core;
     if (mock_task_start_fail) {
-        control[0] = 0;
+        control[0] = (mock_task_start_fail == 2) ? 99u : 0u;
         return 0;
     }
     control[0] = (z72_u32)(++mock_task_spawns);
@@ -629,6 +629,41 @@ Z72_TEST(test_flush_worker_failure_retries_and_fallback_when_no_template)
     Z72_ASSERT_EQ(mock_store[2][0][0], 50u);
 }
 
+Z72_TEST(test_flush_worker_start_fail_sync_retry_and_slot_save_clears_pending)
+{
+    /* Worker task start fails with control[0]>0 -> caches -1 and falls back to sync write + retry backoff (194-196, 235-237). */
+    reset_all();
+    mock_task_template_ok = 1;
+    mock_task_start_fail = 2;
+    mock_write_fail = 1;
+    z72_mock_rtos_advance_ms(60u);
+    reg_snap_val = 60u;
+    z72_user_settings_update();
+    Z72_ASSERT_EQ(flush_worker_state, -1);
+    Z72_ASSERT_EQ(mock_write_slot_calls[0], 1);
+
+    /* Next update before backoff expires stays idle; after backoff retries sync write cleanly. */
+    mock_write_fail = 0;
+    z72_mock_rtos_advance_ms(1100u);
+    z72_user_settings_update();
+    Z72_ASSERT_EQ(mock_write_slot_calls[0], 2);
+    Z72_ASSERT_EQ(mock_store[2][0][0], 60u);
+
+    /* Verify restore_waiting checks clock (258) and save_slot_profile clears pending (336). */
+    reset_all();
+    snap_restore_allow = 0;
+    mock_store_count[1][1] = 1;
+    mock_store[1][1][0] = 77u;
+    mock_dial_mode = 7u; /* U1 */
+    z72_user_settings_update();
+    Z72_ASSERT_EQ(restore_waiting, 1);
+    mock_clock_calls = 0;
+    z72_user_settings_update();
+    Z72_ASSERT_GT(mock_clock_calls, 0);
+    Z72_ASSERT_EQ(save_slot(1u), 1u);
+    Z72_ASSERT_EQ(pending_count, 0u);
+}
+
 int main(void)
 {
     Z72_RUN(test_save_profile_waits_for_busy_instead_of_dropping);
@@ -642,5 +677,6 @@ int main(void)
     Z72_RUN(test_snapshot_regular_offloaded_and_entering_user_sync);
     Z72_RUN(test_finish_resets_waits_for_busy_and_lock_timeout_bounded);
     Z72_RUN(test_flush_worker_failure_retries_and_fallback_when_no_template);
+    Z72_RUN(test_flush_worker_start_fail_sync_retry_and_slot_save_clears_pending);
     return z72_test_summary();
 }

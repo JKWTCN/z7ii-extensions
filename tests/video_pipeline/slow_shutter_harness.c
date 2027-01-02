@@ -321,9 +321,39 @@ Z72_TEST(test_09_slow_shutter_worker_0hz_disabled_and_photo)
     Z72_ASSERT_GT(mock_wait_forever_calls, 0u);
 }
 
+Z72_TEST(test_slow_shutter_set_rollback_and_live_wake)
+{
+    reset_slow();
+    /* Enabling with capture_fault set must fail and release Z72_MOVIE_SLOW claim */
+    capture_fault = 1u;
+    Z72_ASSERT_EQ(z72_slow_shutter_set(1, 0), 0);
+    Z72_ASSERT_EQ(slow_mode_claimed, 0u);
+    Z72_ASSERT_EQ(z72_movie_mode_claimed(Z72_MOVIE_SLOW), 0);
+
+    capture_fault = 0u;
+    Z72_ASSERT_EQ(z72_slow_shutter_set(1, 1), 1);
+    /* update_live while enabled in movie mode without range_rate signals slow_wake */
+    range_rate = 0u;
+    mock_shooting_mode = 1u;
+    z72_slow_shutter_update_live();
+    /* worker() while active in movie mode takes timed 40ms wait */
+    worker_stop = 0;
+    mock_wait_timed_calls = 0;
+    worker(0);
+    Z72_ASSERT_GT(mock_wait_timed_calls, 0u);
+
+    /* update_live while disabled but still claimed signals slow_wake */
+    enabled = 0u;
+    slow_mode_claimed = 1u;
+    z72_slow_shutter_update_live();
+    enabled = 0u;
+    slow_mode_claimed = 0u;
+}
+
 int main(void)
 {
     Z72_RUN(test_06b_slow_shutter_deferred_mode_release);
     Z72_RUN(test_09_slow_shutter_worker_0hz_disabled_and_photo);
+    Z72_RUN(test_slow_shutter_set_rollback_and_live_wake);
     return z72_test_summary();
 }

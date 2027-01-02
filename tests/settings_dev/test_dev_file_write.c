@@ -249,11 +249,84 @@ Z72_TEST(test_verify_idle_returns_busy_without_clearing_rename)
     Z72_ASSERT_EQ(mock_remove_calls, 0);
 }
 
+Z72_TEST(test_allowed_path_guards_and_file_ops_edges)
+{
+    mock_reset();
+    /* Protected system paths and invalid FAT/exFAT names must be rejected. */
+    Z72_ASSERT_EQ(allowed_path("A:\\"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\Z72DEV\\NEXT.ID"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\BAD\"NAME.TXT"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\TRAIL.\\FILE"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\TRAIL \\FILE"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\Z72APP.BIN"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\Z72MAIN.BIN"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\Z72SLV.BIN"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\Z72SMAIN.BIN"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\ASPEC\\COREM.APM"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\ASPEC\\CORES.APM"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\EXTENSIONS\\DEVMODE.CFG"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\Z72EXT\\USBREL.BAK"), 0);
+    Z72_ASSERT_EQ(allowed_path("A:\\EXTENSIONS\\FEATURE.CFG"), 1);
+    Z72_ASSERT_EQ(allowed_path("A:\\DCIM\\100NCZ_7\\TEST.JPG"), 1);
+
+    struct log_reply out;
+    memset(&out, 0, sizeof(out));
+
+    /* FILE_BEGIN rejects bad id, replace>1, and protected path. */
+    u32 bad_id[8] = { 32, 0, 1, FILE_BEGIN, 128, 0, 0, 0 };
+    Z72_ASSERT_EQ(modify_file(bad_id, &out), (u32)LOG_IO);
+    u32 bad_rep[8] = { 32, 0, 1, FILE_BEGIN, 128, 0, 1, 2 };
+    Z72_ASSERT_EQ(modify_file(bad_rep, &out), (u32)LOG_IO);
+    snprintf(remote_path, sizeof(remote_path), "A:\\Z72MAIN.BIN");
+    u32 ok_begin[8] = { 32, 0, 1, FILE_BEGIN, 128, 0, 1, 0 };
+    Z72_ASSERT_EQ(modify_file(ok_begin, &out), (u32)FILE_PROTECTED);
+
+    /* FILE_MKDIR on absent path succeeds. */
+    snprintf(remote_path, sizeof(remote_path), "A:\\TEST\\SUBDIR");
+    u32 mkdir_pkt[4] = { 16, 0, 1, FILE_MKDIR };
+    Z72_ASSERT_EQ(modify_file(mkdir_pkt, &out), (u32)LOG_OK);
+
+    /* FILE_RENAME_TO without prior FILE_RENAME_FROM or across directories fails. */
+    u32 ren_to[4] = { 16, 0, 2, FILE_RENAME_TO };
+    Z72_ASSERT_EQ(modify_file(ren_to, &out), (u32)FILE_PROTECTED);
+    snprintf(rename_from, sizeof(rename_from), "A:\\OTHER\\OLD.BIN");
+    Z72_ASSERT_EQ(modify_file(ren_to, &out), (u32)FILE_PROTECTED);
+
+    /* FILE_CANCEL resets state cleanly. */
+    u32 cancel_pkt[4] = { 16, 0, 3, FILE_CANCEL };
+    Z72_ASSERT_EQ(modify_file(cancel_pkt, &out), (u32)LOG_OK);
+    Z72_ASSERT_EQ(rename_from[0], 0);
+
+    /* Full begin -> verify (offset mismatch fails) -> verify ok -> commit (bad CRC fails). */
+    snprintf(remote_path, sizeof(remote_path), "A:\\TEST\\NEW.BIN");
+    u32 begin_pkt[8] = { 32, 0, 4, FILE_BEGIN, 256, 0, 0x10u, 0 };
+    Z72_ASSERT_EQ(modify_file(begin_pkt, &out), (u32)LOG_OK);
+    u32 verify_pkt[4] = { 16, 0, 5, FILE_VERIFY };
+    Z72_ASSERT_EQ(modify_file(verify_pkt, &out), (u32)FILE_CHANGED); /* offset 0 != 256 */
+
+    Z72_ASSERT_EQ(modify_file(begin_pkt, &out), (u32)LOG_OK);
+    file_write.offset = 256;
+    mock_temp_size = 256;
+    Z72_ASSERT_EQ(modify_file(verify_pkt, &out), (u32)LOG_OK);
+    u32 bad_commit[5] = { 20, 0, 6, FILE_COMMIT, file_write.crc ^ 1u };
+    Z72_ASSERT_EQ(modify_file(bad_commit, &out), (u32)FILE_CHANGED);
+
+    /* Happy-path commit. */
+    Z72_ASSERT_EQ(modify_file(begin_pkt, &out), (u32)LOG_OK);
+    file_write.offset = 256;
+    mock_temp_size = 256;
+    Z72_ASSERT_EQ(modify_file(verify_pkt, &out), (u32)LOG_OK);
+    u32 good_commit[5] = { 20, 0, 7, FILE_COMMIT, file_write.crc };
+    Z72_ASSERT_EQ(modify_file(good_commit, &out), (u32)LOG_OK);
+    Z72_ASSERT_EQ(file_write.phase, (u32)FILE_CLOSED);
+}
+
 int main(void)
 {
     Z72_RUN(test_verify_unready_card_cancels_and_closes_writer);
     Z72_RUN(test_commit_unready_card_cancels_and_clears_temp);
     Z72_RUN(test_verify_mid_read_unready_card_closes_reader);
     Z72_RUN(test_verify_idle_returns_busy_without_clearing_rename);
+    Z72_RUN(test_allowed_path_guards_and_file_ops_edges);
     return z72_test_summary();
 }

@@ -15,33 +15,47 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 
 def _prepare_catalog_source(work: Path) -> None:
-    src = (REPO_ROOT / "extensions/sdk/playback/playback_catalog.c").read_text(encoding="utf-8")
-    src = src.replace(
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))mock_catalog_native(a))",
-        1,
+    def _strip_initial_ordinal(text: str) -> str:
+        def _rep(match: re.Match[str]) -> str:
+            repl = "static z72_u32 initial_ordinal(z72_u32 id) { return ordinal_in_mode(id, 1); }"
+            return repl + ("\n" * match.group(0).count("\n"))
+
+        return re.sub(
+            r"__attribute__\(\(naked\)\)\s+static z72_u32 initial_ordinal\([^\n]*\)\s*\{[^}]*\}",
+            _rep,
+            text,
+            count=1,
+        )
+
+    def _append_reset(text: str) -> str:
+        resets = []
+        for sym in ("count_cache", "count_cache_next", "count_request_gen", "count_mutation_gen"):
+            if re.search(rf"\b{sym}\b", text):
+                if sym == "count_cache":
+                    resets.append("memset(count_cache, 0, sizeof(count_cache));")
+                else:
+                    resets.append(f"{sym} = 0;")
+        return text + "static void harness_reset_extra(void) { " + " ".join(resets) + " }\n"
+
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/playback/playback_catalog.c",
+        work / "catalog_under_test.c",
+        transforms=[
+            (
+                "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))mock_catalog_native(a))",
+            ),
+            ("#define WORD(a) (*(volatile z72_u32 *)(a))", "#define WORD(a) mock_word(a)"),
+            ("#define BYTE(a) (*(volatile unsigned char *)(a))", "#define BYTE(a) mock_byte(a)"),
+            _strip_initial_ordinal,
+            _append_reset,
+        ],
     )
-    src = src.replace("#define WORD(a) (*(volatile z72_u32 *)(a))", "#define WORD(a) mock_word(a)", 1)
-    src = src.replace("#define BYTE(a) (*(volatile unsigned char *)(a))", "#define BYTE(a) mock_byte(a)", 1)
-    src = re.sub(
-        r"__attribute__\(\(naked\)\)\s+static z72_u32 initial_ordinal\([^\n]*\)\s*\{[^}]*\}",
-        "static z72_u32 initial_ordinal(z72_u32 id) { return ordinal_in_mode(id, 1); }",
-        src,
-        count=1,
-    )
-    resets = []
-    for sym in ("count_cache", "count_cache_next", "count_request_gen", "count_mutation_gen"):
-        if re.search(rf"\b{sym}\b", src):
-            if sym == "count_cache":
-                resets.append("    memset(count_cache, 0, sizeof(count_cache));")
-            else:
-                resets.append(f"    {sym} = 0;")
-    src += "\nstatic void harness_reset_extra(void)\n{\n" + "\n".join(resets) + "\n}\n"
-    (work / "catalog_under_test.c").write_text(src, encoding="utf-8")
 
 
 class TestPlaybackCatalog(unittest.TestCase):

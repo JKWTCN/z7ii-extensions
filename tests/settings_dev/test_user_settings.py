@@ -15,36 +15,38 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 
-def _prepare_user_settings_source(dest: Path) -> None:
-    src = (REPO_ROOT / "extensions/sdk/settings/user_settings.c").read_text(encoding="utf-8")
+def _transform_user_settings(src: str) -> str:
     old_call = "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))"
     assert old_call in src, "Expected CALL macro in user_settings.c"
     src = src.replace(old_call, "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))", 1)
 
-    # Replace naked ARM trampoline with a C call through harness_call(0x103e3e38u).
+    # Replace naked ARM trampoline with a C call through harness_call(0x103e3e38u),
+    # preserving newline count so line attribution stays 1:1.
     asm_re = re.compile(
         r"__attribute__\(\(naked\)\)\s+static u32 native_reset_other\([^\n]*\)\r?\n\{.*?\r?\n\}",
         re.DOTALL,
     )
-    src, count = asm_re.subn(
-        "static u32 native_reset_other(u32 slot) { return CALL(0x103e3e38u,u32,u32)(slot); }",
-        src,
-        count=1,
-    )
+
+    def _repl_trampoline(match: re.Match[str]) -> str:
+        nl = match.group(0).count("\n")
+        return "static u32 native_reset_other(u32 slot) { return CALL(0x103e3e38u,u32,u32)(slot); }" + ("\n" * nl)
+
+    src, count = asm_re.subn(_repl_trampoline, src, count=1)
     assert count == 1, "Expected native_reset_other naked asm trampoline in user_settings.c"
 
     # Allow event-driven flush_worker (when present) to exit cleanly on blocking wait in host tests.
     if "static void flush_worker(void *unused)" in src:
         src = src.replace(
             "    for (;;) {\n        u32 bits=0;\n        CALL(0x103610dbu,void,u32 *,u32,u32 *)(&flush_event,1u,&bits);",
-            "    for (; !worker_stop_requested;) {\n        u32 bits=0;\n        CALL(0x103610dbu,void,u32 *,u32,u32 *)(&flush_event,1u,&bits);\n        if (worker_stop_requested) break;",
+            "    for (; !worker_stop_requested;) {\n        u32 bits=0;\n        CALL(0x103610dbu,void,u32 *,u32,u32 *)(&flush_event,1u,&bits); if (worker_stop_requested) break;",
             1,
         )
 
-    # Generate helper to reset extra statics that exist only in the fixed version.
+    # Append helper to reset extra statics after the real file lines so lines 1..N stay aligned.
     resets = []
     for sym in (
         "pending_count",
@@ -58,7 +60,15 @@ def _prepare_user_settings_source(dest: Path) -> None:
     if "flush_control" in src:
         resets.append("    memset(flush_control, 0, sizeof(flush_control));")
     src += "\nstatic void harness_reset_extra(void)\n{\n" + "\n".join(resets) + "\n}\n"
-    dest.write_text(src, encoding="utf-8")
+    return src
+
+
+def _prepare_user_settings_source(dest: Path) -> None:
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/settings/user_settings.c",
+        dest,
+        transforms=(_transform_user_settings,),
+    )
 
 
 class TestUserSettings(unittest.TestCase):

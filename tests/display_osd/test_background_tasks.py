@@ -38,26 +38,27 @@ class TestShoulderCountdown(unittest.TestCase):
         self.assertLessEqual(res.stack_usage["worker"].bytes, 256)
 
     def test_host_exit_zero_idle_and_active_wakeups(self) -> None:
-        src = (hc.REPO_ROOT / "extensions/plugins/shoulder_countdown/countdown.c").read_text(encoding="utf-8")
-        src = hc.strip_arm_isms(src)
-        src = hc.redirect_macros(src)
-        src = hc.redirect_raw_calls(src)
-        # Allow the worker infinite loop to exit cleanly in host test when g_stop_worker is set.
-        src = src.replace("for (;;) {", "for (; !g_stop_worker;) {", 1)
-        # Allow testing start_output caller check cleanly on i686 host.
-        src = src.replace("(u32)__builtin_return_address(0)", "g_mock_caller")
+        def _transform_countdown(src: str) -> str:
+            # Allow the worker infinite loop to exit cleanly in host test when g_stop_worker is set.
+            src = src.replace("for (;;) {", "for (; !g_stop_worker;) {", 1)
+            # Allow testing start_output caller check cleanly on i686 host.
+            src = src.replace("(u32)__builtin_return_address(0)", "g_mock_caller")
+            # If worker calls z72_native_task_exit(), ensure it doesn't fall into the for loop in host test.
+            src = src.replace("if (!install_output_hooks()) z72_native_task_exit();",
+                              "if (!install_output_hooks()) { z72_native_task_exit(); return; }")
+            return src
 
-        # Also transform task_wake.h exit loop so calling 0x101045f1 breaks out in host test.
-        task_wake_src = (hc.REPO_ROOT / "extensions/sdk/core/task_wake.h").read_text(encoding="utf-8")
-        task_wake_src = hc.redirect_raw_calls(hc.strip_arm_isms(task_wake_src))
-        task_wake_src = re.sub(
-            r"(?s)static inline __attribute__\(\(noreturn\)\) void z72_native_task_exit\(void\)\r?\n\{.*?\r?\n\}",
-            "static inline void z72_native_task_exit(void)\n{\n    ((void (*)(void))harness_call(0x101045f1u))();\n    g_stop_worker = 1;\n}",
-            task_wake_src,
-        )
-        # If worker calls z72_native_task_exit(), ensure it doesn't fall into the for loop in host test.
-        src = src.replace("if (!install_output_hooks()) z72_native_task_exit();",
-                          "if (!install_output_hooks()) { z72_native_task_exit(); return; }")
+        def _transform_task_wake(task_wake_src: str) -> str:
+            def _repl(match: re.Match[str]) -> str:
+                nl = match.group(0).count("\n")
+                repl = "static inline void z72_native_task_exit(void) { ((void (*)(void))harness_call(0x101045f1u))(); g_stop_worker = 1; }"
+                return repl + ("\n" * nl)
+
+            return re.sub(
+                r"(?s)static inline __attribute__\(\(noreturn\)\) void z72_native_task_exit\(void\)\r?\n\{.*?\r?\n\}",
+                _repl,
+                task_wake_src,
+            )
 
         harness = r"""
 #include "vmem_harness.h"
@@ -282,7 +283,10 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"countdown_under_test.c": src, "task_wake.h": task_wake_src},
+            wrapped_files={
+                "countdown_under_test.c": ("extensions/plugins/shoulder_countdown/countdown.c", (_transform_countdown,)),
+                "task_wake.h": ("extensions/sdk/core/task_wake.h", (_transform_task_wake,)),
+            },
         )
         self.assertTrue(ok, f"shoulder_countdown host test failed:\n{out}")
 
@@ -297,12 +301,8 @@ class TestControlPanelBattery(unittest.TestCase):
         self.assertLessEqual(res.stack_usage["worker"].bytes, 256)
 
     def test_host_lazy_start_zero_idle_and_standby_skip(self) -> None:
-        panel_src = (hc.REPO_ROOT / "extensions/plugins/control_panel_battery/panel.c").read_text(encoding="utf-8")
-        panel_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(panel_src)))
-        panel_src = panel_src.replace("for (;;) {", "for (; !g_stop_worker;) {", 1)
-
-        menu_src = (hc.REPO_ROOT / "extensions/plugins/control_panel_battery/menu.c").read_text(encoding="utf-8")
-        menu_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(menu_src)))
+        def _transform_panel(panel_src: str) -> str:
+            return panel_src.replace("for (;;) {", "for (; !g_stop_worker;) {", 1)
 
         harness = r"""
 #include "vmem_harness.h"
@@ -498,9 +498,19 @@ int main(void)
     return z72_test_summary();
 }
 """
+        def _transform_native_task(nt_src: str) -> str:
+            return nt_src.replace(
+                "descriptor[i]=original[i];",
+                "descriptor[i]=((const unsigned char *)vmem_ptr((uint32_t)(uintptr_t)original))[i];",
+            )
+
         ok, out = hc.run_host_harness(
             harness,
-            files={"panel_under_test.c": panel_src, "menu_under_test.c": menu_src},
+            wrapped_files={
+                "panel_under_test.c": ("extensions/plugins/control_panel_battery/panel.c", (_transform_panel,)),
+                "menu_under_test.c": "extensions/plugins/control_panel_battery/menu.c",
+                "native_task.h": ("extensions/sdk/core/native_task.h", (_transform_native_task,)),
+            },
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/control_panel_battery",),
         )
         self.assertTrue(ok, f"control_panel_battery host test failed:\n{out}")
@@ -516,17 +526,21 @@ class TestScreenshots(unittest.TestCase):
             self.assertGreater(len(res.stack_usage), 0)
 
     def test_host_input_offload_zero_idle_and_cached_dma_inv(self) -> None:
-        cap_src = (hc.REPO_ROOT / "extensions/plugins/screenshots/capture.c").read_text(encoding="utf-8")
-        cap_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(cap_src)))
-        cap_src = cap_src.replace("for (;;) {", "for (; !g_stop_worker;) {", 1)
+        def _transform_capture(cap_src: str) -> str:
+            cap_src = cap_src.replace("for (;;) {", "for (; !g_stop_worker;) {", 1)
+            cap_src = cap_src.replace(
+                "descriptor[i]=original[i];",
+                "descriptor[i]=((const u32 *)vmem_ptr((uint32_t)(uintptr_t)original))[i];",
+            )
+            cap_src = cap_src.replace("(const void *)before.y", "(const void *)(uintptr_t)before.y")
+            cap_src = cap_src.replace("(const void *)before.uv", "(const void *)(uintptr_t)before.uv")
+            return cap_src
 
-        vp_src = (hc.REPO_ROOT / "extensions/plugins/screenshots/viewport.c").read_text(encoding="utf-8")
-        vp_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(vp_src)))
-        # Redirect viewport's frame/alias pointer derefs in screenshots_frame_info / copy_layer.
-        vp_src = vp_src.replace("const void *)(layer->color", "const void *)vmem_ptr(layer->color")
-        vp_src = vp_src.replace("const void *)(layer->alpha_or_chroma", "const void *)vmem_ptr(layer->alpha_or_chroma")
-        cap_src = cap_src.replace("(const void *)before.y", "(const void *)(uintptr_t)before.y")
-        cap_src = cap_src.replace("(const void *)before.uv", "(const void *)(uintptr_t)before.uv")
+        def _transform_viewport(vp_src: str) -> str:
+            # Redirect viewport's frame/alias pointer derefs in screenshots_frame_info / copy_layer.
+            vp_src = vp_src.replace("const void *)(layer->color", "const void *)vmem_ptr(layer->color")
+            vp_src = vp_src.replace("const void *)(layer->alpha_or_chroma", "const void *)vmem_ptr(layer->alpha_or_chroma")
+            return vp_src
 
         harness = r"""
 #include "vmem_harness.h"
@@ -848,7 +862,10 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"capture_under_test.c": cap_src, "viewport_under_test.c": vp_src},
+            wrapped_files={
+                "capture_under_test.c": ("extensions/plugins/screenshots/capture.c", (_transform_capture,)),
+                "viewport_under_test.c": ("extensions/plugins/screenshots/viewport.c", (_transform_viewport,)),
+            },
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/screenshots",),
         )
         self.assertTrue(ok, f"screenshots host test failed:\n{out}")

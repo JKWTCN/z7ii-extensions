@@ -11,53 +11,34 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
-import tempfile
 import unittest
 
-TESTS_DIR = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
+TESTS_DIR = HERE.parent
 REPO_ROOT = TESTS_DIR.parent
-if str(TESTS_DIR) not in sys.path:
-    sys.path.insert(0, str(TESTS_DIR))
+for _p in (str(TESTS_DIR), str(HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-import run_tests  # noqa: E402
-import z72_test_arm  # noqa: E402
-
-
-def _run_host_c(code: str, tmp: Path, name: str, *, include_dirs=(), defines=(), flags=()) -> tuple[bool, str]:
-    toolchain = run_tests.detect_host_toolchain(default_arch="i686")
-    src = tmp / f"{name}.c"
-    header = []
-    for d in include_dirs:
-        header.append(f"/* z72-test: include={d} */")
-    for df in defines:
-        header.append(f"/* z72-test: define={df} */")
-    for fl in flags:
-        header.append(f"/* z72-test: flags={fl} */")
-    src.write_text("\n".join(header) + "\n" + code, encoding="utf-8")
-    shim_cache = run_tests.WindowsUcrtShimCache(toolchain, tmp) if toolchain.kind == "llvm-ucrt" else None
-    ok, _dt, out = run_tests.run_c_test(src, toolchain, shim_cache, tmp, timeout=30, arch_override="i686")
-    return ok, out
+import plm_host_util  # noqa: E402
 
 
 class TestDcfBackupCSeriesLensExif(unittest.TestCase):
     def test_5b_dcf_jpeg_notice_copying_race(self) -> None:
         """Item 5b: dcf_store() must wait out NOTICE_COPYING after clearing notice_id=0 so notices are never dropped."""
-        dcf_src = (REPO_ROOT / "extensions/sdk/storage/dcf_jpeg.c").read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory(prefix="z72-dcf-jpeg-") as td:
-            tmp = Path(td)
-            mod = dcf_src.replace("#define CALL Z72_CARD_CALL", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_call((u32)(a)))")
-            # Allow host stack/static payload pointer in dcf_jpeg_defer_image
-            mod = mod.replace(
-                "argument<0xb0000000u || argument>0xc0000000u-sizeof(notice_payload)",
-                "argument==0",
-            )
-            mod = mod.replace(
-                "(u32)source<0xb0000000u || (u32)source>0xc0000000u-sizeof(path)",
-                "source==0",
-            )
-            (tmp / "dcf_jpeg_under_test.c").write_text(mod, encoding="utf-8")
+        wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/sdk/storage/dcf_jpeg.c",
+                "dcf_jpeg_under_test.c",
+                transforms=[
+                    ("#define CALL Z72_CARD_CALL", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_call((u32)(a)))"),
+                    ("argument<0xb0000000u || argument>0xc0000000u-sizeof(notice_payload)", "argument==0"),
+                    ("(u32)source<0xb0000000u || (u32)source>0xc0000000u-sizeof(path)", "source==0"),
+                ],
+            ),
+        ]
 
-            harness = r"""
+        harness = r"""
 #include "z72_test.h"
 #include "z72.h"
 #include <string.h>
@@ -176,23 +157,31 @@ int main(void) {
     return z72_test_summary();
 }
 """
-            ok, out = _run_host_c(
-                harness, tmp, "test_dcf_jpeg_notice_race",
-                include_dirs=(tmp, REPO_ROOT / "extensions/sdk/storage", REPO_ROOT / "extensions/plugins/pixel_merge"),
-                flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
-            )
-            self.assertTrue(ok, f"dcf_jpeg NOTICE_COPYING race test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            harness,
+            "test_dcf_jpeg_notice_race",
+            wrapped_files=wrapped,
+            include_dirs=(REPO_ROOT / "extensions/sdk/storage", REPO_ROOT / "extensions/plugins/pixel_merge"),
+            flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
+        )
+        self.assertTrue(ok, f"dcf_jpeg NOTICE_COPYING race test failed:\n{out}")
 
     def test_5e_jpeg_backup_slave_null_check(self) -> None:
         """Item 5e: Slave z72_jpeg_backup_release() must null-check backup and *backup before freeing."""
-        hdr = (REPO_ROOT / "extensions/sdk/core/jpeg_backup.h").read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory(prefix="z72-jpeg-backup-") as td:
-            tmp = Path(td)
-            mod = hdr.replace("((void (*)(void *))0x10069e07u)(*backup);", "mock_slave_free(*backup);")
-            mod = mod.replace("unsigned char *(*alloc)(unsigned,unsigned)=(void *)0x10069db9u;",
-                              "unsigned char *(*alloc)(unsigned,unsigned)=mock_slave_alloc;")
-            (tmp / "jpeg_backup_test.h").write_text(mod, encoding="utf-8")
-            harness = """
+        wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/sdk/core/jpeg_backup.h",
+                "jpeg_backup_test.h",
+                transforms=[
+                    ("((void (*)(void *))0x10069e07u)(*backup);", "mock_slave_free(*backup);"),
+                    (
+                        "unsigned char *(*alloc)(unsigned,unsigned)=(void *)0x10069db9u;",
+                        "unsigned char *(*alloc)(unsigned,unsigned)=mock_slave_alloc;",
+                    ),
+                ],
+            ),
+        ]
+        harness = """
 #include "z72_test.h"
 static unsigned free_calls = 0;
 static unsigned null_free_calls = 0;
@@ -230,32 +219,33 @@ int main(void) {
     return z72_test_summary();
 }
 """
-            ok, out = _run_host_c(harness, tmp, "test_jpeg_backup_null", include_dirs=(tmp,))
-            self.assertTrue(ok, f"jpeg_backup Slave null-check test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(harness, "test_jpeg_backup_null", wrapped_files=wrapped)
+        self.assertTrue(ok, f"jpeg_backup Slave null-check test failed:\n{out}")
 
     def test_5c_and_6d_c_series_silent_persist_and_0hz_idle(self) -> None:
         """Item 5c: c_series must persist restore_silent across reboot; Item 6d: worker must wait 0 Hz when idle."""
-        burst_src = (REPO_ROOT / "extensions/plugins/c_series/burst.c").read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory(prefix="z72-cseries-") as td:
-            tmp = Path(td)
-            (tmp / "feature_registry.h").write_text(
-                "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
-                encoding="ascii",
-            )
-            (tmp / "dcim_index.h").write_text(
-                """
+        stubs = {
+            "feature_registry.h": "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
+            "module_ids.h": "enum { Z72_INDEX_open_gate = 0 };\n",
+            "test_stub_dcim_catalog.h": """
+#ifndef Z72_DCIM_CATALOG_H
+#define Z72_DCIM_CATALOG_H
+#include "z72.h"
+static inline z72_u32 dcim_id_card(z72_u32 id) { return id >> 29; }
+static inline z72_u32 dcim_id_folder(z72_u32 id) { return (id >> 19) & 0x3ffu; }
+static inline int dcim_card_id(z72_u32 id) { return id != 0; }
+#endif
+""",
+            "test_stub_dcim_index.h": """
 #ifndef Z72_DCIM_INDEX_H
 #define Z72_DCIM_INDEX_H
 #include "z72.h"
-#include "dcim_catalog.h"
+#include "test_stub_dcim_catalog.h"
 enum { DCIM_PATH_BYTES = 64, DCIM_MEDIA_JPEG = 1, DCIM_MEDIA_NEF = 2 };
 int dcim_file_path(z72_u32 id, char out[DCIM_PATH_BYTES]);
 #endif
 """,
-                encoding="utf-8",
-            )
-            (tmp / "photo_capture_state.h").write_text(
-                """
+            "test_stub_photo_capture_state.h": """
 #ifndef Z72_PHOTO_CAPTURE_STATE_H
 #define Z72_PHOTO_CAPTURE_STATE_H
 #include "z72.h"
@@ -270,10 +260,7 @@ z72_u32 z72_photo_property(z72_u32 property);
 int z72_photo_set_property(z72_u32 property, z72_u32 value);
 #endif
 """,
-                encoding="utf-8",
-            )
-            (tmp / "card_read.h").write_text(
-                """
+            "test_stub_card_read.h": """
 #ifndef Z72_CARD_READ_H
 #define Z72_CARD_READ_H
 #include "z72.h"
@@ -289,26 +276,7 @@ int card_close(z72_u32 *f);
 int card_read(z72_u32 *f, void *b, z72_u32 cap, z72_u32 n, z72_u32 eof);
 #endif
 """,
-                encoding="utf-8",
-            )
-            (tmp / "module_ids.h").write_text(
-                "enum { Z72_INDEX_open_gate = 0 };\n",
-                encoding="ascii",
-            )
-            (tmp / "dcim_catalog.h").write_text(
-                """
-#ifndef Z72_DCIM_CATALOG_H
-#define Z72_DCIM_CATALOG_H
-#include "z72.h"
-static inline z72_u32 dcim_id_card(z72_u32 id) { return id >> 29; }
-static inline z72_u32 dcim_id_folder(z72_u32 id) { return (id >> 19) & 0x3ffu; }
-static inline int dcim_card_id(z72_u32 id) { return id != 0; }
-#endif
-""",
-                encoding="utf-8",
-            )
-            (tmp / "display_state.h").write_text(
-                """
+            "test_stub_display_state.h": """
 #ifndef Z72_DISPLAY_STATE_H
 #define Z72_DISPLAY_STATE_H
 #include "z72.h"
@@ -317,10 +285,7 @@ static volatile unsigned char mock_disp_bytes[256];
 static inline int z72_live_display_state(z72_u32 mode) { (void)mode; return 0; }
 #endif
 """,
-                encoding="utf-8",
-            )
-            (tmp / "af_mode.h").write_text(
-                """
+            "test_stub_af_mode.h": """
 #ifndef Z72_AF_MODE_H
 #define Z72_AF_MODE_H
 #include "z72.h"
@@ -330,35 +295,7 @@ static inline z72_u32 z72_af_area(z72_u32 bank) { (void)bank; return 0; }
 static inline int z72_af_write(z72_u32 id, z72_u32 value) { (void)id;(void)value; return 1; }
 #endif
 """,
-                encoding="utf-8",
-            )
-            for p in (REPO_ROOT / "extensions/plugins/c_series").glob("*.h"):
-                txt = p.read_text(encoding="utf-8")
-                if p.name == "release.h":
-                    # Replace naked ARM thunks with stubs for host compilation.
-                    txt = re.sub(
-                        r"__attribute__\(\(naked\)\)\s+static [^\n]+\r?\n\{.*?\r?\n\}",
-                        lambda m: m.group(0).split("{")[0].replace("__attribute__((naked))", "") + "{ return 0; }",
-                        txt,
-                        flags=re.DOTALL,
-                    )
-                    txt = txt.replace("static void native_details_hint(u32 cursor,u32 visible)\n{ return 0; }",
-                                      "static void native_details_hint(u32 cursor,u32 visible) { (void)cursor; (void)visible; }")
-                    txt = txt.replace("static void native_details_hint(u32 cursor,u32 visible)\r\n{ return 0; }",
-                                      "static void native_details_hint(u32 cursor,u32 visible) { (void)cursor; (void)visible; }")
-                    # Fix any unused params in replaced naked stubs
-                    txt = txt.replace("static u32 native_columns(u32 row)\n{ return 0; }",
-                                      "static u32 native_columns(u32 row) { (void)row; return 0; }")
-                    txt = txt.replace("static u32 native_columns(u32 row)\r\n{ return 0; }",
-                                      "static u32 native_columns(u32 row) { (void)row; return 0; }")
-                    txt = txt.replace("static u32 native_dial(u32 a,u32 key,u32 c,u32 d,u32 *steps)\n{ return 0; }",
-                                      "static u32 native_dial(u32 a,u32 key,u32 c,u32 d,u32 *steps) { (void)a;(void)key;(void)c;(void)d;(void)steps; return 0; }")
-                    txt = txt.replace("static u32 native_dial(u32 a,u32 key,u32 c,u32 d,u32 *steps)\r\n{ return 0; }",
-                                      "static u32 native_dial(u32 a,u32 key,u32 c,u32 d,u32 *steps) { (void)a;(void)key;(void)c;(void)d;(void)steps; return 0; }")
-                (tmp / p.name).write_text(txt, encoding="utf-8")
-
-            (tmp / "task_wake.h").write_text(
-                """
+            "test_stub_task_wake.h": """
 #ifndef Z72_TASK_WAKE_H
 #define Z72_TASK_WAKE_H
 #include "z72.h"
@@ -377,18 +314,59 @@ static inline int z72_task_wake_wait(struct z72_task_wake *w, z72_u32 timeout_ms
 }
 #endif
 """,
-                encoding="utf-8",
+        }
+
+        def _rewrite_release_naked(txt: str) -> str:
+            def _stub(m: re.Match[str]) -> str:
+                head = m.group(0).split("{")[0].replace("__attribute__((naked))", "")
+                if "native_details_hint" in head:
+                    return head + "{ (void)cursor; (void)visible; }"
+                if "native_columns" in head:
+                    return head + "{ (void)row; return 0; }"
+                if "native_dial" in head:
+                    return head + "{ (void)a;(void)key;(void)c;(void)d;(void)steps; return 0; }"
+                return head + "{ return 0; }"
+
+            return plm_host_util.rewrite_regex_preserve_lines(
+                txt,
+                r"__attribute__\(\(naked\)\)\s+static [^\n]+\r?\n\{.*?\r?\n\}",
+                _stub,
             )
 
-            mod = burst_src
-            mod = mod.replace("#define WORD(a) (*(volatile u32 *)(a))", "#define WORD(a) mock_words[((z72_u32)(a) >> 2) & 1023u]")
-            mod = mod.replace("#define BYTE(a) (*(const volatile unsigned char *)(a))", "#define BYTE(a) ((unsigned char)0)")
-            mod = mod.replace("#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_call((u32)(a)))")
-            mod = mod.replace("for (;;) {\n        if (LOAD(state)==IDLE", "for (unsigned _iter = 0; _iter < mock_iters; ++_iter) {\n        if (LOAD(state)==IDLE")
-            mod = mod.replace("for (;;) {\r\n        if (LOAD(state)==IDLE", "for (unsigned _iter = 0; _iter < mock_iters; ++_iter) {\n        if (LOAD(state)==IDLE")
-            (tmp / "burst_under_test.c").write_text(mod, encoding="utf-8")
+        wrapped: list[plm_host_util.WrappedFileSpec] = []
+        for p in sorted((REPO_ROOT / "extensions/plugins/c_series").glob("*.h")):
+            tx: list = []
+            if p.name == "release.h":
+                tx.append(_rewrite_release_naked)
+                tx.append(('#include "display_state.h"', '#include "test_stub_display_state.h"'))
+            elif p.name == "dcf.h":
+                tx.append(('#include "dcim_index.h"', '#include "test_stub_dcim_index.h"'))
+            wrapped.append(
+                plm_host_util.WrappedFileSpec(
+                    f"extensions/plugins/c_series/{p.name}",
+                    p.name,
+                    transforms=tx,
+                )
+            )
 
-            harness = r"""
+        wrapped.append(
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/c_series/burst.c",
+                "burst_under_test.c",
+                transforms=[
+                    ('#include "task_wake.h"', '#include "test_stub_task_wake.h"'),
+                    ('#include "photo_capture_state.h"', '#include "test_stub_photo_capture_state.h"'),
+                    ('#include "card_read.h"', '#include "test_stub_card_read.h"'),
+                    ('#include "af_mode.h"', '#include "test_stub_af_mode.h"'),
+                    ("#define WORD(a) (*(volatile u32 *)(a))", "#define WORD(a) mock_words[((z72_u32)(a) >> 2) & 1023u]"),
+                    ("#define BYTE(a) (*(const volatile unsigned char *)(a))", "#define BYTE(a) ((unsigned char)0)"),
+                    ("#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_call((u32)(a)))"),
+                    ("for (;;) {\n        if (LOAD(state)==IDLE", "for (unsigned _iter = 0; _iter < mock_iters; ++_iter) {\n        if (LOAD(state)==IDLE"),
+                ],
+            )
+        )
+
+        harness = r"""
 #include "z72_test.h"
 #include "z72.h"
 #include <string.h>
@@ -535,24 +513,21 @@ int main(void) {
     return z72_test_summary();
 }
 """
-            ok, out = _run_host_c(
-                harness, tmp, "test_c_series_gen",
-                include_dirs=(tmp, REPO_ROOT / "extensions/plugins/c_series"),
-                flags=("-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-int-conversion"),
-            )
-            self.assertTrue(ok, f"c_series test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            harness,
+            "test_c_series_gen",
+            wrapped_files=wrapped,
+            stubs=stubs,
+            include_dirs=(REPO_ROOT / "extensions/plugins/c_series",),
+            flags=("-Wno-unused-variable", "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-int-conversion"),
+        )
+        self.assertTrue(ok, f"c_series test failed:\n{out}")
 
     def test_6d_lens_exif_service_0hz_idle(self) -> None:
         """Item 6d: lens_exif/service.c lx_worker must wait at 0 Hz via task_wake.h when queue is empty."""
-        svc_src = (REPO_ROOT / "extensions/plugins/lens_exif/service.c").read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory(prefix="z72-lens-exif-") as td:
-            tmp = Path(td)
-            (tmp / "feature_registry.h").write_text(
-                "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
-                encoding="ascii",
-            )
-            (tmp / "dcim_index.h").write_text(
-                """
+        stubs = {
+            "feature_registry.h": "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
+            "test_stub_dcim_index.h": """
 #ifndef Z72_DCIM_INDEX_H
 #define Z72_DCIM_INDEX_H
 #include "z72.h"
@@ -561,10 +536,7 @@ enum { DCIM_PATH_BYTES = 64, DCIM_MEDIA_JPEG = 1, DCIM_MEDIA_NEF = 2 };
 int dcim_file_path(z72_u32 id, char out[DCIM_PATH_BYTES]);
 #endif
 """,
-                encoding="utf-8",
-            )
-            (tmp / "photo_capture_state.h").write_text(
-                """
+            "test_stub_photo_capture_state.h": """
 #ifndef Z72_PHOTO_CAPTURE_STATE_H
 #define Z72_PHOTO_CAPTURE_STATE_H
 #include "z72.h"
@@ -572,10 +544,7 @@ int z72_photo_powering_off(void);
 int z72_photo_capture_idle(void);
 #endif
 """,
-                encoding="utf-8",
-            )
-            (tmp / "task_wake.h").write_text(
-                """
+            "test_stub_task_wake.h": """
 #ifndef Z72_TASK_WAKE_H
 #define Z72_TASK_WAKE_H
 #include "z72.h"
@@ -594,18 +563,28 @@ static inline int z72_task_wake_wait(struct z72_task_wake *w, z72_u32 timeout_ms
 }
 #endif
 """,
-                encoding="utf-8",
-            )
-            mod = svc_src
-            mod = mod.replace("#define LX_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                              "#define LX_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_lx_call((u32)(a)))")
-            mod = mod.replace("for (;;) {\n        u32 read=lx_load(&lx_read);",
-                              "for (unsigned _iter = 0; _iter < mock_iters; ++_iter) {\n        u32 read=lx_load(&lx_read);")
-            mod = mod.replace("for (;;) {\r\n        u32 read=lx_load(&lx_read);",
-                              "for (unsigned _iter = 0; _iter < mock_iters; ++_iter) {\n        u32 read=lx_load(&lx_read);")
-            (tmp / "service_under_test.c").write_text(mod, encoding="utf-8")
+        }
+        wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/lens_exif/service.c",
+                "service_under_test.c",
+                transforms=[
+                    ('#include "photo_capture_state.h"', '#include "test_stub_photo_capture_state.h"'),
+                    ('#include "task_wake.h"', '#include "test_stub_task_wake.h"'),
+                    ('#include "dcim_index.h"', '#include "test_stub_dcim_index.h"'),
+                    (
+                        "#define LX_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define LX_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_lx_call((u32)(a)))",
+                    ),
+                    (
+                        "for (;;) {\n        u32 read=lx_load(&lx_read);",
+                        "for (unsigned _iter = 0; _iter < mock_iters; ++_iter) {\n        u32 read=lx_load(&lx_read);",
+                    ),
+                ],
+            ),
+        ]
 
-            harness = r"""
+        harness = r"""
 #include "z72_test.h"
 #include "z72.h"
 
@@ -663,12 +642,15 @@ int main(void) {
     return z72_test_summary();
 }
 """
-            ok, out = _run_host_c(
-                harness, tmp, "test_lens_exif_0hz",
-                include_dirs=(tmp, REPO_ROOT / "extensions/plugins/lens_exif"),
-                flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
-            )
-            self.assertTrue(ok, f"lens_exif 0Hz idle test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            harness,
+            "test_lens_exif_0hz",
+            wrapped_files=wrapped,
+            stubs=stubs,
+            include_dirs=(REPO_ROOT / "extensions/plugins/lens_exif",),
+            flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
+        )
+        self.assertTrue(ok, f"lens_exif 0Hz idle test failed:\n{out}")
 
 
 if __name__ == "__main__":

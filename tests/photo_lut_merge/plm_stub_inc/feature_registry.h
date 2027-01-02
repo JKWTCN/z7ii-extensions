@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PLM_TEST_FEATURE_REGISTRY_H
+#define PLM_TEST_FEATURE_REGISTRY_H
+#define Z72_FEATURE_COUNT 2u
+#define Z72_MODULE_COUNT 6u
+#endif

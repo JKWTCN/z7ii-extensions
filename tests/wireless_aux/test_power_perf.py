@@ -32,6 +32,7 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 MTA_DIR = REPO_ROOT / "extensions" / "plugins" / "android_mta"
@@ -93,37 +94,19 @@ class TestPowerPerf(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="z72-gal-hold-") as tmp:
             work = Path(tmp)
-            # Patch service.c and menu.c so we invoke the real z72_browser_gallery.holds_wifi()
-            svc_src = (GALLERY_DIR / "service.c").read_text(encoding="utf-8")
-            svc_src = svc_src.replace(
-                "Z72_CARD_CALL(0x103dc539u,void,z72_u32)",
-                "mock_sleep_ms",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/browser_gallery/service.c",
+                work / "gallery_service_ut.c",
+                transforms=[
+                    ("Z72_CARD_CALL(0x103dc539u,void,z72_u32)", "mock_sleep_ms"),
+                    ("Z72_CARD_CALL(0x1062e59du,z72_u32,void)", "mock_main_now"),
+                    ("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr"),
+                    ("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait"),
+                    ("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait"),
+                ],
             )
-            svc_src = svc_src.replace(
-                "Z72_CARD_CALL(0x1062e59du,z72_u32,void)",
-                "mock_main_now",
-            )
-            svc_src = svc_src.replace(
-                "((void (*)(z72_u32 *))0x10361083u)",
-                "mock_ev_create",
-            )
-            svc_src = svc_src.replace(
-                "((void (*)(z72_u32 *,z72_u32))0x103610cdu)",
-                "mock_ev_set",
-            )
-            svc_src = svc_src.replace(
-                "((void (*)(z72_u32 *,z72_u32))0x103610d3u)",
-                "mock_ev_clr",
-            )
-            svc_src = svc_src.replace(
-                "((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)",
-                "mock_ev_wait",
-            )
-            svc_src = svc_src.replace(
-                "((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)",
-                "mock_ev_twait",
-            )
-            (work / "gallery_service_ut.c").write_text(svc_src, encoding="utf-8")
             (work / "wireless_offsets.h").write_text(
                 "#define Z72_AUX_GALLERY_CONTROL 0u\n"
                 "#define Z72_AUX_GALLERY_REQUEST 1u\n"
@@ -133,7 +116,7 @@ class TestPowerPerf(unittest.TestCase):
                 "#define Z72_AUX_GALLERY_UPLOAD 5u\n",
                 encoding="utf-8",
             )
-            (work / "card_read.h").write_text(
+            (work / "mock_card_read.h").write_text(
                 "#ifndef Z72_CARD_READ_H\n#define Z72_CARD_READ_H\n#include \"z72.h\"\n"
                 "static void *mock_card_call(z72_u32 a);\n"
                 "#define Z72_CARD_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_card_call(a))\n"
@@ -149,28 +132,40 @@ class TestPowerPerf(unittest.TestCase):
                 "static inline int valid_path(const char *p, int f) { (void)p;(void)f; return 1; }\n#endif\n",
                 encoding="utf-8",
             )
-            # Also patch task_wake.h copy in work so hardcoded addresses dispatch to mocks
-            tw_src = (CORE_DIR / "task_wake.h").read_text(encoding="utf-8")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait")
-            tw_src = tw_src.replace("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait")
-            tw_src = tw_src.replace("((void (*)(z72_u32))0x103dc539u)", "mock_sleep_ms")
-            (work / "task_wake.h").write_text(tw_src, encoding="utf-8")
-
-            # Also check auxiliary.c updates last_activity_tick in gallery_serve / gallery_body
-            aux_src = (GALLERY_DIR / "auxiliary.c").read_text(encoding="utf-8")
-            aux_src = aux_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_aux_call(a))",
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/network/tcp_send_storage.h",
+                work / "tcp_send_storage.h",
+                transforms=[('#include "card_read.h"', '#include "mock_card_read.h"')],
             )
-            aux_src = aux_src.replace(
-                "static u32 gallery_tick(void) { return *(const volatile u32 *)0xb1201de0u; }",
-                "static u32 gallery_tick(void) { return mock_aux_now; }",
+            # Wrap task_wake.h so hardcoded addresses dispatch to mocks
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    ("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr"),
+                    ("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait"),
+                    ("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait"),
+                    ("((void (*)(z72_u32))0x103dc539u)", "mock_sleep_ms"),
+                ],
             )
-            aux_src = re.sub(r'#embed\s+"[^"]+"', "0", aux_src)
-            (work / "gallery_aux_ut.c").write_text(aux_src, encoding="utf-8")
+            # Wrap auxiliary.c (strip #embed while preserving line count)
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/browser_gallery/auxiliary.c",
+                work / "gallery_aux_ut.c",
+                transforms=[
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_aux_call(a))",
+                    ),
+                    (
+                        "static u32 gallery_tick(void) { return *(const volatile u32 *)0xb1201de0u; }",
+                        "static u32 gallery_tick(void) { return mock_aux_now; }",
+                    ),
+                    lambda t: re.sub(r'#embed\s+"[^"]+"', "0", t),
+                ],
+            )
 
             # Check menu.c wires holds_wifi to gallery_holds_wifi (not gallery_enabled)
             menu_text = (GALLERY_DIR / "menu.c").read_text(encoding="utf-8")
@@ -182,7 +177,7 @@ class TestPowerPerf(unittest.TestCase):
 
             harness = r"""
 #include "z72_test.h"
-#include "card_read.h"
+#include "mock_card_read.h"
 #include "gallery.h"
 #include "dcim_index.h"
 #include "preview.h"
@@ -335,14 +330,15 @@ int main(void) {
     def test_06b_gallery_worker_zero_hz_and_buffer_cooldown(self) -> None:
         with tempfile.TemporaryDirectory(prefix="z72-gal-worker-") as tmp:
             work = Path(tmp)
-            svc_src = (GALLERY_DIR / "service.c").read_text(encoding="utf-8")
-            svc_src = svc_src.replace(
-                "for (;;) {",
-                "for (; harness_steps-- > 0; ) {",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/browser_gallery/service.c",
+                work / "gallery_service_ut.c",
+                transforms=[
+                    ("for (;;) {", "for (; harness_steps-- > 0; ) {"),
+                    ("Z72_CARD_CALL(0x103dc539u,void,z72_u32)", "mock_sleep_ms"),
+                    ("Z72_CARD_CALL(0x1062e59du,z72_u32,void)", "mock_main_now"),
+                ],
             )
-            svc_src = svc_src.replace("Z72_CARD_CALL(0x103dc539u,void,z72_u32)", "mock_sleep_ms")
-            svc_src = svc_src.replace("Z72_CARD_CALL(0x1062e59du,z72_u32,void)", "mock_main_now")
-            (work / "gallery_service_ut.c").write_text(svc_src, encoding="utf-8")
             (work / "wireless_offsets.h").write_text(
                 "#define Z72_AUX_GALLERY_CONTROL 0u\n"
                 "#define Z72_AUX_GALLERY_REQUEST 1u\n"
@@ -352,7 +348,7 @@ int main(void) {
                 "#define Z72_AUX_GALLERY_UPLOAD 5u\n",
                 encoding="utf-8",
             )
-            (work / "card_read.h").write_text(
+            (work / "mock_card_read.h").write_text(
                 "#ifndef Z72_CARD_READ_H\n#define Z72_CARD_READ_H\n#include \"z72.h\"\n"
                 "static void *mock_card_call(z72_u32 a);\n"
                 "#define Z72_CARD_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_card_call(a))\n"
@@ -368,18 +364,27 @@ int main(void) {
                 "static inline int valid_path(const char *p, int f) { (void)p;(void)f; return 1; }\n#endif\n",
                 encoding="utf-8",
             )
-            tw_src = (CORE_DIR / "task_wake.h").read_text(encoding="utf-8")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait")
-            tw_src = tw_src.replace("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait")
-            tw_src = tw_src.replace("((void (*)(z72_u32))0x103dc539u)", "mock_sleep_ms")
-            (work / "task_wake.h").write_text(tw_src, encoding="utf-8")
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/network/tcp_send_storage.h",
+                work / "tcp_send_storage.h",
+                transforms=[('#include "card_read.h"', '#include "mock_card_read.h"')],
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    ("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr"),
+                    ("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait"),
+                    ("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait"),
+                    ("((void (*)(z72_u32))0x103dc539u)", "mock_sleep_ms"),
+                ],
+            )
 
             harness = r"""
 #include "z72_test.h"
-#include "card_read.h"
+#include "mock_card_read.h"
 #include "gallery.h"
 #include "dcim_index.h"
 #include "preview.h"
@@ -557,19 +562,23 @@ int main(void) {
     def test_07_ftp_boot_ram_wifi_hold_and_backoff(self) -> None:
         with tempfile.TemporaryDirectory(prefix="z72-ftp-power-") as tmp:
             work = Path(tmp)
-            svc_src = (FTP_DIR / "service.c").read_text(encoding="utf-8")
-            svc_src = re.sub(
-                r"(static void ftp_worker\(void \*ignored\)\s*\{[^}]*?)for \(;;\) \{",
-                r"\1for (; harness_worker_steps-- > 0; ) {",
-                svc_src,
-                count=1,
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/ftp_upload/service.c",
+                work / "ftp_service_ut.c",
+                transforms=[
+                    lambda t: re.sub(
+                        r"(static void ftp_worker\(void \*ignored\)\s*\{[^}]*?)for \(;;\) \{",
+                        r"\1for (; harness_worker_steps-- > 0; ) {",
+                        t,
+                        count=1,
+                    ),
+                    (
+                        "#define FTP_CALL Z72_CARD_CALL",
+                        "#define FTP_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_ftp_call(a))",
+                    ),
+                    ("dcim_file_path(", "mock_dcim_file_path("),
+                ],
             )
-            svc_src = svc_src.replace(
-                "#define FTP_CALL Z72_CARD_CALL",
-                "#define FTP_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_ftp_call(a))",
-            )
-            svc_src = svc_src.replace("dcim_file_path(", "mock_dcim_file_path(")
-            (work / "ftp_service_ut.c").write_text(svc_src, encoding="utf-8")
             (work / "wireless_offsets.h").write_text(
                 "#define Z72_AUX_FTP_REQUEST 0u\n"
                 "#define Z72_AUX_FTP_RESULT 1u\n"
@@ -581,7 +590,7 @@ int main(void) {
                 "#define Z72_MODULE_COUNT 1u\n",
                 encoding="utf-8",
             )
-            (work / "card_read.h").write_text(
+            (work / "mock_card_read.h").write_text(
                 "#ifndef Z72_CARD_READ_H\n#define Z72_CARD_READ_H\n#include \"z72.h\"\n"
                 "static void *mock_ftp_call(z72_u32 a);\n"
                 "#define Z72_CARD_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_ftp_call(a))\n"
@@ -598,21 +607,30 @@ int main(void) {
                 "static inline int valid_path(const char *p, int f) { (void)p;(void)f; return 1; }\n#endif\n",
                 encoding="utf-8",
             )
-            tw_src = (CORE_DIR / "task_wake.h").read_text(encoding="utf-8")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait")
-            tw_src = tw_src.replace("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait")
-            tw_src = tw_src.replace("((void (*)(z72_u32))0x103dc539u)", "mock_ftp_sleep")
-            (work / "task_wake.h").write_text(tw_src, encoding="utf-8")
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/network/tcp_send_storage.h",
+                work / "tcp_send_storage.h",
+                transforms=[('#include "card_read.h"', '#include "mock_card_read.h"')],
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    ("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr"),
+                    ("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait"),
+                    ("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait"),
+                    ("((void (*)(z72_u32))0x103dc539u)", "mock_ftp_sleep"),
+                ],
+            )
 
             # Check menu.c after running the C service tests so we see runtime Red results too
             menu_text = (FTP_DIR / "menu.c").read_text(encoding="utf-8")
 
             harness = r"""
 #include "z72_test.h"
-#include "card_read.h"
+#include "mock_card_read.h"
 #include "ftp.h"
 #include "dcim_index.h"
 #include "work_buffer.h"
@@ -857,50 +875,65 @@ int main(void) {
         with tempfile.TemporaryDirectory(prefix="z72-aux-power-") as tmp:
             work = Path(tmp)
             # 1. wireless_aux.c
-            waux_src = (NET_DIR / "wireless_aux.c").read_text(encoding="utf-8")
-            waux_src = waux_src.replace(
-                "#define WORD(a) (*(volatile u32 *)(a))",
-                "#define WORD(a) (*mock_waux_word(a))",
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/network/wireless_aux.c",
+                work / "wireless_aux_ut.c",
+                transforms=[
+                    (
+                        "#define WORD(a) (*(volatile u32 *)(a))",
+                        "#define WORD(a) (*mock_waux_word(a))",
+                    ),
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_waux_call(a))",
+                    ),
+                    ("for (;;) {", "for (; waux_watch_steps-- > 0; ) {"),
+                ],
             )
-            waux_src = waux_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_waux_call(a))",
-            )
-            waux_src = waux_src.replace(
-                "for (;;) {",
-                "for (; waux_watch_steps-- > 0; ) {",
-            )
-            (work / "wireless_aux_ut.c").write_text(waux_src, encoding="utf-8")
 
-            # 2. browser_gallery/auxiliary.c (copy protocol.h to gal_protocol.h to avoid name clash with ftp protocol.h)
-            (work / "gal_protocol.h").write_text((GALLERY_DIR / "protocol.h").read_text(encoding="utf-8"), encoding="utf-8")
-            (work / "ftp_protocol.h").write_text((FTP_DIR / "protocol.h").read_text(encoding="utf-8"), encoding="utf-8")
+            # 2. Wrap both protocol.h files under distinct names to avoid header clash
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/browser_gallery/protocol.h",
+                work / "gal_protocol.h",
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/ftp_upload/protocol.h",
+                work / "ftp_protocol.h",
+            )
 
-            gal_src = (GALLERY_DIR / "auxiliary.c").read_text(encoding="utf-8")
-            gal_src = gal_src.replace('#include "protocol.h"', '#include "gal_protocol.h"')
-            gal_src = gal_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_gal_aux_call(a))",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/browser_gallery/auxiliary.c",
+                work / "gal_aux_ut.c",
+                transforms=[
+                    ('#include "protocol.h"', '#include "gal_protocol.h"'),
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_gal_aux_call(a))",
+                    ),
+                    (
+                        "static void gallery_task(u32 argument)\n{\n    (void)argument;\n    for (;;) {",
+                        "static void gallery_task(u32 argument)\n{\n    (void)argument;\n    for (; gal_task_steps-- > 0; ) {",
+                    ),
+                    lambda t: re.sub(r'#embed\s+"[^"]+"', "0", t),
+                ],
             )
-            gal_src = gal_src.replace(
-                "static void gallery_task(u32 argument)\n{\n    (void)argument;\n    for (;;) {",
-                "static void gallery_task(u32 argument)\n{\n    (void)argument;\n    for (; gal_task_steps-- > 0; ) {",
-            )
-            gal_src = re.sub(r'#embed\s+"[^"]+"', "0", gal_src)
-            (work / "gal_aux_ut.c").write_text(gal_src, encoding="utf-8")
 
             # 3. ftp_upload/auxiliary.c
-            ftp_src = (FTP_DIR / "auxiliary.c").read_text(encoding="utf-8")
-            ftp_src = ftp_src.replace('#include "protocol.h"', '#include "ftp_protocol.h"')
-            ftp_src = ftp_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_ftp_aux_call(a))",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/ftp_upload/auxiliary.c",
+                work / "ftp_aux_ut.c",
+                transforms=[
+                    ('#include "protocol.h"', '#include "ftp_protocol.h"'),
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_ftp_aux_call(a))",
+                    ),
+                    (
+                        "static void ftp_task(u32 argument)\n{\n    (void)argument;\n    for (;;) {",
+                        "static void ftp_task(u32 argument)\n{\n    (void)argument;\n    for (; ftp_task_steps-- > 0; ) {",
+                    ),
+                ],
             )
-            ftp_src = ftp_src.replace(
-                "static void ftp_task(u32 argument)\n{\n    (void)argument;\n    for (;;) {",
-                "static void ftp_task(u32 argument)\n{\n    (void)argument;\n    for (; ftp_task_steps-- > 0; ) {",
-            )
-            (work / "ftp_aux_ut.c").write_text(ftp_src, encoding="utf-8")
 
             harness = r"""
 #include "z72_test.h"
@@ -1157,48 +1190,50 @@ int main(void) {
             work = Path(tmp)
             bearssl = _extract_bearssl(work)
 
-            # Instrument slave_peer.h inline asm for host
-            sp_src = (REPO_ROOT / "extensions" / "sdk" / "abi" / "slave_peer.h").read_text(encoding="utf-8")
-            sp_src = re.sub(r'__asm__\s+volatile\([^;]+;', "(void)0;", sp_src)
-            (work / "slave_peer.h").write_text(sp_src, encoding="utf-8")
+            # Wrap slave_peer.h with ARM inline asm stripped
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/abi/slave_peer.h",
+                work / "slave_peer.h",
+                strip_asm=True,
+            )
 
-            # Patch send_slave.c to hook 48 MHz counter asm on host
-            ss_src = (MTA_DIR / "send_slave.c").read_text(encoding="utf-8")
-            ss_src = re.sub(
-                r'__asm__\s+volatile\("mrs[^;]+;',
-                "mode = 0x13u;",
-                ss_src,
+            # Wrap send_slave.c to hook 48 MHz counter asm on host
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_slave.c",
+                work / "send_slave_ut.c",
+                transforms=[
+                    lambda t: re.sub(r'__asm__\s+volatile\("mrs[^;]+;', "mode = 0x13u;", t),
+                    lambda t: re.sub(r'__asm__\s+volatile\("mrc[^;]+;', "midr = 0x4100c070u;", t),
+                    lambda t: re.sub(
+                        r'__asm__\s+volatile\("isb\\n\\tmrrc[^;]+;',
+                        "low = mock_slave_counter_48mhz; high = 0u; (void)high;",
+                        t,
+                    ),
+                ],
             )
-            ss_src = re.sub(
-                r'__asm__\s+volatile\("mrc[^;]+;',
-                "midr = 0x4100c070u;",
-                ss_src,
-            )
-            ss_src = re.sub(
-                r'__asm__\s+volatile\("isb\\n\\tmrrc[^;]+;',
-                "low = mock_slave_counter_48mhz; high = 0u; (void)high;",
-                ss_src,
-            )
-            (work / "send_slave_ut.c").write_text(ss_src, encoding="utf-8")
 
-            # Patch send_record.c to count br_sslrec_out_gcm_vtable.init calls and allow host pull_plaintext
-            sr_src = (MTA_DIR / "send_record.c").read_text(encoding="utf-8")
-            sr_src = sr_src.replace(
-                "br_sslrec_out_gcm_vtable.init(",
-                "(++mock_gcm_init_calls, br_sslrec_out_gcm_vtable.init)(",
+            # Wrap send_record.c to count br_sslrec_out_gcm_vtable.init calls and allow host pull_plaintext
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_record.c",
+                work / "send_record_ut.c",
+                transforms=[
+                    (
+                        "br_sslrec_out_gcm_vtable.init(",
+                        "(++mock_gcm_init_calls, br_sslrec_out_gcm_vtable.init)(",
+                    ),
+                    # On host, map source_alias directly from our test buffer (bypass hardcoded 0x41600000 check)
+                    (
+                        "source<MTA_TLS_MASTER_ALIAS+(MTA_TLS_MASTER_SHARED-MTA_TLS_MASTER_RAM) ||\n"
+                        "        source>MTA_TLS_MASTER_ALIAS+(MTA_TLS_MASTER_LIMIT-MTA_TLS_MASTER_RAM)-span",
+                        "0\n        /* host test buffer */",
+                    ),
+                    # Rename memcpy/memset in send_record.c to avoid colliding with CRT shims
+                    ("void *memcpy(", "static void *sr_memcpy("),
+                    ("void __aeabi_memcpy(", "static void sr_aeabi_memcpy("),
+                    ("void *memset(", "static void *sr_memset("),
+                    ("(void)memcpy(", "(void)sr_memcpy("),
+                ],
             )
-            # On host, map source_alias directly from our test buffer (bypass hardcoded 0x41600000 check)
-            sr_src = sr_src.replace(
-                "source<MTA_TLS_MASTER_ALIAS+(MTA_TLS_MASTER_SHARED-MTA_TLS_MASTER_RAM) ||\n"
-                "        source>MTA_TLS_MASTER_ALIAS+(MTA_TLS_MASTER_LIMIT-MTA_TLS_MASTER_RAM)-span",
-                "0",
-            )
-            # Rename memcpy/memset in send_record.c to avoid colliding with CRT shims
-            sr_src = sr_src.replace("void *memcpy(", "static void *sr_memcpy(")
-            sr_src = sr_src.replace("void __aeabi_memcpy(", "static void sr_aeabi_memcpy(")
-            sr_src = sr_src.replace("void *memset(", "static void *sr_memset(")
-            sr_src = sr_src.replace("(void)memcpy(", "(void)sr_memcpy(")
-            (work / "send_record_ut.c").write_text(sr_src, encoding="utf-8")
 
             harness = r"""
 #include "z72_test.h"
@@ -1306,39 +1341,51 @@ int main(void) {
     def test_09b_mta_peer_doorbell_and_main_control_zero_hz(self) -> None:
         with tempfile.TemporaryDirectory(prefix="z72-mta-peer-") as tmp:
             work = Path(tmp)
-            # 1. Patch slave_peer.h for host
-            sp_src = (REPO_ROOT / "extensions" / "sdk" / "abi" / "slave_peer.h").read_text(encoding="utf-8")
-            sp_src = re.sub(r'__asm__\s+volatile\([^;]+;', "(void)0;", sp_src)
-            sp_src = sp_src.replace(
-                "((int (*)(uint32_t,uint32_t,uint32_t,const void *))0x10388667u)",
-                "mock_slave_doorbell",
+            # 1. Wrap slave_peer.h for host
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/abi/slave_peer.h",
+                work / "slave_peer.h",
+                strip_asm=True,
+                transforms=[
+                    (
+                        "((int (*)(uint32_t,uint32_t,uint32_t,const void *))0x10388667u)",
+                        "mock_slave_doorbell",
+                    ),
+                ],
             )
-            (work / "slave_peer.h").write_text(sp_src, encoding="utf-8")
 
-            # 2. Patch send_peer.c for host
-            peer_src = (MTA_DIR / "send_peer.c").read_text(encoding="utf-8")
-            peer_src = peer_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_peer_call(a))",
+            # 2. Wrap send_peer.c for host
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_peer.c",
+                work / "send_peer_ut.c",
+                transforms=[
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_peer_call(a))",
+                    ),
+                    (
+                        "source<MTA_TLS_MASTER_SHARED || source>MTA_TLS_MASTER_LIMIT-sizeof(slot->data)",
+                        "0",
+                    ),
+                ],
             )
-            peer_src = peer_src.replace(
-                "source<MTA_TLS_MASTER_SHARED || source>MTA_TLS_MASTER_LIMIT-sizeof(slot->data)",
-                "0",
-            )
-            (work / "send_peer_ut.c").write_text(peer_src, encoding="utf-8")
 
-            # 3. Patch send_main.c for control() 0 Hz test
-            main_src = (MTA_DIR / "send_main.c").read_text(encoding="utf-8")
-            main_src = main_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_main_ctrl_call(a))",
+            # 3. Wrap send_main.c for control() 0 Hz test
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_main.c",
+                work / "send_main_ctrl_ut.c",
+                strip_asm=True,
+                transforms=[
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_main_ctrl_call(a))",
+                    ),
+                    (
+                        "static void control(void *argument)\n{\n    (void)argument;\n    for (;;) {",
+                        "static void control(void *argument)\n{\n    (void)argument;\n    for (; ctrl_steps-- > 0; ) {",
+                    ),
+                ],
             )
-            main_src = main_src.replace(
-                "static void control(void *argument)\n{\n    (void)argument;\n    for (;;) {",
-                "static void control(void *argument)\n{\n    (void)argument;\n    for (; ctrl_steps-- > 0; ) {",
-            )
-            main_src = main_src.replace('__asm__ volatile("dsb sy" ::: "memory");', "(void)0;")
-            (work / "send_main_ctrl_ut.c").write_text(main_src, encoding="utf-8")
             (work / "wireless_offsets.h").write_text(
                 "#define Z72_AUX_MTA_SENDER_SCAN_START 0u\n"
                 "#define Z72_AUX_MTA_SENDER_REQUEST 1u\n"
@@ -1346,14 +1393,18 @@ int main(void) {
                 "#define Z72_AUX_MTA_SENDER_DATA 3u\n",
                 encoding="utf-8",
             )
-            tw_src = (CORE_DIR / "task_wake.h").read_text(encoding="utf-8")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr")
-            tw_src = tw_src.replace("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait")
-            tw_src = tw_src.replace("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait")
-            tw_src = tw_src.replace("((void (*)(z72_u32))0x103dc539u)", "mock_ctrl_pause")
-            (work / "task_wake.h").write_text(tw_src, encoding="utf-8")
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    ("((void (*)(z72_u32 *))0x10361083u)", "mock_ev_create"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610cdu)", "mock_ev_set"),
+                    ("((void (*)(z72_u32 *,z72_u32))0x103610d3u)", "mock_ev_clr"),
+                    ("((void (*)(z72_u32 *,z72_u32,z72_u32 *))0x103610dbu)", "mock_ev_wait"),
+                    ("((int (*)(z72_u32 *,z72_u32,z72_u32 *,z72_u32))0x10361117u)", "mock_ev_twait"),
+                    ("((void (*)(z72_u32))0x103dc539u)", "mock_ctrl_pause"),
+                ],
+            )
 
             harness = r"""
 #include "z72_test.h"

@@ -179,11 +179,14 @@ z72_u32 z72_face_area(z72_u32 focus, unsigned subject)
     (void)mock_prop_read(bank ? 0xc3cu : 0x58bu);
     return area;
 }
+static int g_use_roi_override;
+static struct z72_subject_af_roi g_face_roi_override;
 const unsigned char *z72_face_input(z72_u32 job, z72_u32 focus, z72_u32 area,
                                     struct z72_subject_af_roi *roi, z72_u32 *height)
 {
     (void)job; (void)focus; (void)area;
-    *roi = (struct z72_subject_af_roi){0u, 0u, Z72_SUBJECT_AF_WIDTH, Z72_SUBJECT_AF_HEIGHT};
+    *roi = g_use_roi_override ? g_face_roi_override
+        : (struct z72_subject_af_roi){0u, 0u, Z72_SUBJECT_AF_WIDTH, Z72_SUBJECT_AF_HEIGHT};
     *height = Z72_SUBJECT_AF_HEIGHT;
     return g_input_image;
 }
@@ -205,6 +208,8 @@ int z72_subject_af_start_task(struct z72_subject_af_task *t, unsigned a, void (*
     t->started = 1;
     return 1;
 }
+static int g_peer_infer_rc = 1;
+static z72_u32 g_peer_hit_x = 192u, g_peer_hit_y = 128u;
 int z72_pet_af_peer_infer(const unsigned char *frame, const struct z72_subject_af_roi *roi,
                           uint32_t epoch, uint32_t mode, int (*is_cur)(uint32_t),
                           struct z72_subject_af_hit *hit)
@@ -215,7 +220,12 @@ int z72_pet_af_peer_infer(const unsigned char *frame, const struct z72_subject_a
     for (int i = 0; i < g_peer_poll_iters; ++i) {
         if (!is_cur(epoch)) return -1;
     }
-    *hit = (struct z72_subject_af_hit){32768u, 32768u, 6827u, 10240u};
+    if (!g_peer_infer_rc) return 0;
+    *hit = (struct z72_subject_af_hit){
+        (uint16_t)(((g_peer_hit_x << 16) + 192u) / Z72_SUBJECT_AF_WIDTH),
+        (uint16_t)(((g_peer_hit_y << 16) + 128u) / Z72_SUBJECT_AF_HEIGHT),
+        6827u, 10240u
+    };
     return 1;
 }
 void z72_pet_af_peer_timing(struct z72_diagnostic_log *l) { (void)l; }
@@ -317,6 +327,36 @@ Z72_TEST(test_5b_pet_worker_zero_hz_and_wake)
     Z72_ASSERT_EQ(z72_mock_rtos.sleep_calls, 0u);
     Z72_ASSERT_GE(z72_mock_rtos.event_set_calls, 1u);
     Z72_ASSERT_EQ(g_peer_infer_calls, 1);
+
+    /* Confirmed EMA smoothing (L125-137) and single-frame miss grace (L140-141). */
+    reset_pet_state();
+    recent.valid = 1;
+    recent.confirmed = 0;
+    recent.box = (struct z72_subject_af_box){192u, 128u, 40u, 40u};
+    recent.sample = (struct pet_sample){
+        .roi = {0u, 0u, Z72_SUBJECT_AF_WIDTH, Z72_SUBJECT_AF_HEIGHT},
+        .epoch = g_pet_mode_epoch, .focus = 2u, .area = 6u, .tick = 1000u, .height = Z72_SUBJECT_AF_HEIGHT
+    };
+    g_peer_hit_x = 198u; g_peer_hit_y = 132u;
+    static _Alignas(4) unsigned char job[0x200];
+    static _Alignas(4) z72_u32 hdr[4] = {0, 0x200u, 0, 0};
+    memset(job, 0, sizeof(job));
+    *(z72_u32 *)(job + 0x0cu) = (z72_u32)(uintptr_t)hdr;
+    g_input_image = g_img0;
+    z72_mock_rtos.now_ms = 1020u;
+    supplement((z72_u32)(uintptr_t)job, 2u, 6u);
+    g_worker_max_waits = 1;
+    worker(NULL);
+    Z72_ASSERT_EQ(recent.confirmed, 1);
+
+    /* Trigger single-frame miss grace by returning no peer hit. */
+    g_peer_infer_rc = 0;
+    z72_mock_rtos.now_ms = 1050u;
+    supplement((z72_u32)(uintptr_t)job, 2u, 6u);
+    g_worker_max_waits = 1;
+    worker(NULL);
+    Z72_ASSERT_EQ(recent.confirmed, 1);
+    g_peer_infer_rc = 1;
 }
 
 /* ---- Item 5b-2: snapshot_current() must NOT call 0x1063c7d5 property DB during Slave wait ---- */
@@ -381,6 +421,28 @@ Z72_TEST(test_7b_pet_supplement_unlocks_and_cached_crop)
     Z72_ASSERT_EQ(g_face_write_calls, 1u);
     Z72_ASSERT_EQ(g_face_write_x, (unsigned)ref_match.x);
     Z72_ASSERT_EQ(g_face_write_y, (unsigned)ref_match.y);
+
+    /* Flat image triggers skip_track (L211). */
+    static _Alignas(4) unsigned char flat_img[Z72_SUBJECT_AF_WIDTH * Z72_SUBJECT_AF_HEIGHT];
+    memset(flat_img, 100, sizeof(flat_img));
+    memset(job, 0, sizeof(job));
+    *(z72_u32 *)(job + 0x0cu) = (z72_u32)(uintptr_t)hdr;
+    g_input_image = flat_img;
+    z72_mock_rtos.now_ms = 1040u;
+    supplement((z72_u32)(uintptr_t)job, 2u, 6u);
+    Z72_ASSERT_EQ(skip_track, 1u);
+
+    /* Out-of-bounds match relative to ROI triggers skip_bounds (L216). */
+    memset(job, 0, sizeof(job));
+    *(z72_u32 *)(job + 0x0cu) = (z72_u32)(uintptr_t)hdr;
+    g_input_image = g_img1;
+    g_face_roi_override = (struct z72_subject_af_roi){0u, 0u, 10u, 10u};
+    recent.sample.roi = g_face_roi_override;
+    g_use_roi_override = 1;
+    z72_mock_rtos.now_ms = 1060u;
+    supplement((z72_u32)(uintptr_t)job, 2u, 6u);
+    g_use_roi_override = 0;
+    Z72_ASSERT_GE(skip_bounds, 1u);
 }
 
 int main(void)
@@ -533,9 +595,40 @@ Z72_TEST(test_7c_people_apply_locate_unlocks_and_cached_crop)
     Z72_ASSERT_EQ(g_face_write_y, (unsigned)ref_match.y);
 }
 
+Z72_TEST(test_people_localize_and_portrait_refresh)
+{
+    static _Alignas(4) unsigned char dark_img[FACE_IMAGE_WIDTH * FACE_IMAGE_HEIGHT];
+    for (unsigned y = 0; y < FACE_IMAGE_HEIGHT; ++y) {
+        for (unsigned x = 0; x < FACE_IMAGE_WIDTH; ++x) {
+            dark_img[y * FACE_IMAGE_WIDTH + x] = (unsigned char)((x + y) & 31u);
+        }
+    }
+    z72_mock_rtos_reset();
+    z72_mock_rtos.now_ms = 1000u;
+    memset(&search, 0, sizeof(search));
+    memset(&detail, 0, sizeof(detail));
+    generation = 1u;
+    local_busy = 0u;
+
+    struct people_result next;
+    memset(&next, 0, sizeof(next));
+    next.sample = (struct people_sample){
+        .box = {192u, 128u, 40u, 40u, 0},
+        .roi = {0u, 0u, FACE_IMAGE_WIDTH, FACE_IMAGE_HEIGHT},
+        .known_x = -1, .known_y = -1,
+        .epoch = 3u, .focus = 2u, .area = Z72_SUBJECT_AF_WIDE,
+        .tick = 1000u, .is_face = 1u, .generation = 1u, .height = FACE_IMAGE_HEIGHT,
+    };
+    /* Exercise portrait_refresh with dark scene (gain != 256 -> portrait_curve) and localize (is_face=1 -> eye_try). */
+    portrait_refresh(&detail, &next, dark_img);
+    Z72_ASSERT_EQ(local_busy, 0u);
+    (void)localize(&detail, &next, dark_img, 0);
+}
+
 int main(void)
 {
     Z72_RUN(test_7c_people_apply_locate_unlocks_and_cached_crop);
+    Z72_RUN(test_people_localize_and_portrait_refresh);
     return Z72_TEST_SUMMARY();
 }
 """
@@ -543,57 +636,69 @@ int main(void)
 
 class TestPetAndPeopleRuntime(unittest.TestCase):
     def test_item5b_and_7b_pet_runtime(self) -> None:
+        import z72_host_harness
+
         toolchain = run_tests.detect_host_toolchain(default_arch="i686")
         with tempfile.TemporaryDirectory(prefix="z72-pet-rt-") as tmp:
             work = Path(tmp)
-            (work / "task_wake.h").write_text(TASK_WAKE_MOCK_H, encoding="utf-8")
-            # Override subject_af.h tick inline cleanly.
-            saf_h = (REPO_ROOT / "extensions/sdk/core/subject_af.h").read_text(encoding="utf-8")
-            saf_h = saf_h.replace(
-                "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }",
-                "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))harness_call(0x1062e59du))(); }",
-                1,
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    (addr, f"harness_call({addr})")
+                    for addr in (
+                        "0x10361083u", "0x103610cdu", "0x103610dbu",
+                        "0x10361117u", "0x103610d3u", "0x103dc539u",
+                    )
+                ],
             )
-            (work / "subject_af.h").write_text(saf_h, encoding="utf-8")
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/subject_af.h",
+                work / "subject_af.h",
+                transforms=[(
+                    "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }",
+                    "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))harness_call(0x1062e59du))(); }",
+                )],
+            )
 
-            pet_src = (REPO_ROOT / "extensions/plugins/pet_af/pet.c").read_text(encoding="utf-8")
-            pet_src = pet_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))",
-                1,
+            def _pet_extra(text: str) -> str:
+                extra = []
+                if re.search(r"\bworker_wake\b", text):
+                    extra.append("worker_wake.event = 0;")
+                if re.search(r"\bstatic\s+struct\s+z72_task_wake\s+wake\b", text):
+                    extra.append("wake.event = 0;")
+                return (
+                    text
+                    + "#undef subject_patch_track_in\n"
+                    + "static void harness_reset_pet_extra(void) { " + " ".join(extra) + " }\n"
+                )
+
+            def _wrap_pet_track(text: str) -> str:
+                return text.replace(
+                    '#include "subject_af_match.h"',
+                    '#include "subject_af_match.h"\n'
+                    'static int pet_track_wrap(const struct subject_plane *frame,const struct subject_patch *patch,'
+                    ' const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)'
+                    ' { harness_on_pet_track(harness_get_pet_lock(), frame);'
+                    ' return subject_patch_track_in(frame, patch, anchor, vx, vy, radius, best); }'
+                    ' \n#define subject_patch_track_in pet_track_wrap',
+                    1,
+                )
+
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/pet_af/pet.c",
+                work / "pet_under_test.c",
+                transforms=[
+                    ("#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))"),
+                    ("#define WORD(a) (*(volatile u32 *)(a))", "#define WORD(a) (*harness_word(a))"),
+                    (
+                        "static void worker(void *unused)\n{\n    (void)unused;\n    for (;;) {",
+                        "static void worker(void *unused)\n{\n    (void)unused;\n    for (; !g_worker_stop;) {",
+                    ),
+                    _wrap_pet_track,
+                    _pet_extra,
+                ],
             )
-            pet_src = pet_src.replace(
-                "#define WORD(a) (*(volatile u32 *)(a))",
-                "#define WORD(a) (*harness_word(a))",
-                1,
-            )
-            pet_src = re.sub(
-                r"static void worker\(void \*unused\)\r?\n\{\r?\n    \(void\)unused;\r?\n    for \(;;\) \{",
-                "static void worker(void *unused)\n{\n    (void)unused;\n    for (; !g_worker_stop;) {",
-                pet_src,
-                count=1,
-            )
-            # Wrap subject_patch_track_in to observe result_lock & plane pointer.
-            pet_src = pet_src.replace(
-                '#include "subject_af_match.h"',
-                '#include "subject_af_match.h"\n'
-                'static int pet_track_wrap(const struct subject_plane *frame,const struct subject_patch *patch,\n'
-                '    const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)\n'
-                '{\n'
-                '    harness_on_pet_track(harness_get_pet_lock(), frame);\n'
-                '    return subject_patch_track_in(frame, patch, anchor, vx, vy, radius, best);\n'
-                '}\n'
-                '#define subject_patch_track_in pet_track_wrap',
-                1,
-            )
-            pet_src += "\n#undef subject_patch_track_in\n"
-            extra = []
-            if re.search(r"\bworker_wake\b", pet_src):
-                extra.append("    worker_wake.event = 0;")
-            if re.search(r"\bstatic\s+struct\s+z72_task_wake\s+wake\b", pet_src):
-                extra.append("    wake.event = 0;")
-            pet_src += "\nstatic void harness_reset_pet_extra(void)\n{\n" + "\n".join(extra) + "\n}\n"
-            (work / "pet_under_test.c").write_text(pet_src, encoding="utf-8")
 
             harness_file = work / "test_pet_rt_gen.c"
             harness_file.write_text(
@@ -611,47 +716,42 @@ class TestPetAndPeopleRuntime(unittest.TestCase):
             self.assertTrue(ok, f"pet_af runtime test failed:\n{out}")
 
     def test_item7c_people_runtime(self) -> None:
+        import z72_host_harness
+
         toolchain = run_tests.detect_host_toolchain(default_arch="i686")
         with tempfile.TemporaryDirectory(prefix="z72-people-rt-") as tmp:
             work = Path(tmp)
-            saf_h = (REPO_ROOT / "extensions/sdk/core/subject_af.h").read_text(encoding="utf-8")
-            saf_h = saf_h.replace(
-                "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }",
-                "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))harness_call(0x1062e59du))(); }",
-                1,
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/subject_af.h",
+                work / "subject_af.h",
+                transforms=[(
+                    "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }",
+                    "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))harness_call(0x1062e59du))(); }",
+                )],
             )
-            (work / "subject_af.h").write_text(saf_h, encoding="utf-8")
 
-            ppl_src = (REPO_ROOT / "extensions/plugins/people_af/people.c").read_text(encoding="utf-8")
-            ppl_src = ppl_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))",
-                1,
+            def _wrap_people_track(text: str) -> str:
+                return text.replace(
+                    '#include "subject_af_match.h"',
+                    '#include "subject_af_match.h"\n'
+                    'static int people_track_wrap(const struct subject_plane *frame,const struct subject_patch *patch,'
+                    ' const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)'
+                    ' { harness_on_people_track(harness_get_people_busy(), frame);'
+                    ' return subject_patch_track_in(frame, patch, anchor, vx, vy, radius, best); }'
+                    ' \n#define subject_patch_track_in people_track_wrap',
+                    1,
+                ) + "#undef subject_patch_track_in\n"
+
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/people_af/people.c",
+                work / "people_under_test.c",
+                transforms=[
+                    ("#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))"),
+                    ("#define WORD(a) (*(volatile u32 *)(a))", "#define WORD(a) (*harness_word(a))"),
+                    ("#define BYTE(a) (*(const volatile unsigned char *)(a))", "#define BYTE(a) (*harness_byte(a))"),
+                    _wrap_people_track,
+                ],
             )
-            ppl_src = ppl_src.replace(
-                "#define WORD(a) (*(volatile u32 *)(a))",
-                "#define WORD(a) (*harness_word(a))",
-                1,
-            )
-            ppl_src = ppl_src.replace(
-                "#define BYTE(a) (*(const volatile unsigned char *)(a))",
-                "#define BYTE(a) (*harness_byte(a))",
-                1,
-            )
-            ppl_src = ppl_src.replace(
-                '#include "subject_af_match.h"',
-                '#include "subject_af_match.h"\n'
-                'static int people_track_wrap(const struct subject_plane *frame,const struct subject_patch *patch,\n'
-                '    const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)\n'
-                '{\n'
-                '    harness_on_people_track(harness_get_people_busy(), frame);\n'
-                '    return subject_patch_track_in(frame, patch, anchor, vx, vy, radius, best);\n'
-                '}\n'
-                '#define subject_patch_track_in people_track_wrap',
-                1,
-            )
-            ppl_src += "\n#undef subject_patch_track_in\n"
-            (work / "people_under_test.c").write_text(ppl_src, encoding="utf-8")
 
             harness_file = work / "test_people_rt_gen.c"
             harness_file.write_text(

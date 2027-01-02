@@ -24,30 +24,29 @@ import vp_host_util  # noqa: E402
 
 class TestMovieNlog(unittest.TestCase):
     def test_movie_nlog_host_suite(self) -> None:
-        capture_src = (
-            vp_host_util.REPO_ROOT / "extensions/plugins/movie_nlog/capture.c"
-        ).read_text(encoding="utf-8")
-        capture_src = vp_host_util.rewrite_naked_functions(
-            capture_src, ("side_cadence_call", "update_call")
-        )
-        capture_src = (
-            capture_src.replace(
+        capture_transforms = [
+            lambda s: vp_host_util.rewrite_naked_functions(s, ("side_cadence_call", "update_call")),
+            (
+                '#include "completion.h"',
+                '#include "test_stub_nlog_completion.h"',
+            ),
+            (
                 "#define WORD(a) (*(volatile u32 *)(a))",
                 "#define WORD(a) (*(volatile u32 *)harness_mem((u32)(a)))",
-            )
-            .replace(
+            ),
+            (
                 "#define HALF(a) (*(volatile unsigned short *)(a))",
                 "#define HALF(a) (*(volatile unsigned short *)harness_mem((u32)(a)))",
-            )
-            .replace(
+            ),
+            (
                 "#define BYTE(a) (*(volatile unsigned char *)(a))",
                 "#define BYTE(a) (*(volatile unsigned char *)harness_mem((u32)(a)))",
-            )
-            .replace(
+            ),
+            (
                 "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
                 "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))",
-            )
-        )
+            ),
+        ]
 
         # In pcm.h, relax the hardcoded physical RAM window check ONLY for host heap pointers
         # (preserving every other invariant: pool size/slot count/alignment/bounds!).
@@ -62,17 +61,24 @@ class TestMovieNlog(unittest.TestCase):
             ("for (;;)", "for (; !worker_stop;)"),
         ]
 
+        wrapped = [
+            vp_host_util.WrappedFileSpec(
+                "extensions/plugins/movie_nlog/capture.c",
+                "nlog_capture_under_test.c",
+                transforms=capture_transforms,
+            ),
+            vp_host_util.WrappedFileSpec("extensions/plugins/movie_nlog/lossless.h", "lossless.h"),
+            vp_host_util.WrappedFileSpec("extensions/plugins/movie_nlog/pcm.h", "pcm.h", transforms=pcm_replacements),
+            vp_host_util.WrappedFileSpec("extensions/plugins/movie_nlog/record.h", "record.h", transforms=record_replacements),
+            vp_host_util.WrappedFileSpec("extensions/plugins/movie_nlog/controls.h", "controls.h"),
+            vp_host_util.WrappedFileSpec("extensions/plugins/movie_nlog/status_icons.h", "status_icons.h"),
+        ]
+
         ok, out = vp_host_util.run_plugin_harness(
-            files_to_copy={
-                "extensions/plugins/movie_nlog/lossless.h": ("lossless.h", []),
-                "extensions/plugins/movie_nlog/pcm.h": ("pcm.h", pcm_replacements),
-                "extensions/plugins/movie_nlog/record.h": ("record.h", record_replacements),
-                "extensions/plugins/movie_nlog/controls.h": ("controls.h", []),
-                "extensions/plugins/movie_nlog/status_icons.h": ("status_icons.h", []),
-            },
+            files_to_copy={},
+            wrapped_files=wrapped,
             extra_headers={
-                "nlog_capture_under_test.c": capture_src,
-                "completion.h": "/* mocked by nlog_harness.c */\n",
+                "test_stub_nlog_completion.h": "/* mocked by nlog_harness.c */\n",
             },
             harness_path=HERE / "nlog_harness.c",
             extra_srcs=("extensions/sdk/movie/movie_capture.c",),

@@ -7,50 +7,31 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
-import tempfile
 import unittest
 
-TESTS_DIR = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
+TESTS_DIR = HERE.parent
 REPO_ROOT = TESTS_DIR.parent
-if str(TESTS_DIR) not in sys.path:
-    sys.path.insert(0, str(TESTS_DIR))
+for _p in (str(TESTS_DIR), str(HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-import run_tests  # noqa: E402
-import z72_test_arm  # noqa: E402
-
-
-def _run_host_c(code: str, tmp: Path, name: str, *, include_dirs=(), defines=(), flags=()) -> tuple[bool, str]:
-    toolchain = run_tests.detect_host_toolchain(default_arch="i686")
-    src = tmp / f"{name}.c"
-    header = []
-    for d in include_dirs:
-        header.append(f"/* z72-test: include={d} */")
-    for df in defines:
-        header.append(f"/* z72-test: define={df} */")
-    for fl in flags:
-        header.append(f"/* z72-test: flags={fl} */")
-    src.write_text("\n".join(header) + "\n" + code, encoding="utf-8")
-    shim_cache = run_tests.WindowsUcrtShimCache(toolchain, tmp) if toolchain.kind == "llvm-ucrt" else None
-    ok, _dt, out = run_tests.run_c_test(src, toolchain, shim_cache, tmp, timeout=30, arch_override="i686")
-    return ok, out
+import plm_host_util  # noqa: E402
 
 
 class TestPixelMerge(unittest.TestCase):
     def test_3_post_slave_jpeg_buffer_overlap_and_sizing(self) -> None:
         """Item 3: merge_write() must reserve Core 1's trailing post_right_data() bytes during post_jpeg_strip()."""
-        post_src = (REPO_ROOT / "extensions/plugins/pixel_merge/post_slave.c").read_text(encoding="utf-8")
         output_src = (REPO_ROOT / "extensions/plugins/pixel_merge/output.c").read_text(encoding="utf-8")
+        m_enc = re.search(r"\.encoded_bytes\s*=\s*jpeg\s*\?\s*([^:}]+):\s*0", output_src)
+        self.assertIsNotNone(m_enc, "Could not locate .encoded_bytes sizing in pixel_merge/output.c")
+        enc_expr = m_enc.group(1).strip()
 
-        # Prepare post_slave.c for host execution by stubbing Slave-only headers/barriers.
-        with tempfile.TemporaryDirectory(prefix="z72-post-slave-") as td:
-            tmp = Path(td)
-            # Create stub headers in tmp (prepended to -I) for slave_peer.h, post_window.h, post_parallel.h
-            (tmp / "post_window.h").write_text(
-                "static inline unsigned char *merge_window_map(uint32_t a, unsigned b) { (void)a; (void)b; return 0; }\n",
-                encoding="utf-8",
-            )
-            (tmp / "post_parallel.h").write_text(
-                """
+        stubs = {
+            "test_stub_post_window.h": (
+                "static inline unsigned char *merge_window_map(uint32_t a, unsigned b) { (void)a; (void)b; return 0; }\n"
+            ),
+            "test_stub_post_parallel.h": """
 enum { POST_CORES = 2 };
 static int post_helper[2];
 static struct { unsigned helped; } post_job;
@@ -61,25 +42,27 @@ static inline void post_parallel(void (*run)(unsigned, unsigned), unsigned count
     for (unsigned i = 0; i < count; ++i) run(i, i & 1u);
 }
 """,
-                encoding="utf-8",
-            )
-            (tmp / "slave_peer.h").write_text(
-                """
+            "test_stub_slave_peer.h": """
 #include <stdint.h>
 static inline void z72_slave_peer_clean(const volatile void *d, uint32_t b) { (void)d; (void)b; }
 static inline void z72_slave_peer_invalidate(const volatile void *d, uint32_t b) { (void)d; (void)b; }
 static inline void z72_slave_peer_clean_invalidate(const volatile void *d, uint32_t b) { (void)d; (void)b; }
 """,
-                encoding="utf-8",
-            )
-            (tmp / "post_slave_under_test.c").write_text(post_src, encoding="utf-8")
+        }
 
-            # Also check output.c encoded_bytes formula matches worst reservation!
-            m_enc = re.search(r"\.encoded_bytes\s*=\s*jpeg\s*\?\s*([^:}]+):\s*0", output_src)
-            self.assertIsNotNone(m_enc, "Could not locate .encoded_bytes sizing in pixel_merge/output.c")
-            enc_expr = m_enc.group(1).strip()
+        wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/pixel_merge/post_slave.c",
+                "post_slave_under_test.c",
+                transforms=[
+                    ('#include "post_window.h"', '#include "test_stub_post_window.h"'),
+                    ('#include "slave_peer.h"', '#include "test_stub_slave_peer.h"'),
+                    ('#include "post_parallel.h"', '#include "test_stub_post_parallel.h"'),
+                ],
+            ),
+        ]
 
-            harness = f"""
+        harness = f"""
 #include "z72_test.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -94,17 +77,13 @@ static unsigned output_c_encoded_bytes(unsigned width) {{
 }}
 
 Z72_TEST(test_merge_write_cannot_overwrite_right_half_during_strip) {{
-    /* Simulate scale=1 (width=MERGE_WIDTH=8256) with a tight encoded buffer where Core 0
-     * has already written near encoded_bytes - worst and tries to flush across into post_right_data(). */
     const unsigned width = MERGE_WIDTH;
     const unsigned worst = ((width >> 5) * MERGE_JPEG_RAW_MCU_MAX + 63u) & ~63u;
     const unsigned enc_bytes = output_c_encoded_bytes(width);
 
-    /* Verify output.c sizes encoded_bytes to hold full row worst-case PLUS Core 1's raw right buffer! */
     const unsigned full_row_worst = (width >> 4) * MERGE_JPEG_MCU_MAX + MERGE_JPEG_BUFFER;
     Z72_CHECK(enc_bytes >= full_row_worst + worst);
 
-    /* Allocate a minimal merge_post_buffer with format_bytes + encoded_bytes. */
     struct merge_post_config cfg = {{0}};
     cfg.scale = 1;
     cfg.format = MERGE_JPEG;
@@ -123,7 +102,6 @@ Z72_TEST(test_merge_write_cannot_overwrite_right_half_during_strip) {{
     post.jpeg->width = width;
     post.jpeg->rows = MERGE_JPEG_ROWS - 1;
     post.jpeg->used = 0;
-    /* Initialize Huffman/quant tables so post_jpeg_strip encodes real MCUs */
     for (unsigned t = 0; t < 2; ++t) {{
         for (unsigned k = 0; k < 64; ++k) post.jpeg->reciprocal[t][k] = 65536u;
         for (unsigned s = 0; s < 256; ++s) {{
@@ -140,28 +118,20 @@ Z72_TEST(test_merge_write_cannot_overwrite_right_half_during_strip) {{
     strip.stride = width * 3u;
     strip.rows = 1;
 
-    /* Fill Core 1's trailing post_right_data() region with sentinel bytes 0xA5. */
     unsigned char *right_buf = post_right_data();
     memset(right_buf, 0xA5, worst);
 
-    /* Position post.encoded only 64 bytes below post_right_data() so Core 0's left-half flush
-     * in post_jpeg_strip() MUST hit the boundary and fail cleanly instead of overwriting Core 1's buffer! */
     post.encoded = enc_bytes - worst - 64u;
-    /* Fill strip.band with varied data so left half produces > 64 bytes and triggers merge_jpeg_flush! */
     for (unsigned i = 0; i < width * 3u; ++i) strip.band[i] = (unsigned short)(((i * 73u) & 0xffu) << 8);
     for (unsigned i = 0; i < width * (MERGE_JPEG_ROWS - 1) * 3u; ++i)
         post.jpeg->rgb[i] = (unsigned char)((i * 37u) & 0xffu);
 
-    /* Pre-fill jpeg->buffer near flush threshold so the very first MCU in post_jpeg_left flushes > 64 bytes! */
     post.jpeg->used = MERGE_JPEG_BUFFER - MERGE_JPEG_MCU_MAX;
     memset(post.jpeg->buffer, 0x5A, post.jpeg->used);
 
     int ok = post_jpeg_strip();
-    /* Must FAIL because left half tried to write past encoded_bytes - worst! */
     Z72_ASSERT_EQ(ok, 0);
-    /* Crucially, Core 0 MUST NOT have written past enc_bytes - worst into post_right_data()! */
     Z72_ASSERT_LE(post.encoded, enc_bytes - worst);
-    /* Verify Core 1's unused tail remained untouched 0xA5 and no 64-byte 0x5A run leaked from Core 0. */
     Z72_ASSERT_LE(post_right_bytes, worst);
     for (unsigned i = post_right_bytes; i < worst; ++i) {{
         Z72_ASSERT_EQ(right_buf[i], 0xA5u);
@@ -181,50 +151,59 @@ int main(void) {{
     return z72_test_summary();
 }}
 """
-            ok, out = _run_host_c(
-                harness, tmp, "test_post_slave_overlap",
-                include_dirs=(tmp, REPO_ROOT / "extensions/plugins/pixel_merge"),
-                defines=("Z72_SUBJECT_AF_SLAVE",),
-                flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
-            )
-            self.assertTrue(ok, f"post_slave JPEG buffer overlap test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            harness,
+            "test_post_slave_overlap",
+            wrapped_files=wrapped,
+            stubs=stubs,
+            include_dirs=(REPO_ROOT / "extensions/plugins/pixel_merge",),
+            defines=("Z72_SUBJECT_AF_SLAVE",),
+            flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
+        )
+        self.assertTrue(ok, f"post_slave JPEG buffer overlap test failed:\n{out}")
 
     def test_6c_ps_merge_peer_slave_0hz_and_master_doorbell(self) -> None:
         """Item 6c: Slave mg_peer_worker must register & block in tk_slp_tsk(-1) when idle; Master must notify Z72_SLAVE_WAKE_MERGE."""
         hdr = (REPO_ROOT / "extensions/plugins/pixel_merge/core/ps_merge_peer.h").read_text(encoding="utf-8")
 
-        with tempfile.TemporaryDirectory(prefix="z72-merge-peer-") as td:
-            tmp = Path(td)
-            # Extract Slave mg_peer_worker & z72_pixel_merge_peer_start for host simulation!
-            m_worker = re.search(r"static void mg_peer_worker\(void\)\r?\n\{.*?\r?\n\}", hdr, re.DOTALL)
-            m_start = re.search(r"const void \*z72_pixel_merge_peer_start\(void\)\r?\n\{.*?\r?\n\}", hdr, re.DOTALL)
-            self.assertIsNotNone(m_worker)
-            self.assertIsNotNone(m_start)
+        slave_wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/pixel_merge/core/ps_merge_peer.h",
+                "ps_merge_peer_slave_slice.h",
+                transforms=[
+                    lambda s: plm_host_util.keep_only_regexes(
+                        s,
+                        (
+                            r"static void mg_peer_worker\(void\)\r?\n\{.*?\r?\n\}",
+                            r"const void \*z72_pixel_merge_peer_start\(void\)\r?\n\{.*?\r?\n\}",
+                        ),
+                    ),
+                    ("for (;;)", "for (unsigned _iter = 0; _iter < mock_max_iters; ++_iter)"),
+                    ("MG_PEER_CALL(", "MOCK_SLAVE_CALL("),
+                ],
+            ),
+        ]
 
-            worker_src = m_worker.group(0).replace("for (;;)", "for (unsigned _iter = 0; _iter < mock_max_iters; ++_iter)")
-            worker_src = worker_src.replace("MG_PEER_CALL(", "MOCK_SLAVE_CALL(")
-            start_src = m_start.group(0).replace("MG_PEER_CALL(", "MOCK_SLAVE_CALL(")
-
-            slave_harness = f"""
+        slave_harness = r"""
 #include "z72_test.h"
 #include <stdint.h>
 
-enum {{
+enum {
     MG_PEER_OPEN = 1, MG_PEER_ACCUM, MG_PEER_CLOSE, MG_PEER_FAILED = -100,
     MG_PEER_LEGACY_OPEN = 4, MG_PEER_LEGACY_FIRST, MG_PEER_LEGACY_SECOND,
     MG_STREAM_OPEN, MG_STREAM_ALIGN, MG_STREAM_MERGE,
     MG_POST_OPEN, MG_POST_WORK, MG_PEER_OP_MASK = 15,
     MG_STREAM_MAX_ARENA = 1024, MERGE_POST_MAX_BYTES = 1024
-}};
-struct mg_peer_control {{
+};
+struct mg_peer_control {
     _Alignas(64) volatile uint32_t command;
     volatile uint32_t argument;
-    _Alignas(64) struct {{ volatile uint32_t command, buffer, ok, elapsed_us; }} reply;
-}};
-struct merge_legacy_buffer {{ uint32_t x; }};
-struct mg_peer_buffer {{ uint32_t x; }};
-struct mg_stream_buffer {{ uint32_t x; }};
-struct merge_post_buffer {{ uint32_t x; }};
+    _Alignas(64) struct { volatile uint32_t command, buffer, ok, elapsed_us; } reply;
+};
+struct merge_legacy_buffer { uint32_t x; };
+struct mg_peer_buffer { uint32_t x; };
+struct mg_stream_buffer { uint32_t x; };
+struct merge_post_buffer { uint32_t x; };
 
 static struct mg_peer_control mg_peer_control;
 static unsigned mock_max_iters = 5;
@@ -234,41 +213,40 @@ static int mock_registered_merge_id = 0;
 static int mock_wake_armed = 1;
 static unsigned char dummy_buf[64];
 
-static void z72_slave_peer_clean(const volatile void *d, uint32_t b) {{ (void)d; (void)b; }}
-static void z72_slave_peer_invalidate(const volatile void *d, uint32_t b) {{ (void)d; (void)b; }}
-static void z72_slave_wake_register_merge(int id) {{ mock_registered_merge_id = id; }}
-static int z72_slave_wake_armed(void) {{ return mock_wake_armed; }}
+static void z72_slave_peer_clean(const volatile void *d, uint32_t b) { (void)d; (void)b; }
+static void z72_slave_peer_invalidate(const volatile void *d, uint32_t b) { (void)d; (void)b; }
+static void z72_slave_wake_register_merge(int id) { mock_registered_merge_id = id; }
+static int z72_slave_wake_armed(void) { return mock_wake_armed; }
 
-static void mg_peer_sleep(unsigned ticks) {{ (void)ticks; ++mock_sleep_calls; }}
-static uint32_t mg_peer_counter(void) {{ return 4800u; }}
-static uint32_t ps_udiv32(uint32_t a, uint32_t b) {{ return a / b; }}
-static void *mg_peer_allocate(void **owner, uint32_t bytes) {{ (void)bytes; *owner = dummy_buf; return dummy_buf; }}
-static unsigned mg_peer_work(void *b) {{ (void)b; return 1; }}
-static unsigned merge_legacy_peer_work(void *b, unsigned x) {{ (void)b; (void)x; return 1; }}
-static unsigned mg_stream_work(void *b, unsigned op) {{ (void)b; (void)op; return 1; }}
-static unsigned merge_post_slave_work(void *b, unsigned n) {{ (void)b; (void)n; return 1; }}
+static void mg_peer_sleep(unsigned ticks) { (void)ticks; ++mock_sleep_calls; }
+static uint32_t mg_peer_counter(void) { return 4800u; }
+static uint32_t ps_udiv32(uint32_t a, uint32_t b) { return a / b; }
+static void *mg_peer_allocate(void **owner, uint32_t bytes) { (void)bytes; *owner = dummy_buf; return dummy_buf; }
+static unsigned mg_peer_work(void *b) { (void)b; return 1; }
+static unsigned merge_legacy_peer_work(void *b, unsigned x) { (void)b; (void)x; return 1; }
+static unsigned mg_stream_work(void *b, unsigned op) { (void)b; (void)op; return 1; }
+static unsigned merge_post_slave_work(void *b, unsigned n) { (void)b; (void)n; return 1; }
 
-static int mock_cre_tsk(const void *t) {{ (void)t; return 42; }}
-static int mock_sta_tsk(int id, uint32_t a) {{ (void)id; (void)a; return 0; }}
-static int mock_slp_tsk(int tmout) {{
+static int mock_cre_tsk(const void *t) { (void)t; return 42; }
+static int mock_sta_tsk(int id, uint32_t a) { (void)id; (void)a; return 0; }
+static int mock_slp_tsk(int tmout) {
     if (tmout == -1) ++mock_slp_tsk_forever_calls;
     return 0;
-}}
-static void mock_free(void *p) {{ (void)p; }}
+}
+static void mock_free(void *p) { (void)p; }
 
-static void *mock_slave_dispatch(uint32_t addr) {{
+static void *mock_slave_dispatch(uint32_t addr) {
     if (addr == 0x1003bc3cu) return (void *)mock_cre_tsk;
     if (addr == 0x1003c2f0u) return (void *)mock_sta_tsk;
     if (addr == 0x1003edd0u) return (void *)mock_slp_tsk;
     if (addr == 0x10069e07u) return (void *)mock_free;
     return 0;
-}}
+}
 #define MOCK_SLAVE_CALL(addr, ret, ...) ((ret (*)(__VA_ARGS__))mock_slave_dispatch(addr))
 
-{worker_src}
-{start_src}
+#include "ps_merge_peer_slave_slice.h"
 
-Z72_TEST(test_slave_merge_worker_registers_and_sleeps_0hz_when_idle) {{
+Z72_TEST(test_slave_merge_worker_registers_and_sleeps_0hz_when_idle) {
     mock_registered_merge_id = 0;
     const void *ctrl = z72_pixel_merge_peer_start();
     Z72_ASSERT(ctrl == &mg_peer_control);
@@ -281,32 +259,43 @@ Z72_TEST(test_slave_merge_worker_registers_and_sleeps_0hz_when_idle) {{
     mg_peer_control.reply.command = 0;
     mg_peer_worker();
 
-    /* Idle with !buffer and wake armed -> 0 polling sleeps, 5 blocking tk_slp_tsk(-1) calls! */
     Z72_ASSERT_EQ(mock_sleep_calls, 0u);
     Z72_ASSERT_EQ(mock_slp_tsk_forever_calls, 5u);
-}}
+}
 
-int main(void) {{
+int main(void) {
     Z72_RUN(test_slave_merge_worker_registers_and_sleeps_0hz_when_idle);
     return z72_test_summary();
-}}
+}
 """
-            ok, out = _run_host_c(slave_harness, tmp, "test_merge_peer_slave")
-            self.assertTrue(ok, f"ps_merge_peer Slave 0Hz test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            slave_harness, "test_merge_peer_slave", wrapped_files=slave_wrapped
+        )
+        self.assertTrue(ok, f"ps_merge_peer Slave 0Hz test failed:\n{out}")
 
-            # Master side: verify mg_peer_send calls z72_slave_peer_notify_command(Z72_SLAVE_WAKE_MERGE)
-            m_find = re.search(r"static struct mg_peer_control \*mg_peer_find\(void\)\r?\n\{.*?\r?\n\}", hdr, re.DOTALL)
-            m_send = re.search(r"static void mg_peer_send\(struct mg_peer_control \*peer,\s*unsigned op\)\r?\n\{.*?\r?\n\}", hdr, re.DOTALL)
-            self.assertIsNotNone(m_find)
-            self.assertIsNotNone(m_send)
+        extra_decls = ""
+        for sym in ("mg_peer_wake_supported", "mg_peer_wake_pending"):
+            if re.search(rf"\b{sym}\b", hdr):
+                extra_decls += f"static int {sym};\n"
 
-            # Check whether mg_peer_wake_supported / mg_peer_wake_pending are declared in hdr
-            extra_decls = ""
-            for sym in ("mg_peer_wake_supported", "mg_peer_wake_pending"):
-                if re.search(rf"\b{sym}\b", hdr):
-                    extra_decls += f"static int {sym};\n"
+        master_wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/pixel_merge/core/ps_merge_peer.h",
+                "ps_merge_peer_master_slice.h",
+                transforms=[
+                    lambda s: plm_host_util.keep_only_regexes(
+                        s,
+                        (
+                            r"static struct mg_peer_control \*mg_peer_find\(void\)\r?\n\{.*?\r?\n\}",
+                            r"static void mg_peer_send\(struct mg_peer_control \*peer,\s*unsigned op\)\r?\n\{.*?\r?\n\}",
+                        ),
+                    ),
+                    ("if (!directory || (uint32_t)directory - Z72_SLAVE_ALIAS >", "if (!directory || 0 >"),
+                ],
+            ),
+        ]
 
-            master_harness = f"""
+        master_harness = f"""
 #include "z72_test.h"
 #include <stdint.h>
 
@@ -367,8 +356,7 @@ static int z72_slave_peer_notify_command(uint32_t cmd) {{
     return 1;
 }}
 
-{m_send.group(0)}
-{m_find.group(0).replace("if (!directory || (uint32_t)directory - Z72_SLAVE_ALIAS >", "if (!directory || 0 >")}
+#include "ps_merge_peer_master_slice.h"
 
 Z72_TEST(test_master_merge_peer_sends_wake_merge_doorbell) {{
     memset(&mock_slave_mem, 0, sizeof(mock_slave_mem));
@@ -393,20 +381,19 @@ int main(void) {{
     return z72_test_summary();
 }}
 """
-            ok, out = _run_host_c(master_harness, tmp, "test_merge_peer_master")
-            self.assertTrue(ok, f"ps_merge_peer Master doorbell test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            master_harness, "test_merge_peer_master", wrapped_files=master_wrapped
+        )
+        self.assertTrue(ok, f"ps_merge_peer Master doorbell test failed:\n{out}")
 
     def test_6d_pixel_merge_job_0hz_idle_all_three_tasks(self) -> None:
         """Item 6d: pixel_merge/job.c merge_worker, menu_watcher, and merge_helper must wait at 0 Hz when idle."""
-        job_src = (REPO_ROOT / "extensions/plugins/pixel_merge/job.c").read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory(prefix="z72-merge-job-") as td:
-            tmp = Path(td)
-            (tmp / "feature_registry.h").write_text(
-                "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
-                encoding="ascii",
-            )
-            (tmp / "photo_capture_state.h").write_text(
-                """
+        pm_hdr = (REPO_ROOT / "extensions/plugins/pixel_merge/pixel_merge.h").read_text(encoding="utf-8")
+        menu_wake_ret_int = bool(re.search(r"int\s+merge_menu_wake\s*\(", pm_hdr))
+
+        stubs = {
+            "feature_registry.h": "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
+            "test_stub_photo_capture_state.h": """
 #ifndef Z72_PHOTO_CAPTURE_STATE_H
 #define Z72_PHOTO_CAPTURE_STATE_H
 #include "z72.h"
@@ -414,14 +401,7 @@ static inline int z72_photo_powering_off(void) { return 0; }
 static inline int z72_photo_capture_idle(void) { return 1; }
 #endif
 """,
-                encoding="utf-8",
-            )
-            # Redirect task_wake.h calls & merge_sleep to RTOS mock, and bound the 3 worker loops.
-            mod = job_src
-            mod = mod.replace("for (;;) {", "for (unsigned _i = 0; _i < mock_iters; ++_i) {")
-            # Redirect hardcoded RTOS calls in task_wake.h if included
-            (tmp / "task_wake.h").write_text(
-                """
+            "test_stub_task_wake.h": """
 #ifndef Z72_TASK_WAKE_H
 #define Z72_TASK_WAKE_H
 #include "z72.h"
@@ -447,25 +427,35 @@ static inline int z72_task_wake_wait(struct z72_task_wake *w, z72_u32 timeout_ms
 }
 #endif
 """,
-                encoding="utf-8",
-            )
-            # Override pixel_merge.h merge_sleep to track legacy polling sleeps
-            pm_hdr = (REPO_ROOT / "extensions/plugins/pixel_merge/pixel_merge.h").read_text(encoding="utf-8")
-            pm_hdr = pm_hdr.replace(
-                "static inline void merge_sleep(z72_u32 interval) { CALL(0x103dc539u,void,z72_u32)(interval); }",
-                "static inline void merge_sleep(z72_u32 interval) { extern void mock_merge_sleep(z72_u32); mock_merge_sleep(interval); }",
-            )
-            pm_hdr = pm_hdr.replace(
-                "static inline z72_u32 merge_tick(void) { return CALL(0x1062e59du,z72_u32,void)(); }",
-                "static inline z72_u32 merge_tick(void) { return 1000u; }",
-            )
-            (tmp / "pixel_merge.h").write_text(pm_hdr, encoding="utf-8")
-            (tmp / "job_under_test.c").write_text(mod, encoding="utf-8")
+        }
 
-            # Check whether merge_menu_wake returns int or void in pixel_merge.h
-            menu_wake_ret_int = bool(re.search(r"int\s+merge_menu_wake\s*\(", pm_hdr))
+        wrapped = [
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/pixel_merge/pixel_merge.h",
+                "pixel_merge.h",
+                transforms=[
+                    (
+                        "static inline void merge_sleep(z72_u32 interval) { CALL(0x103dc539u,void,z72_u32)(interval); }",
+                        "static inline void merge_sleep(z72_u32 interval) { extern void mock_merge_sleep(z72_u32); mock_merge_sleep(interval); }",
+                    ),
+                    (
+                        "static inline z72_u32 merge_tick(void) { return CALL(0x1062e59du,z72_u32,void)(); }",
+                        "static inline z72_u32 merge_tick(void) { return 1000u; }",
+                    ),
+                ],
+            ),
+            plm_host_util.WrappedFileSpec(
+                "extensions/plugins/pixel_merge/job.c",
+                "job_under_test.c",
+                transforms=[
+                    ('#include "task_wake.h"', '#include "test_stub_task_wake.h"'),
+                    ('#include "photo_capture_state.h"', '#include "test_stub_photo_capture_state.h"'),
+                    ("for (;;) {", "for (unsigned _i = 0; _i < mock_iters; ++_i) {"),
+                ],
+            ),
+        ]
 
-            harness = f"""
+        harness = f"""
 #include "z72_test.h"
 #include "z72.h"
 
@@ -525,19 +515,16 @@ Z72_TEST(test_all_three_tasks_0hz_when_idle) {{
     STORE(assist.state, PS_ASLEEP);
     mock_menu_pending = 0;
 
-    /* 1. merge_worker idle -> 0 sleep calls, Z72_WAKE_FOREVER waits */
     mock_sleep_calls = mock_forever_waits = mock_timed_waits = 0;
     merge_worker(0);
     Z72_ASSERT_EQ(mock_sleep_calls, 0u);
     Z72_ASSERT_EQ(mock_forever_waits, mock_iters);
 
-    /* 2. menu_watcher idle -> 0 sleep calls, Z72_WAKE_FOREVER waits */
     mock_sleep_calls = mock_forever_waits = mock_timed_waits = 0;
     menu_watcher(0);
     Z72_ASSERT_EQ(mock_sleep_calls, 0u);
     Z72_ASSERT_EQ(mock_forever_waits, mock_iters);
 
-    /* 3. merge_helper asleep -> 0 sleep calls, Z72_WAKE_FOREVER waits */
     mock_sleep_calls = mock_forever_waits = mock_timed_waits = 0;
     merge_helper(0);
     Z72_ASSERT_EQ(mock_sleep_calls, 0u);
@@ -549,12 +536,15 @@ int main(void) {{
     return z72_test_summary();
 }}
 """
-            ok, out = _run_host_c(
-                harness, tmp, "test_pixel_merge_job_0hz",
-                include_dirs=(tmp, REPO_ROOT / "extensions/plugins/pixel_merge", REPO_ROOT / "extensions/plugins/pixel_shift"),
-                flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
-            )
-            self.assertTrue(ok, f"pixel_merge/job.c 0Hz idle test failed:\n{out}")
+        ok, out = plm_host_util.run_wrapped_host_c(
+            harness,
+            "test_pixel_merge_job_0hz",
+            wrapped_files=wrapped,
+            stubs=stubs,
+            include_dirs=(REPO_ROOT / "extensions/plugins/pixel_merge", REPO_ROOT / "extensions/plugins/pixel_shift"),
+            flags=("-Wno-unused-variable", "-Wno-unused-parameter"),
+        )
+        self.assertTrue(ok, f"pixel_merge/job.c 0Hz idle test failed:\n{out}")
 
 
 if __name__ == "__main__":

@@ -15,33 +15,58 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 
 def _prepare_dng_source(work: Path) -> None:
-    src = (REPO_ROOT / "extensions/plugins/dng_playback/dng.c").read_text(encoding="utf-8")
-    (work / "dng_playback.h").write_text(
-        (REPO_ROOT / "extensions/plugins/dng_playback/dng_playback.h").read_text(encoding="utf-8"),
-        encoding="utf-8",
+    z72_host_harness.write_wrapped_source(
+        "extensions/plugins/dng_playback/dng_playback.h",
+        work / "dng_playback.h",
     )
-    # Replace ARM naked trampolines with simple C stubs for host execution
-    src = re.sub(
-        r"__attribute__\(\(naked\)\)\s+static void (\w+)\(void\)\r?\n\{.*?\r?\n\}",
-        r"static void \1(void) {}",
-        src,
-        flags=re.DOTALL,
+
+    def _strip_naked(text: str) -> str:
+        def _rep(match: re.Match[str]) -> str:
+            repl = f"static void {match.group(1)}(void) {{}}"
+            orig_nl = match.group(0).count("\n")
+            return repl + ("\n" * orig_nl)
+
+        return re.sub(
+            r"__attribute__\(\(naked\)\)\s+static void (\w+)\(void\)\n\{.*?\n\}",
+            _rep,
+            text,
+            flags=re.DOTALL,
+        )
+
+    def _append_reset(text: str) -> str:
+        resets = []
+        for sym in ("hook_failed", "hook_lock", "refreshed_cards"):
+            if re.search(rf"\b{sym}\b", text):
+                resets.append(f"{sym} = 0;")
+        return text + "static void harness_reset_extra(void) { " + " ".join(resets) + " }\n"
+
+    z72_host_harness.write_wrapped_source(
+        "extensions/plugins/dng_playback/dng.c",
+        work / "dng_under_test.c",
+        transforms=[
+            _strip_naked,
+            (
+                "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))mock_dng_native(a))",
+            ),
+            ("(u32 (*)(u32,unsigned char *))NATIVE_ENTRY", "(u32 (*)(u32,unsigned char *))mock_dng_native(NATIVE_ENTRY)"),
+            ("((u32 (*)(const u32 *))NATIVE_PARSE)", "((u32 (*)(const u32 *))mock_dng_native(NATIVE_PARSE))"),
+            ("((void (*)(unsigned char *,u32))NATIVE_ADD_TYPE)", "((void (*)(unsigned char *,u32))mock_dng_native(NATIVE_ADD_TYPE))"),
+            ("((u32 (*)(u32))NATIVE_FIRST)", "((u32 (*)(u32))mock_dng_native(NATIVE_FIRST))"),
+            ("((const char *(*)(u32))NATIVE_NAME)", "((const char *(*)(u32))mock_dng_native(NATIVE_NAME))"),
+            ("((u32 (*)(u32,void *,u32 *))0x105072ef)", "((u32 (*)(u32,void *,u32 *))mock_dng_native(0x105072efu))"),
+            ("((u32 (*)(const u32 *))NATIVE_ROOT)", "((u32 (*)(const u32 *))mock_dng_native(NATIVE_ROOT))"),
+            ("((int (*)(char *,const char *,...))NATIVE_PRINT)", "((int (*)(char *,const char *,...))mock_dng_native(NATIVE_PRINT))"),
+            ("((u32 (*)(u32))NATIVE_BAR_HIDDEN)", "((u32 (*)(u32))mock_dng_native(NATIVE_BAR_HIDDEN))"),
+            ("((void (*)(u32,u32,char *))NATIVE_SIZE_TEXT)", "((void (*)(u32,u32,char *))mock_dng_native(NATIVE_SIZE_TEXT))"),
+            _append_reset,
+        ],
     )
-    src = src.replace(
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))mock_dng_native(a))",
-        1,
-    )
-    resets = []
-    for sym in ("hook_failed", "hook_lock", "refreshed_cards"):
-        if re.search(rf"\b{sym}\b", src):
-            resets.append(f"    {sym} = 0;")
-    src += "\nstatic void harness_reset_extra(void)\n{\n" + "\n".join(resets) + "\n}\n"
-    (work / "dng_under_test.c").write_text(src, encoding="utf-8")
 
 
 class TestDngPlayback(unittest.TestCase):

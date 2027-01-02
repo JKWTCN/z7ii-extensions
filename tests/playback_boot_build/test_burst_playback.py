@@ -15,69 +15,122 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 
+def _sub_preserve_lines(pattern: str, repl: str, *, count: int = 0, flags: int = 0):
+    def _transform(text: str) -> str:
+        def _rep(match: re.Match[str]) -> str:
+            orig_nl = match.group(0).count("\n")
+            new_nl = repl.count("\n")
+            return repl + ("\n" * (orig_nl - new_nl) if orig_nl > new_nl else "")
+
+        return re.sub(pattern, _rep, text, count=count, flags=flags)
+
+    return _transform
+
+
 def _prepare_burst_sources(work: Path) -> None:
-    src_dir = REPO_ROOT / "extensions/plugins/burst_playback"
     for name in ("burst.h", "badge.h", "navigation.h", "delete.h", "index.h"):
-        text = (src_dir / name).read_text(encoding="utf-8")
+        transforms: list[tuple[str, str]] = []
         if name == "index.h":
-            text = text.replace("*(volatile u32 *)0xb18698e8u", "mock_capture_busy_word")
-            text = text.replace("*(volatile unsigned char *)0xb1869364u", "mock_capture_busy_byte")
-            text = text.replace(
-                "for (;;) {",
-                "for (; !mock_worker_stop;) {",
-            )
-        (work / name).write_text(text, encoding="utf-8")
+            transforms = [
+                ("*(volatile u32 *)0xb18698e8u", "mock_capture_busy_word"),
+                ("*(volatile unsigned char *)0xb1869364u", "mock_capture_busy_byte"),
+                ("for (;;) {", "for (; !mock_worker_stop;) {"),
+            ]
+        elif name == "badge.h":
+            transforms = [
+                ("#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_pb_call(a))"),
+                ("*(volatile unsigned char *)0xb208f562u", "mock_grid_layout"),
+            ]
+        elif name == "navigation.h":
+            transforms = [
+                ("((u32 (*)(void))0x1062e59du)()", "((u32 (*)(void))mock_pb_call(0x1062e59du))()"),
+                ("((const unsigned short *(*)(void))0x1063c2b3u)()", "((const unsigned short *(*)(void))mock_pb_call(0x1063c2b3u))()"),
+                ("*(volatile unsigned char *)0xb188b57bu", "mock_stick_mode"),
+                ("*(volatile u32 *)0xb2029d2cu", "mock_stick_id"),
+                ("(void *)0x10655e19u", "mock_pb_call(0x10655e19u)"),
+            ]
+        elif name == "delete.h":
+            transforms = [
+                ("#define DEL_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define DEL_CALL(a,r,...) ((r (*)(__VA_ARGS__))mock_pb_call(a))"),
+                ("(volatile u32 *)DELETE_PAGE", "mock_delete_popup"),
+                ("(const volatile u32 *)DELETE_PAGE", "mock_delete_popup"),
+                ("*(volatile unsigned char *)0xb208f562u", "mock_grid_layout"),
+                ("(void *)0x10655e19u", "mock_pb_call(0x10655e19u)"),
+                ("(void *)0x1063ab75u", "mock_pb_call(0x1063ab75u)"),
+                ("(const u32 *)DELETE_HEADER", "mock_del_stock_header"),
+                ("(const u32 *)0x10971d14u", "mock_del_stock_callbacks"),
+                ("(const void *)0x118a6a14u", "mock_del_stock_events"),
+                ("(void *)0x10360facu", "mock_pb_call(0x10360facu)"),
+            ]
+        z72_host_harness.write_wrapped_source(
+            f"extensions/plugins/burst_playback/{name}",
+            work / name,
+            transforms=transforms,
+        )
 
     # Provide host-redirected task_wake.h in work/ (prepended via include dir)
-    task_wake = (REPO_ROOT / "extensions/sdk/core/task_wake.h").read_text(encoding="utf-8")
-    for addr in ("0x10361083u", "0x103610cdu", "0x103610dbu", "0x10361117u", "0x103610d3u", "0x103dc539u"):
-        task_wake = task_wake.replace(addr, f"mock_card_call({addr})")
-    (work / "task_wake.h").write_text(task_wake, encoding="utf-8")
-
-    burst_c = (src_dir / "burst.c").read_text(encoding="utf-8")
-    # Allow host stack/heap pointers in ram() during host tests
-    burst_c = re.sub(
-        r"static int ram\(u32 address,u32 bytes\)\s*\{[^}]*\}",
-        "static int ram(u32 address,u32 bytes) { (void)bytes; return address!=0 && !(address&3u); }",
-        burst_c,
-        count=1,
+    wake_transforms = [
+        (addr, f"mock_card_call({addr})")
+        for addr in ("0x10361083u", "0x103610cdu", "0x103610dbu", "0x10361117u", "0x103610d3u", "0x103dc539u")
+    ]
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/core/task_wake.h",
+        work / "task_wake.h",
+        transforms=wake_transforms,
     )
 
-    # Inject deterministic preemption probe in burst_snapshot right when photos[i] is rewritten
-    # on a reused key: simulates store reordering where new notice becomes visible before new group.
+    burst_src = (REPO_ROOT / "extensions/plugins/burst_playback/burst.c").read_text(encoding="utf-8")
+    # Inject deterministic preemption probe on a single line to preserve line numbers
     probe = (
-        "        if (mock_preempt_armed && key==mock_preempt_key) {\n"
-        "            mock_preempt_armed=0;\n"
-        "            u32 saved_grp=photos[i].group;\n"
-        "            photos[i].notice=notice;\n"
-        "            if (mock_preempt_cb) mock_preempt_cb();\n"
-        "            photos[i].group=saved_grp;\n"
-        "        }\n"
+        "if (mock_preempt_armed && key==mock_preempt_key) { "
+        "mock_preempt_armed=0; u32 saved_grp=photos[i].group; "
+        "photos[i].notice=notice; if (mock_preempt_cb) mock_preempt_cb(); "
+        "photos[i].group=saved_grp; } "
     )
-    if "photos[i].group=g;" in burst_c:
-        burst_c = burst_c.replace("        photos[i].group=g;", probe + "        photos[i].group=g;", 1)
-    elif "__atomic_store_n(&photos[i].group,g" in burst_c:
-        burst_c = burst_c.replace(
+    burst_transforms: list[object] = [
+        _sub_preserve_lines(
+            r"static int ram\(u32 address,u32 bytes\)\s*\{[^}]*\}",
+            "static int ram(u32 address,u32 bytes) { (void)bytes; return address!=0 && !(address&3u); }",
+            count=1,
+        ),
+        ("*(volatile unsigned char *)0xb1824f0cu", "mock_menu_state"),
+        ("*(volatile unsigned char *)0xb1828174u", "mock_play_state"),
+        ("*(volatile unsigned char *)0xb1821b18u", "mock_review_state"),
+        ("*(volatile unsigned char *)0xb188b57bu", "mock_stick_mode"),
+        ("(void *)0x105681bbu", "mock_pb_call(0x105681bbu)"),
+    ]
+    if "photos[i].group=g;" in burst_src:
+        burst_transforms.append(("        photos[i].group=g;", "        " + probe + "photos[i].group=g;"))
+    elif "__atomic_store_n(&photos[i].group,g" in burst_src:
+        burst_transforms.append((
             "        __atomic_store_n(&photos[i].group,g",
-            probe + "        __atomic_store_n(&photos[i].group,g",
-            1,
-        )
+            "        " + probe + "__atomic_store_n(&photos[i].group,g",
+        ))
     else:
         raise AssertionError("Could not locate photos[i].group store in burst.c")
 
-    # Reset any extra statics added by fixes
-    resets = []
-    for sym in ("index_seq", "index_loaded", "index_wake"):
-        if re.search(rf"\b{sym}\b", burst_c + (work / "index.h").read_text(encoding="utf-8")):
-            if sym == "index_wake":
-                resets.append("    memset(&index_wake, 0, sizeof(index_wake));")
-            else:
-                resets.append(f"    {sym} = 0;")
-    burst_c += "\nstatic void harness_reset_extra(void)\n{\n" + "\n".join(resets) + "\n}\n"
-    (work / "burst_under_test.c").write_text(burst_c, encoding="utf-8")
+    # index_wake lives in index.h; check both burst.c and index.h via a closure.
+    index_text = (REPO_ROOT / "extensions/plugins/burst_playback/index.h").read_text(encoding="utf-8")
+    def _append_burst_reset(text: str) -> str:
+        resets = []
+        for sym in ("index_seq", "index_loaded", "index_wake"):
+            if re.search(rf"\b{sym}\b", text + index_text):
+                if sym == "index_wake":
+                    resets.append("memset(&index_wake, 0, sizeof(index_wake));")
+                else:
+                    resets.append(f"{sym} = 0;")
+        return text + "static void harness_reset_extra(void) { " + " ".join(resets) + " }\n"
+
+    burst_transforms.append(_append_burst_reset)
+    z72_host_harness.write_wrapped_source(
+        "extensions/plugins/burst_playback/burst.c",
+        work / "burst_under_test.c",
+        transforms=burst_transforms,  # type: ignore[arg-type]
+    )
 
 
 class TestBurstPlayback(unittest.TestCase):

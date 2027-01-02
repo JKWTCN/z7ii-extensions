@@ -310,10 +310,83 @@ Z72_TEST(item6_check_protection_caches_within_request_and_refreshes_next_request
     Z72_ASSERT_EQ(count_filtered(desc100, flt), 5u);
 }
 
+static z72_u32 g_hidden_keys[4];
+static int g_hidden_count;
+static z72_u32 mock_burst_next_hidden(z72_u32 dir, z72_u32 *cursor)
+{
+    (void)dir;
+    if (*cursor < (z72_u32)g_hidden_count) return g_hidden_keys[(*cursor)++];
+    return 0u;
+}
+static int mock_burst_browsing_fn(z72_u32 mode) { return mode == 2u; }
+static int mock_burst_visible_fn(z72_u32 id) { return (id & ~31u) != g_hidden_keys[0]; }
+static int mock_burst_snap_on(int allow) { (void)allow; return 1; }
+
+Z72_TEST(item6_filter_protection_burst_count_and_ordinal_edges)
+{
+    reset_catalog();
+    const unsigned short date_a = ((2026u - 1980u) << 9) | (6u << 5) | 15u;
+    for (z72_u32 i = 1; i <= 6; ++i) add_photo(0, 100, i, 5, date_a, (i <= 2) ? 1 : 0);
+
+    /* use_native_protection modes 3 and 7 for protected (1) and unprotected (2); mode 4 returns 0. */
+    unsigned char d3[0x14] = {0}, d7[0x14] = {0}, d4[0x14] = {0};
+    d3[0x10] = 3; d7[0x10] = 7; d7[0x11] = 4; d4[0x10] = 4;
+    Z72_ASSERT_EQ(use_native_protection(d3, 1u), 1);
+    Z72_ASSERT_EQ(d3[0x10], 2u);
+    Z72_ASSERT_EQ(use_native_protection(d7, 1u), 1);
+    Z72_ASSERT_EQ(d7[0x10], 2u);
+    Z72_ASSERT_EQ(d7[0x11], 0u);
+    d3[0x10] = 3;
+    Z72_ASSERT_EQ(use_native_protection(d3, 2u), 1);
+    Z72_ASSERT_EQ(d3[0x10], 1u);
+    Z72_ASSERT_EQ(use_native_protection(d4, 1u), 0);
+
+    /* Grouping mode: count_bursts skips deleted hidden key & subtracts live hidden key. */
+    g_hidden_keys[0] = (100u << 19) | (2u << 5); /* live hidden */
+    g_hidden_keys[1] = (100u << 19) | (99u << 5); /* obsolete/missing */
+    g_hidden_count = 2;
+    mock_services_storage.burst_snapshot = mock_burst_snap_on;
+    mock_services_storage.burst_browsing = mock_burst_browsing_fn;
+    mock_services_storage.burst_visible = mock_burst_visible_fn;
+    mock_services_storage.burst_next_hidden = mock_burst_next_hidden;
+    mock_filter_settings = 0u;
+    z72_catalog_snapshot();
+    Z72_ASSERT_EQ(grouping, 1);
+
+    unsigned char desc100[0x14];
+    make_desc(desc100, 0, 100, 0);
+    unsigned short flt[2] = { RATING_ALL, METADATA_FILTER | NATIVE_ATTRIBUTES };
+    Z72_ASSERT_EQ(count_filtered(desc100, flt), 5u);
+
+    /* filter_target mapping & configure & z72_catalog_invalidate_counts. */
+    Z72_ASSERT_EQ(filter_target(0x1066719au, 0x1111u), (z72_u32)(uintptr_t)ordinal_workspace);
+    Z72_ASSERT_EQ(filter_target(0u, 0x106d3285u), (z72_u32)(uintptr_t)seek_filtered);
+    Z72_ASSERT_EQ(filter_target(0u, 0x106d32cdu), (z72_u32)(uintptr_t)count_filtered);
+    Z72_ASSERT_EQ(filter_target(0u, 0x2222u), 0x2222u);
+    Z72_ASSERT_EQ(configure(), 1);
+    z72_catalog_invalidate_counts();
+
+    /* seek_filtered with metadata filter on burst grouping skips hidden photo 2. */
+    z72_u32 id = 0u;
+    Z72_ASSERT_EQ(seek_filtered(desc100, flt, 0u, &id), (z72_u32)NATIVE_FOUND);
+    Z72_ASSERT_EQ((id >> 5) & 0x3fffu, 1u);
+    Z72_ASSERT_EQ(seek_filtered(desc100, flt, 0u, &id), (z72_u32)NATIVE_FOUND);
+    Z72_ASSERT_EQ((id >> 5) & 0x3fffu, 3u);
+
+    /* Invalid RAM address in query_filter safely returns early. */
+    query_filter(0);
+    Z72_ASSERT_EQ(ordinal_in_progress, 0u);
+    ordinal_in_progress = 1u;
+    Z72_ASSERT_PTR_EQ(ordinal_workspace(), ordinal_view);
+    Z72_ASSERT_PTR_EQ(ordinal_view_state(), ordinal_view);
+    ordinal_in_progress = 0u;
+}
+
 int main(void)
 {
     Z72_RUN(item6_combined_date_and_rating_count_is_cached);
     Z72_RUN(item6_cache_invalidates_on_settings_gen_and_native_total);
     Z72_RUN(item6_check_protection_caches_within_request_and_refreshes_next_request);
+    Z72_RUN(item6_filter_protection_burst_count_and_ordinal_edges);
     return z72_test_summary();
 }

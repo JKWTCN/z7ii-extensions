@@ -30,23 +30,19 @@ class TestNewHorizon(unittest.TestCase):
         self.assertLessEqual(res.stack_usage["paint"].bytes, 256)
 
     def test_host_clear_surface_mismatch_and_stationary_vram_cache(self) -> None:
-        src = (hc.REPO_ROOT / "extensions/plugins/new_horizon/display.c").read_text(encoding="utf-8")
-        src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(src)))
-        # Replace naked ARM trampoline for native_paint.
-        src = src.replace(
-            '__attribute__((naked,noinline,aligned(4))) static u32 native_paint(void)\n{\n    __asm__ volatile("push.w {r3-r9,lr}\\n ldr.w pc,[pc,#0]\\n .word 0x106f0175");\n}',
-            "static u32 native_paint(void) { g_native_paint_calls++; return 0; }",
-        )
-        src = src.replace(
-            '__attribute__((naked,noinline,aligned(4))) static u32 native_paint(void)\r\n{\r\n    __asm__ volatile("push.w {r3-r9,lr}\\n ldr.w pc,[pc,#0]\\n .word 0x106f0175");\r\n}',
-            "static u32 native_paint(void) { g_native_paint_calls++; return 0; }",
-        )
-        # Redirect ROM palette & trig table loads through vmem_ptr.
-        src = src.replace("((const u32 *)0x1092f3f0u)", "((const u32 *)vmem_ptr(0x1092f3f0u))")
-        src = src.replace("((const short *)0x1094b1e0u)", "((const short *)vmem_ptr(0x1094b1e0u))")
-        src = src.replace("((const short *)0x1094b4b0u)", "((const short *)vmem_ptr(0x1094b4b0u))")
-        src = src.replace("(const volatile unsigned short *)(NATIVE_HORIZON+0x20)",
-                          "(const volatile unsigned short *)vmem_ptr(NATIVE_HORIZON+0x20)")
+        def _transform_horizon(src: str) -> str:
+            # Replace naked ARM trampoline for native_paint while preserving newline count.
+            for nl_seq in ("\n", "\r\n"):
+                old = f'__attribute__((naked,noinline,aligned(4))) static u32 native_paint(void){nl_seq}{{{nl_seq}    __asm__ volatile("push.w {{r3-r9,lr}}\\n ldr.w pc,[pc,#0]\\n .word 0x106f0175");{nl_seq}}}'
+                if old in src:
+                    src = src.replace(old, "static u32 native_paint(void) { g_native_paint_calls++; return 0; }\n\n")
+            # Redirect ROM palette & trig table loads through vmem_ptr.
+            src = src.replace("((const u32 *)0x1092f3f0u)", "((const u32 *)vmem_ptr(0x1092f3f0u))")
+            src = src.replace("((const short *)0x1094b1e0u)", "((const short *)vmem_ptr(0x1094b1e0u))")
+            src = src.replace("((const short *)0x1094b4b0u)", "((const short *)vmem_ptr(0x1094b4b0u))")
+            src = src.replace("(const volatile unsigned short *)(NATIVE_HORIZON+0x20)",
+                              "(const volatile unsigned short *)vmem_ptr(NATIVE_HORIZON+0x20)")
+            return src
 
         harness = r"""
 #include "vmem_harness.h"
@@ -235,7 +231,7 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"new_horizon_under_test.c": src},
+            wrapped_files={"new_horizon_under_test.c": ("extensions/plugins/new_horizon/display.c", (_transform_horizon,))},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/new_horizon",),
         )
         self.assertTrue(ok, f"new_horizon host test failed:\n{out}")
@@ -261,16 +257,16 @@ class TestHistogramWaveformOverhaul(unittest.TestCase):
                                  "waveform.c must use 256-byte LUT instead of hardware/software division")
 
     def test_host_waveform_cache_inv_lut_and_row_major(self) -> None:
-        wf_src = (hc.REPO_ROOT / "extensions/plugins/histogram_horizon/waveform.c").read_text(encoding="utf-8")
-        wf_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(wf_src)))
-        # Instrument luma byte reads to prove strictly ascending row-major DRAM access order!
-        wf_src = wf_src.replace(
-            "(const volatile unsigned char *)(y+top*pitch+left)",
-            "(const volatile unsigned char *)vmem_ptr(y+top*pitch+left)",
-        )
-        # Wrap luma pointer indexing through record_luma_read when present:
-        # Handle both `line[offset]` (old) and `line[xs[c]]` / `line[xs[r]]` (new).
-        wf_src = re.sub(r"\bline\[((?:[^\[\]]+|\[[^\]]*\])+)\]", r"record_luma_read(line, (\1))", wf_src)
+        def _transform_waveform(wf_src: str) -> str:
+            # Instrument luma byte reads to prove strictly ascending row-major DRAM access order!
+            wf_src = wf_src.replace(
+                "(const volatile unsigned char *)(y+top*pitch+left)",
+                "(const volatile unsigned char *)vmem_ptr(y+top*pitch+left)",
+            )
+            # Wrap luma pointer indexing through record_luma_read when present:
+            # Handle both `line[offset]` (old) and `line[xs[c]]` / `line[xs[r]]` (new).
+            wf_src = re.sub(r"\bline\[((?:[^\[\]]+|\[[^\]]*\])+)\]", r"record_luma_read(line, (\1))", wf_src)
+            return wf_src
 
         harness = r"""
 #include "vmem_harness.h"
@@ -431,14 +427,12 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"waveform_under_test.c": wf_src},
+            wrapped_files={"waveform_under_test.c": ("extensions/plugins/histogram_horizon/waveform.c", (_transform_waveform,))},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/histogram_horizon",),
         )
         self.assertTrue(ok, f"waveform host test failed:\n{out}")
 
     def test_host_histogram_bypasses_hw_query_in_waveform_mode(self) -> None:
-        hist_src = (hc.REPO_ROOT / "extensions/plugins/histogram_horizon/histogram.c").read_text(encoding="utf-8")
-        hist_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(hist_src)))
 
         harness = r"""
 #include "vmem_harness.h"
@@ -578,22 +572,22 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"histogram_under_test.c": hist_src},
+            wrapped_files={"histogram_under_test.c": "extensions/plugins/histogram_horizon/histogram.c"},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/histogram_horizon",),
         )
         self.assertTrue(ok, f"histogram waveform bypass test failed:\n{out}")
 
     def test_host_rotation_draw_waveform_single_texture_blit(self) -> None:
-        rot_src = (hc.REPO_ROOT / "extensions/plugins/histogram_horizon/rotation.c").read_text(encoding="utf-8")
-        rot_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(rot_src)))
-        rot_src = re.sub(
-            r"__attribute__\(\(naked[^)]*\)\)\s+static u32 native_histogram\([^\n]*\)\s*\{[^}]*\}",
-            "static u32 native_histogram(u32 a, u32 b, u32 c, u32 d) { (void)a;(void)b;(void)c;(void)d; return 0; }",
-            rot_src,
-        )
-        rot_src = rot_src.replace("(const short *)(HISTOGRAM_CONTROL+4u+8u*context)",
-                                  "(const short *)vmem_ptr(HISTOGRAM_CONTROL+4u+8u*context)")
-        rot_src = rot_src.replace("((const u32 *)0x1092f3f0u)", "((const u32 *)vmem_ptr(0x1092f3f0u))")
+        def _transform_rotation(rot_src: str) -> str:
+            rot_src = re.sub(
+                r"__attribute__\(\(naked[^)]*\)\)\s+static u32 native_histogram\([^\n]*\)\s*\{[^}]*\}",
+                lambda m: "static u32 native_histogram(u32 a, u32 b, u32 c, u32 d) { (void)a;(void)b;(void)c;(void)d; return 0; }" + ("\n" * m.group(0).count("\n")),
+                rot_src,
+            )
+            rot_src = rot_src.replace("(const short *)(HISTOGRAM_CONTROL+4u+8u*context)",
+                                      "(const short *)vmem_ptr(HISTOGRAM_CONTROL+4u+8u*context)")
+            rot_src = rot_src.replace("((const u32 *)0x1092f3f0u)", "((const u32 *)vmem_ptr(0x1092f3f0u))")
+            return rot_src
 
         harness = r"""
 #include "vmem_harness.h"
@@ -733,7 +727,7 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"rotation_under_test.c": rot_src},
+            wrapped_files={"rotation_under_test.c": ("extensions/plugins/histogram_horizon/rotation.c", (_transform_rotation,))},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/histogram_horizon",),
         )
         self.assertTrue(ok, f"rotation draw_waveform single-blit test failed:\n{out}")

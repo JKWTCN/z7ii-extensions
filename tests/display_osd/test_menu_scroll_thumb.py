@@ -31,35 +31,31 @@ class TestMenuScrollThumb(unittest.TestCase):
         self.assertIn("refresh_view", res_trace.stack_usage)
 
     def test_host_thumb_race_oob_and_origin_sync(self) -> None:
-        scroll_src = (hc.REPO_ROOT / "extensions/plugins/menu_scroll/scroll.c").read_text(encoding="utf-8")
-        thumb_src = (hc.REPO_ROOT / "extensions/plugins/menu_scroll/live_thumb.h").read_text(encoding="utf-8")
+        def _transform_scroll(for_scroll: str) -> str:
+            # Replace naked ARM trampolines in scroll.c for i686 host build, preserving newlines.
+            for name in ("bar_layout", "bar_measure"):
+                for_scroll = re.sub(
+                    rf"__attribute__\(\(naked\)\)\s+static void {name}\(void\)\s*\{{[^}}]*\}}",
+                    lambda m, n=name: f"static void {n}(void) {{}}" + ("\n" * m.group(0).count("\n")),
+                    for_scroll,
+                )
+            for_scroll = for_scroll.replace(
+                "static volatile struct touch_view *const view=(volatile struct touch_view *)VIEW;",
+                "static volatile struct touch_view *view;",
+            )
+            return for_scroll
 
-        for_scroll = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(scroll_src)))
-        # Replace naked ARM trampolines in scroll.c for i686 host build.
-        for_scroll = re.sub(
-            r"__attribute__\(\(naked\)\)\s+static void bar_layout\(void\)\s*\{[^}]*\}",
-            "static void bar_layout(void) {}",
-            for_scroll,
-        )
-        for_scroll = re.sub(
-            r"__attribute__\(\(naked\)\)\s+static void bar_measure\(void\)\s*\{[^}]*\}",
-            "static void bar_measure(void) {}",
-            for_scroll,
-        )
-        for_scroll = for_scroll.replace(
-            "static volatile struct touch_view *const view=(volatile struct touch_view *)VIEW;",
-            "static volatile struct touch_view *view;",
-        )
-
-        for_thumb = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(thumb_src)))
-        # Map bitmap addresses cleanly via vmem_ptr in host test.
-        for_thumb = for_thumb.replace("(const volatile u32 *)bitmap", "(const volatile u32 *)vmem_ptr(bitmap)")
-        for_thumb = for_thumb.replace("(volatile u32 *)bitmap", "(volatile u32 *)vmem_ptr(bitmap)")
-        for_thumb = for_thumb.replace("*(volatile struct scroll_rect *)(bar+0x10)", "(*(volatile struct scroll_rect *)vmem_ptr(bar+0x10))")
+        def _transform_thumb(for_thumb: str) -> str:
+            # Map bitmap addresses cleanly via vmem_ptr in host test.
+            for_thumb = for_thumb.replace("(const volatile u32 *)bitmap", "(const volatile u32 *)vmem_ptr(bitmap)")
+            for_thumb = for_thumb.replace("(volatile u32 *)bitmap", "(volatile u32 *)vmem_ptr(bitmap)")
+            for_thumb = for_thumb.replace("*(volatile struct scroll_rect *)(bar+0x10)", "(*(volatile struct scroll_rect *)vmem_ptr(bar+0x10))")
+            return for_thumb
 
         # Provide hook inside paint_track to simulate a concurrent open_track() preemption
         # right after paint_track enters (and also verify whether track has a seqlock/try-lock).
-        has_seqlock = bool(re.search(r"\bseq\b", for_thumb))
+        thumb_text = (hc.REPO_ROOT / "extensions/plugins/menu_scroll/live_thumb.h").read_text(encoding="utf-8")
+        has_seqlock = bool(re.search(r"\bseq\b", thumb_text))
 
         harness = r"""
 #include "vmem_harness.h"
@@ -327,7 +323,10 @@ int main(void)
 
         ok, out = hc.run_host_harness(
             harness,
-            files={"scroll_under_test.c": for_scroll, "live_thumb.h": for_thumb},
+            wrapped_files={
+                "scroll_under_test.c": ("extensions/plugins/menu_scroll/scroll.c", (_transform_scroll,)),
+                "live_thumb.h": ("extensions/plugins/menu_scroll/live_thumb.h", (_transform_thumb,)),
+            },
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/menu_scroll",),
         )
         self.assertTrue(ok, f"menu_scroll live_thumb host test failed:\n{out}")

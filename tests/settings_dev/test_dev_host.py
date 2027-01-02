@@ -15,6 +15,7 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 
@@ -27,11 +28,11 @@ def _run_preprocessed_harness(
     toolchain = run_tests.detect_host_toolchain(default_arch="i686")
     with tempfile.TemporaryDirectory(prefix="z72-dev-host-test-") as tmp:
         work = Path(tmp)
-        src = (REPO_ROOT / source_rel).read_text(encoding="utf-8")
-        for old, new in replacements:
-            if old in src:
-                src = src.replace(old, new)
-        (work / under_test_name).write_text(src, encoding="utf-8")
+        z72_host_harness.write_wrapped_source(
+            source_rel,
+            work / under_test_name,
+            transforms=tuple(replacements),
+        )
         harness_src = (Path(__file__).resolve().parent / harness_name).read_text(encoding="utf-8")
         harness_file = work / f"test_{harness_name}"
         harness_file.write_text(harness_src, encoding="utf-8")

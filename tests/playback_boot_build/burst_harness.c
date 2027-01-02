@@ -38,6 +38,36 @@ static void (*mock_preempt_cb)(void);
 static void *mock_card_call(z72_u32 address);
 #define Z72_CARD_CALL(a, r, ...) ((r (*)(__VA_ARGS__))mock_card_call(a))
 
+static void *mock_pb_call(z72_u32 address);
+static volatile unsigned char mock_grid_layout;
+static volatile unsigned char mock_stick_mode;
+static volatile z72_u32 mock_stick_id;
+static volatile unsigned char mock_menu_state;
+static volatile unsigned char mock_play_state;
+static volatile unsigned char mock_review_state;
+static volatile z72_u32 mock_delete_popup[16];
+static z72_u32 mock_del_stock_header[6];
+static z72_u32 mock_del_stock_callbacks[5];
+static z72_u32 mock_del_stock_events[42][4];
+
+#define Z72_DCIM_IDENTITY_H
+struct z72_file_identity { z72_u32 time, size, high; };
+static struct z72_file_identity g_mock_ident;
+static int g_mock_ident_rc = 1;
+static int g_mock_ident_prot = 0;
+static int g_mock_ident_split_mode = 0;
+static inline int z72_file_identity(z72_u32 id, struct z72_file_identity *out, int *prot)
+{
+    if (g_mock_ident_split_mode && g_mock_ident_rc > 0) {
+        z72_u32 card = id >> 29;
+        z72_u32 type = id & 1u;
+        if ((card == 0u && type != 0u) || (card == 1u && type != 1u)) return 0;
+    }
+    if (out) *out = g_mock_ident;
+    if (prot) *prot = g_mock_ident_prot;
+    return g_mock_ident_rc;
+}
+
 #include "burst_under_test.c"
 
 /* ---------------------------------------------------------- SDK / HW mocks */
@@ -820,6 +850,240 @@ Z72_TEST(item4_index_worker_zero_hz_idle_and_wakes_on_burst)
     Z72_ASSERT_EQ(mock_worker_sleep_250_calls, 0);
 }
 
+static z72_u32 g_pb_tick = 1000u;
+static unsigned short g_pb_page[2] = { 3u, 0x10u };
+static z72_u32 g_pb_tile_id;
+static z72_u32 g_pb_widget[48];
+static z72_u32 g_pb_info[12];
+static z72_u32 g_pb_seek_seq[4];
+static int g_pb_seek_idx;
+static int g_pb_send_calls;
+static int g_pb_badge_draw_calls;
+static int g_pb_text_fallback_calls;
+static z72_u32 g_pb_last_sent_op;
+static z72_u32 g_pb_last_icon;
+static unsigned short g_del_text_buf[40];
+
+static z72_u32 pb_tick(void) { return g_pb_tick; }
+static const unsigned short *pb_page(void) { return g_pb_page; }
+static const z72_u32 *pb_tile(u32 tile) { (void)tile; return &g_pb_tile_id; }
+static const z72_u32 *pb_tile_info(u32 tile) { (void)tile; g_pb_info[7] = 1u; g_pb_info[8] = 99u; return g_pb_info; }
+static z72_u32 *pb_widget_obj(u32 a, u32 b) { (void)a; (void)b; return g_pb_widget; }
+static void pb_set_widget_icon(u32 *w, u32 icon, u32 kind) { w[2] = icon; w[3] = kind; g_pb_last_icon = icon; g_pb_badge_draw_calls++; }
+static void pb_show_widget(u32 a, u32 b, u32 c) { (void)a; (void)b; (void)c; }
+static void pb_text_fallback(u32 tile, u32 show, const char *s) { (void)tile; (void)show; (void)s; g_pb_text_fallback_calls++; }
+static int pb_snprintf(char *out, u32 n, const char *fmt, u32 v) { return snprintf(out, n, fmt, v); }
+static u32 pb_date_seek_cb(const void *d, u32 dir, const void *dt, u32 *id)
+{
+    (void)d; (void)dir; (void)dt;
+    if (g_pb_seek_idx < 4 && g_pb_seek_seq[g_pb_seek_idx]) {
+        *id = g_pb_seek_seq[g_pb_seek_idx++];
+        return 0x043a0080u;
+    }
+    return 0x043a0083u;
+}
+static u32 pb_send_move(u32 op, u32 sz, const void *req, u32 *bytes, u32 *out)
+{
+    (void)sz; (void)req;
+    g_pb_send_calls++;
+    g_pb_last_sent_op = op;
+    if (out) out[0] = g_pb_tile_id;
+    if (bytes) *bytes = 4u;
+    return 1u;
+}
+static u32 pb_query_del(u32 img, u32 mode, u32 *reply) { (void)mode; reply[0] = reply[1] = 0u; return img; }
+static u32 pb_open_del(u32 scene, u32 page) { (void)scene; return page; }
+static u32 pb_noop(void) { return 0u; }
+static void pb_noop_v(u32 a) { (void)a; }
+static void pb_noop_vp(const u32 *p) { (void)p; }
+static u32 pb_confirm_ok(u32 a, u32 b, u32 c, u32 d) { (void)a; (void)b; (void)c; (void)d; return 1u; }
+static const u32 *pb_cur_tile(void) { return &g_pb_tile_id; }
+
+static void pb_memcpy(void *d, const void *s, u32 n) { memcpy(d, s, n); }
+static void *mock_pb_call(z72_u32 address)
+{
+    switch (address) {
+    case 0x10360facu: return (void *)pb_memcpy;
+    case 0x1062e59du: return (void *)pb_tick;
+    case 0x1063c2b3u: case 0x1070f52bu: return (void *)pb_page;
+    case 0x1070b7b1u: return (void *)pb_tile;
+    case 0x105dced1u: return (void *)pb_tile_info;
+    case 0x105dc8d9u: return (void *)pb_widget_obj;
+    case 0x106361c9u: return (void *)pb_set_widget_icon;
+    case 0x105dc8f5u: return (void *)pb_show_widget;
+    case 0x105dd653u: return (void *)pb_text_fallback;
+    case 0x103fd621u: return (void *)pb_snprintf;
+    case 0x105681bbu: return (void *)pb_date_seek_cb;
+    case 0x10655e19u: return (void *)pb_send_move;
+    case 0x1065603fu: return (void *)pb_query_del;
+    case 0x1063ab75u: return (void *)pb_open_del;
+    case 0x1070f3b5u: return (void *)pb_cur_tile;
+    case 0x10724437u: case 0x10723aebu: return (void *)pb_confirm_ok;
+    case 0x1060b489u: case 0x1065fe99u: return (void *)pb_noop_v;
+    case 0x1076b2b9u: return (void *)pb_noop_vp;
+    case 0x106186c5u: case 0x1066cb29u: case 0x1066cb39u: case 0x107243e1u:
+    default: return (void *)pb_noop;
+    }
+}
+
+Z72_TEST(edge_badge_navigation_and_burst_apis)
+{
+    reset_burst_state();
+    bind_badges(200u);
+    memset(counts, 0, sizeof(counts));
+    mock_menu_state = 0u;
+    mock_play_state = 1u;
+    mock_review_state = 0u;
+    mock_grid_layout = 2u;
+    mock_stick_mode = 1u;
+    g_pb_page[0] = 3u; g_pb_page[1] = 0x10u;
+    g_pb_badge_draw_calls = g_pb_text_fallback_calls = g_pb_send_calls = 0;
+
+    /* Record a 3-shot burst (keys 100, 101, 102) + snapshot grouping ON. */
+    shutter(0x1022aa5du);
+    z72_u32 k0 = make_key(0, 100, 100), k1 = make_key(0, 100, 101), k2 = make_key(0, 100, 102);
+    z72_u32 a0[5] = { k0 }, a1[5] = { k1 }, a2[5] = { k2 };
+    image_after(image_before(0x041f0002u, (z72_u32)(uintptr_t)a0));
+    image_after(image_before(0x041f0002u, (z72_u32)(uintptr_t)a1));
+    image_after(image_before(0x041f0002u, (z72_u32)(uintptr_t)a2));
+    shutter(0x1022aa25u);
+    Z72_ASSERT_EQ(burst_snapshot(1), 1);
+    Z72_ASSERT_EQ(burst_browsing(2u), 1);
+    Z72_ASSERT_EQ(burst_browsing(4u), 1);
+    Z72_ASSERT_EQ(burst_visible(k0), 1);
+    Z72_ASSERT_EQ(burst_visible(k1), 0);
+
+    /* burst_next_hidden finds k1 and k2, not cover k0. */
+    z72_u32 cur = 0u, hidden_cnt = 0u;
+    while (burst_next_hidden(k0 & ~0x7ffffu, &cur)) ++hidden_cnt;
+    Z72_ASSERT_EQ(hidden_cnt, 2u);
+
+    /* date_seek skips hidden k1 and returns cover k0 / next visible k99. */
+    g_pb_seek_idx = 0;
+    g_pb_seek_seq[0] = k1; g_pb_seek_seq[1] = k2; g_pb_seek_seq[2] = make_key(0, 100, 105); g_pb_seek_seq[3] = 0u;
+    z72_u32 sid = k0;
+    mock_stick_mode = 2u;
+    Z72_ASSERT_EQ(date_seek(NULL, 0u, NULL, &sid), 0x043a0080u);
+    Z72_ASSERT_EQ(sid, make_key(0, 100, 105));
+
+    /* badge() creates, reuses, and overflows cleanly after BADGES slots (9). */
+    Z72_ASSERT_EQ(badge(3u), 200u);
+    Z72_ASSERT_EQ(badge(3u), 200u);
+    for (z72_u32 c = 4u; c <= 11u; ++c) Z72_ASSERT_GT(badge(c), 0u);
+    Z72_ASSERT_EQ(badge(12u), 0u);
+    Z72_ASSERT_EQ(badge(1000u), 0u);
+
+    /* tile_number draws badge icon on cover tile, falls back on overflow/non-cover. */
+    g_pb_tile_id = k0;
+    g_pb_widget[2] = 0u; g_pb_widget[3] = 2u;
+    tile_number(0u, 1u, "1");
+    Z72_ASSERT_EQ(g_pb_badge_draw_calls, 1);
+    g_pb_widget[3] = 0u; g_pb_widget[2] = 200u; /* restore path (1 restore + 1 badge draw) */
+    tile_number(0u, 1u, "1");
+    Z72_ASSERT_EQ(g_pb_badge_draw_calls, 3);
+    g_pb_tile_id = k1; /* hidden non-cover falls back to stock */
+    tile_number(0u, 1u, "2");
+    Z72_ASSERT_EQ(g_pb_text_fallback_calls, 1);
+
+    /* navigation: map_stick/final_stick + move_picture UP/DOWN/LEFT/RIGHT + adjacent(). */
+    g_pb_page[1] = 2u; /* single-photo page -> playback_controls() == 2 */
+    seek_hook = Z72_INLINE_READY;
+    mock_stick_id = k0;
+    z72_u32 pkt[16] = {0};
+    pkt[0x2c / 4] = DOWN;
+    final_stick((z72_u32)(uintptr_t)pkt);
+    Z72_ASSERT_EQ(pending, (z72_u32)DOWN);
+    struct move_request mreq = { .id = k0, .distance = 1u, .direction = 0u };
+    z72_u32 out_bytes = 0u, out_id[2] = {0};
+    g_pb_tile_id = k0;
+    Z72_ASSERT_EQ(move_picture(15u, sizeof(mreq), &mreq, &out_bytes, out_id), 1u);
+    Z72_ASSERT_EQ(adjacent(k0, photo_group(k0), 1u), k1);
+    Z72_ASSERT_EQ(adjacent(k2, photo_group(k2), 0u), k1);
+    pkt[0x2c / 4] = 0u;
+    map_stick((z72_u32)(uintptr_t)pkt); /* release */
+    pkt[0x2c / 4] = UP; /* blocked on cover */
+    map_stick((z72_u32)(uintptr_t)pkt);
+    Z72_ASSERT_EQ(blocked, 1u);
+    pkt[0x2c / 4] = 0u;
+    map_stick((z72_u32)(uintptr_t)pkt);
+    pkt[0x2c / 4] = RIGHT;
+    map_stick((z72_u32)(uintptr_t)pkt);
+    g_pb_tile_id = k2; /* causes cover-redirect second send */
+    Z72_ASSERT_EQ(move_picture(15u, sizeof(mreq), &mreq, &out_bytes, out_id), 1u);
+    Z72_ASSERT_GE(g_pb_send_calls, 3);
+
+    /* Burst configure/target + register_services. */
+    Z72_ASSERT_EQ(burst_target(0u, 0x105681bbu), (z72_u32)(uintptr_t)date_seek);
+    Z72_ASSERT_EQ(burst_configure(), 1);
+    struct z72_services svc = {0};
+    register_services(&svc);
+    Z72_ASSERT_PTR_EQ(svc.burst_snapshot, burst_snapshot);
+}
+
+Z72_TEST(edge_delete_inspection_popup_and_worker)
+{
+    reset_burst_state();
+    delete_hook = Z72_INLINE_READY;
+    delete_text.storage = g_del_text_buf;
+    mock_grid_layout = 2u;
+    g_pb_page[0] = 3u; g_pb_page[1] = 0x10u;
+    mock_delete_popup[4] = 0x10971d14u;
+    mock_delete_popup[10] = DELETE_HEADER;
+    g_mock_ident = (struct z72_file_identity){ .time = 12345u, .size = 4096u, .high = 0u };
+    g_mock_ident_rc = 1;
+    g_mock_ident_prot = 0;
+    g_mock_ident_split_mode = 1;
+
+    /* Record a split 2-card file_before + confirmed 2-shot burst (including peer on card 1) with saved identities. */
+    shutter(0x1022aa5du);
+    z72_u32 k0 = make_key(0, 100, 10), k1 = make_key(0, 100, 11);
+    z72_u32 p0 = make_key(1, 100, 10) | 1u;
+    z72_u32 owner[12] = {0};
+    owner[4] = 2u; owner[5] = 1u; owner[6] = k0; owner[8] = 1u; owner[9] = p0;
+    z72_u32 farg[4] = { 0u, 0u, 0u, (z72_u32)(uintptr_t)owner };
+    file_before(0x041b0030u, (z72_u32)(uintptr_t)farg);
+    z72_u32 a0[5] = { k0 }, ap0[5] = { p0 }, a1[5] = { k1 };
+    image_after(image_before(0x041f0002u, (z72_u32)(uintptr_t)a0));
+    image_after(image_before(0x041f0002u, (z72_u32)(uintptr_t)ap0));
+    image_after(image_before(0x041f0002u, (z72_u32)(uintptr_t)a1));
+    shutter(0x1022aa25u);
+    Z72_ASSERT_EQ(burst_snapshot(1), 1);
+
+    /* prepare_delete_popup stages group confirmation, query_delete/open_delete/check_delete/confirm_delete/close_delete. */
+    g_pb_tile_id = k0;
+    Z72_ASSERT_EQ(prepare_delete_popup(0), 1);
+    Z72_ASSERT_EQ(delete_popup_prepared(), 1);
+    z72_u32 reply[2] = { 9, 9 };
+    Z72_ASSERT_EQ(query_delete(k0, 0u, reply), k0);
+    Z72_ASSERT_EQ(open_delete(3u, 0x44u), 0x43u);
+    Z72_ASSERT_EQ(check_delete(), 0u);
+    Z72_ASSERT_EQ(delete_label(1) > 0u, 1);
+    Z72_ASSERT_EQ(delete_label(0) > 0u, 1);
+
+    /* send_group_delete rewrites private request variant 0 -> 1. */
+    deletion.submitted = 1u;
+    z72_u32 req[4] = { 0u, DELETE_REQUEST, 0u, 0u }, rb = 0u, rout[2] = {0};
+    Z72_ASSERT_EQ(send_group_delete(9u, 16u, req, &rb, rout), 1u);
+    deletion.submitted = 0u;
+
+    /* delete_selected/delete_count/delete_next/delete_member flow. */
+    z72_u32 dreq[4] = { 0u, DELETE_REQUEST, 0u, 0u };
+    z72_u32 dpar[4] = { 0u, 0u, 0u, (z72_u32)(uintptr_t)dreq };
+    z72_u32 dmsg[6] = { 0u, 0u, 0u, 0u, 0u, (z72_u32)(uintptr_t)dpar };
+    delete_selected(dmsg);
+    deletion.running = 1u; deletion.submitted = 1u; deletion.next = 0u;
+    Z72_ASSERT_GE(delete_count(), 1u);
+    z72_u32 next_id = delete_next();
+    Z72_ASSERT_NE(next_id, 0u);
+    Z72_ASSERT_EQ(delete_member(next_id, 0u, 1u), 0u);
+    deletion.running = 0u; deletion.submitted = 0u;
+    close_delete(NULL);
+    Z72_ASSERT_EQ(deletion.image, 0u);
+    /* delete_stock retires when both physical files vanish. */
+    g_mock_ident_rc = 0;
+    Z72_ASSERT_EQ(delete_stock(k1, 0u, 1u), 0u);
+}
+
 int main(void)
 {
     Z72_RUN(item1_query_mismatch_aborts_chain_and_latches);
@@ -833,5 +1097,7 @@ int main(void)
     Z72_RUN(item4_disabled_skips_boot_reads_and_worker_then_loads_on_enable);
     Z72_RUN(item4_single_shots_do_not_dirty_index_but_bursts_do);
     Z72_RUN(item4_index_worker_zero_hz_idle_and_wakes_on_burst);
+    Z72_RUN(edge_badge_navigation_and_burst_apis);
+    Z72_RUN(edge_delete_inspection_popup_and_worker);
     return z72_test_summary();
 }

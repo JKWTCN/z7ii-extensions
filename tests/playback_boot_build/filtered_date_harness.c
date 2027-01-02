@@ -49,6 +49,16 @@ z72_u32 z72_setup_menu_show_child(const z72_u32 *prev, const z72_u32 *hdr, const
     return 0;
 }
 
+static z72_u32 g_date_widgets_fake[3][64];
+static z72_u32 g_fake_page[6];
+static z72_u32 g_touch_hit_widget;
+static z72_u32 fw_date_widget_lookup(z72_u32 id, z72_u32 scene);
+static void fw_date_draw(z72_u32 w, const struct playback_date *d, z72_u32 f, z72_u32 cur, z72_u32 idx);
+static void fw_date_touch_info(z72_u32 *det, z72_u32 *w);
+static void fw_date_v2(z72_u32 a, z72_u32 b);
+static void fw_date_v3(z72_u32 a, z72_u32 b, z72_u32 c);
+static void fw_date_show_page(const z72_u32 *a, z72_u32 b, z72_u32 c) { (void)a; (void)b; (void)c; }
+
 static void fw_copy_bytes(void *to, const void *from, z72_u32 bytes)
 {
     z72_u32 addr = (z72_u32)(uintptr_t)from;
@@ -58,8 +68,18 @@ static void fw_copy_bytes(void *to, const void *from, z72_u32 bytes)
 
 static void *mock_native_call(z72_u32 address)
 {
-    if (address == 0x10360facu) return (void *)fw_copy_bytes;
-    abort();
+    switch (address) {
+    case 0x10360facu: return (void *)fw_copy_bytes;
+    case 0x10635cefu: return (void *)fw_date_widget_lookup;
+    case 0x106fd321u: return (void *)fw_date_draw;
+    case 0x10623521u: return (void *)fw_date_touch_info;
+    case 0x10636a07u: case 0x1063ac0du: return (void *)fw_date_v3;
+    case 0x106361cdu: case 0x106361b7u: case 0x10635cf3u: case 0x10635cebu:
+    case 0x1063618bu: return (void *)fw_date_v2;
+    case 0x1061db49u: return (void *)fw_date_v2;
+    case 0x10635a8bu: return (void *)fw_date_v3;
+    default: return (void *)fw_date_show_page;
+    }
 }
 
 static const void *mock_ptr(z72_u32 address)
@@ -278,8 +298,73 @@ Z72_TEST(item3_i_menu_date_editor_uses_dedicated_0x4a_events_and_i_close)
     Z72_ASSERT_EQ(menu_ok_430, 1);
 }
 
+static z72_u32 fw_date_widget_lookup(z72_u32 id, z72_u32 scene)
+{
+    (void)scene;
+    if (id == 0xa82) return (z72_u32)(uintptr_t)g_date_widgets_fake[0];
+    if (id == 0xa84) return (z72_u32)(uintptr_t)g_date_widgets_fake[1];
+    if (id == 0xa86) return (z72_u32)(uintptr_t)g_date_widgets_fake[2];
+    if (id == 0xa81 || id == 0xa83 || id == 0xa85) return (z72_u32)(uintptr_t)g_date_widgets_fake[0];
+    return 0u;
+}
+static void fw_date_draw(z72_u32 w, const struct playback_date *d, z72_u32 f, z72_u32 cur, z72_u32 idx)
+{ (void)w; (void)d; (void)f; (void)cur; (void)idx; }
+static void fw_date_touch_info(z72_u32 *det, z72_u32 *w) { (void)det; *w = g_touch_hit_widget; }
+static void fw_date_v2(z72_u32 a, z72_u32 b) { (void)a; (void)b; }
+static void fw_date_v3(z72_u32 a, z72_u32 b, z72_u32 c) { (void)a; (void)b; (void)c; }
+
+Z72_TEST(item3_date_editor_widget_and_navigation_edges)
+{
+    /* Exercise date_page_init, focus_date, step_date wraps, leap-year clamp, touch, apply_date. */
+    date_field = 0u;
+    draft_date = (struct playback_date){ 2000u, 1u, 31u };
+    date_page_init(g_fake_page);
+    Z72_ASSERT_EQ(g_date_widgets_fake[0][0x88 / 4], 0x009202cbu);
+
+    /* Year wraps 2000 -> 2099 -> 2000; month wraps 1 -> 12 -> 1; Feb clamps 31 -> 29 (2000) -> 28 (2001). */
+    date_down();
+    Z72_ASSERT_EQ(draft_date.year, 2099u);
+    date_up();
+    Z72_ASSERT_EQ(draft_date.year, 2000u);
+    date_right();
+    Z72_ASSERT_EQ(date_field, 1u);
+    date_up();
+    Z72_ASSERT_EQ(draft_date.month, 2u);
+    Z72_ASSERT_EQ(draft_date.day, 29u);
+    date_left();
+    date_up();
+    Z72_ASSERT_EQ(draft_date.year, 2001u);
+    Z72_ASSERT_EQ(draft_date.day, 28u);
+    date_right();
+    date_down();
+    date_down();
+    Z72_ASSERT_EQ(draft_date.month, 12u);
+    date_up();
+    Z72_ASSERT_EQ(draft_date.month, 1u);
+    date_right();
+    Z72_ASSERT_EQ(date_field, 2u);
+    draft_date.day = 1u;
+    date_down();
+    Z72_ASSERT_EQ(draft_date.day, 31u);
+    date_up();
+    Z72_ASSERT_EQ(draft_date.day, 1u);
+
+    /* date_touch focuses matching widget; null widget is no-op. */
+    g_touch_hit_widget = 0u;
+    date_touch();
+    g_touch_hit_widget = (z72_u32)(uintptr_t)g_date_widgets_fake[1];
+    date_touch();
+    Z72_ASSERT_EQ(date_field, 1u);
+
+    /* apply_date packs date into settings word cleanly. */
+    draft_date = (struct playback_date){ 2026u, 6u, 15u };
+    apply_date();
+    Z72_ASSERT_EQ(mock_filter_val >> Z72_DATE_SHIFT, ((2026u - 1980u) << 9) | (6u << 5) | 15u);
+}
+
 int main(void)
 {
     Z72_RUN(item3_i_menu_date_editor_uses_dedicated_0x4a_events_and_i_close);
+    Z72_RUN(item3_date_editor_widget_and_navigation_edges);
     return z72_test_summary();
 }

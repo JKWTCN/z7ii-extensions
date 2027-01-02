@@ -14,31 +14,39 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 
 def _prepare_filtered_menu_sources(work: Path) -> None:
-    src_dir = REPO_ROOT / "extensions/plugins/filtered_playback"
     for name in ("filter.h", "title_glyphs.h", "date_editor.h"):
-        text = (src_dir / name).read_text(encoding="utf-8")
+        transforms: list[tuple[str, str]] = []
         if name == "date_editor.h":
-            text = text.replace("WORD(widget+0x88)=0x009202cbu;", "mock_word_write(widget+0x88,0x009202cbu);")
-            text = text.replace("(const z72_u32 *)DATE_HEADER", "mock_date_header")
-        (work / name).write_text(text, encoding="utf-8")
+            transforms = [
+                ("WORD(widget+0x88)=0x009202cbu;", "mock_word_write(widget+0x88,0x009202cbu);"),
+                ("(const z72_u32 *)DATE_HEADER", "mock_date_header"),
+            ]
+        z72_host_harness.write_wrapped_source(
+            f"extensions/plugins/filtered_playback/{name}",
+            work / name,
+            transforms=transforms,
+        )
 
-    menu_c = (src_dir / "menu.c").read_text(encoding="utf-8")
-    menu_c = menu_c.replace(
-        "#define NATIVE Z72_SWITCH_CALL",
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))mock_native_call(a))",
-        1,
+    z72_host_harness.write_wrapped_source(
+        "extensions/plugins/filtered_playback/menu.c",
+        work / "filtered_menu_under_test.c",
+        transforms=[
+            (
+                "#define NATIVE Z72_SWITCH_CALL",
+                "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))mock_native_call(a))",
+            ),
+            (
+                "#define WORD Z72_SWITCH_WORD",
+                "#define WORD(a) mock_word_read(a)",
+            ),
+            ("(const z72_u32 *)0xb18545fcu", "mock_choice_header"),
+        ],
     )
-    menu_c = menu_c.replace(
-        "#define WORD Z72_SWITCH_WORD",
-        "#define WORD(a) mock_word_read(a)",
-        1,
-    )
-    menu_c = menu_c.replace("(const z72_u32 *)0xb18545fcu", "mock_choice_header")
-    (work / "filtered_menu_under_test.c").write_text(menu_c, encoding="utf-8")
 
 
 class TestFilteredDateEditor(unittest.TestCase):

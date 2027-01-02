@@ -106,7 +106,9 @@ static void add_scan_entry(const char *alias, unsigned char attrs)
 /* Firmware stubs */
 static void fw_cache_nop(volatile void *p, z72_u32 n) { (void)p; (void)n; }
 static z72_u32 fw_clock(void) { return ++mock_clock_ms; }
-static z72_u32 fw_probe_name(const char *path) { (void)path; return FILE_MISSING; }
+static int use_probe_invalid;
+static z72_u32 fw_probe_name(const char *path) { (void)path; return use_probe_invalid ? 0x80001001u : FILE_MISSING; }
+static z72_u32 fw_probe_wrap(const char *path) { return fw_probe_name(path); }
 static z72_u32 fw_dir_exists(const char *path) { (void)path; return (z72_u32)mock_dir_exists; }
 static z72_u32 fw_mkdir(const char *path, z72_u32 attr)
 {
@@ -226,7 +228,7 @@ static void *mock_card_call(z72_u32 address)
     switch (address) {
     case 0x1034f9edu: case 0x1034fa29u: return (void *)fw_cache_nop;
     case 0x1062e59du: return (void *)fw_clock;
-    case 0x105bedc5u: return (void *)fw_probe_name;
+    case 0x105bedc5u: return (void *)fw_probe_wrap;
     case 0x104d3ef1u: return (void *)fw_dir_exists;
     case 0x104d3ea5u: return (void *)fw_mkdir;
     case 0x104d3c01u: return (void *)fw_open_init;
@@ -363,6 +365,116 @@ Z72_TEST(test_populated_index_and_startup_write_invalidation)
     extension_settings_finish_startup();
 }
 
+static int mock_route_rc = -1;
+static int mock_route_calls;
+static int custom_save_route(const struct extension_settings_file *s, const z72_u32 *w,
+                             z72_u32 c, extension_record_valid v)
+{
+    (void)s; (void)w; (void)c; (void)v;
+    ++mock_route_calls;
+    return mock_route_rc;
+}
+
+Z72_TEST(test_drive_fallback_wide_index_bak_and_clear_slot)
+{
+    mock_fs_reset();
+    use_probe_invalid = 0;
+    mock_load_slot = Z72_LOAD_SLOT_UNKNOWN;
+    extension_settings_init();
+    Z72_ASSERT_EQ(extension_settings_module_drive(), 0);
+
+    mock_load_slot = Z72_LOAD_SLOT_SD;
+    use_probe_invalid = 1;
+    extension_settings_init();
+    Z72_ASSERT_EQ(extension_settings_module_drive(), 'B');
+    {
+        char ext_path[Z72_SETTINGS_PATH_BYTES];
+        extension_settings_path(ext_path, "CHECK", "CFG");
+        Z72_ASSERT_STR_EQ(ext_path, "B:\\Z72EXT\\CHECK.CFG");
+    }
+    use_probe_invalid = 0;
+    extension_settings_init();
+    Z72_ASSERT_EQ(extension_settings_module_drive(), 'B');
+
+    /* Verify BAK recovery, corrupt complement rejection, and wrong magic rejection. */
+    struct extension_settings_file f = Z72_EXTENSION_SETTINGS("REC01", 0x99887766u, valid_any);
+    z72_u32 word = 0;
+    add_record_file("B:\\EXTENSIONS\\REC01.CFG", 0x11111111u, 11u); /* wrong magic */
+    add_record_file("B:\\EXTENSIONS\\REC01.BAK", 0x99887766u, 33u); /* valid BAK */
+    extension_settings_finish_startup();
+    Z72_ASSERT_EQ(extension_settings_select(&f), 33);
+
+    /* Corrupt complement on CFG and invalid validator value fall back to 0. */
+    int idx = find_file("B:\\EXTENSIONS\\REC01.BAK");
+    Z72_ASSERT_GE(idx, 0);
+    z72_u32 bad[3] = { 0x99887766u, 33u, 33u };
+    memcpy(mock_files[idx].data, bad, sizeof(bad));
+    Z72_ASSERT_EQ(extension_settings_select(&f), -1);
+
+    /* Wide-char directory entry indexing + BAK retention on corrupt primary write. */
+    mock_fs_reset();
+    add_scan_entry("WIDE.CFG", 0x20u);
+    const char *wname = "WIDE.CFG";
+    for (int i = 0; wname[i]; ++i) mock_scan_entries[0].name[i] = (unsigned short)wname[i];
+    mock_scan_entries[0].name[8] = 0;
+    mock_scan_status = FS_OK;
+    extension_settings_init();
+    Z72_ASSERT_EQ(extension_settings_module_drive(), 'A');
+
+    struct extension_settings_file wf = Z72_EXTENSION_SETTINGS("WIDE", 0x12340001u, valid_any);
+    wf.drive = 'A';
+    add_record_file("A:\\EXTENSIONS\\WIDE.CFG", 0xdeadbeefu, 5u);
+    add_record_file("A:\\EXTENSIONS\\WIDE.BAK", 0x12340001u, 22u);
+    z72_u32 new_val = 44u;
+    Z72_ASSERT_EQ(extension_settings_write_slot(&wf, &new_val, 1, 0, 0), 1);
+    Z72_ASSERT_EQ(extension_settings_read_slot(&wf, &word, 1, 0, 0), 1u);
+    Z72_ASSERT_EQ(word, 44u);
+
+    /* Overwrite valid primary + existing backup exercises backup replacement path. */
+    add_record_file("A:\\EXTENSIONS\\WIDE.BAK", 0x12340001u, 21u);
+    new_val = 55u;
+    Z72_ASSERT_EQ(extension_settings_write_slot(&wf, &new_val, 1, 0, 0), 1);
+    Z72_ASSERT_EQ(extension_settings_read_slot(&wf, &word, 1, 0, 0), 1u);
+    Z72_ASSERT_EQ(word, 55u);
+
+    /* Clear slot: rejects slot 0 and out-of-range; returns 1 on missing dir; removes BAK/TMP/CFG. */
+    Z72_ASSERT_EQ(extension_settings_clear_slot(0), 0);
+    Z72_ASSERT_EQ(extension_settings_clear_slot(Z72_SETTINGS_USER_SLOTS + 1u), 0);
+    mock_dir_exists = 0;
+    Z72_ASSERT_EQ(extension_settings_clear_slot(1), 1);
+    Z72_ASSERT_EQ(extension_settings_slot_exists(1), 0);
+    mock_dir_exists = 1;
+    Z72_ASSERT_EQ(extension_settings_slot_exists(1), 1);
+    mock_scan_count = 0;
+    add_scan_entry("ITEM.BAK", 0x20u);
+    add_scan_entry("ITEM.TMP", 0x20u);
+    add_scan_entry("ITEM.CFG", 0x20u);
+    add_scan_entry("BAD*!.CFG", 0x20u); /* skipped invalid char */
+    add_scan_entry("A.C", 0x20u);       /* skipped too short */
+    add_record_file("A:\\EXTENSIONS\\U1\\ITEM.BAK", 1u, 1u);
+    add_record_file("A:\\EXTENSIONS\\U1\\ITEM.TMP", 1u, 1u);
+    add_record_file("A:\\EXTENSIONS\\U1\\ITEM.CFG", 1u, 1u);
+    Z72_ASSERT_EQ(extension_settings_clear_slot(1), 1);
+    Z72_ASSERT_EQ(find_file("A:\\EXTENSIONS\\U1\\ITEM.CFG"), -1);
+
+    /* save_route override and fallback. */
+    mock_route_calls = 0;
+    mock_route_rc = 1;
+    extension_settings_route_saves(custom_save_route);
+    Z72_ASSERT_EQ(extension_settings_save(&wf, 12u), 1);
+    Z72_ASSERT_EQ(mock_route_calls, 1);
+    mock_route_rc = -1;
+    Z72_ASSERT_EQ(extension_settings_save(&wf, 13u), 1);
+    Z72_ASSERT_EQ(mock_route_calls, 2);
+    extension_settings_route_saves(0);
+    Z72_ASSERT_GT(extension_settings_startup_ms(), 0u);
+    char pbuf[Z72_SETTINGS_PATH_BYTES];
+    char *fn = extension_settings_path(pbuf, "TESTNAME", "CFG");
+    Z72_ASSERT_STR_EQ(fn, "TESTNAME.CFG");
+    (void)fw_probe_wrap;
+    extension_settings_finish_startup();
+}
+
 int main(void)
 {
     Z72_RUN(test_empty_directory_startup_no_redundant_card_opens);
@@ -370,5 +482,6 @@ int main(void)
     Z72_RUN(test_subdirs_only_directory_indexes_empty_without_fallback);
     Z72_RUN(test_real_fs_error_falls_back_safely);
     Z72_RUN(test_populated_index_and_startup_write_invalidation);
+    Z72_RUN(test_drive_fallback_wide_index_bak_and_clear_slot);
     return z72_test_summary();
 }

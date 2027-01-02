@@ -300,6 +300,8 @@ Z72_TEST(test_restart_request_task_start_failure_restores_hook)
     Z72_ASSERT_EQ(z72_restart_pending(), 0);
     Z72_ASSERT_EQ(mock_hook_installed, 0);
     Z72_ASSERT_EQ(z72_restart_ready(), 0); /* FINISHED: one-shot safety preserved */
+    z72_restart_request();
+    Z72_ASSERT_EQ(z72_restart_pending(), 0);
 }
 
 int main(void)

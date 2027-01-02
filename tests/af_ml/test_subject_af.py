@@ -95,87 +95,95 @@ static inline int z72_live_display_state(z72_u32 bank) { (void)bank; return 1; }
 """
 
 
+def _sub_preserve_lines(pattern: str, repl: str, *, count: int = 0, flags: int = 0):
+    def _transform(text: str) -> str:
+        def _rep(match: re.Match[str]) -> str:
+            orig_nl = match.group(0).count("\n")
+            new_nl = repl.count("\n")
+            return repl + ("\n" * (orig_nl - new_nl) if orig_nl > new_nl else "")
+
+        return re.sub(pattern, _rep, text, count=count, flags=flags)
+
+    return _transform
+
+
 def _prepare_subject_af_source(work: Path) -> None:
-    src = (REPO_ROOT / "extensions/sdk/core/subject_af.c").read_text(encoding="utf-8")
-    src = src.replace(
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-        "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))harness_native(a))",
-        1,
-    )
-    src = src.replace(
-        "#define WORD(a) (*(volatile u32 *)(a))",
-        "#define WORD(a) (*harness_word(a))",
-        1,
-    )
-    src = src.replace(
-        "#define HALF(a) (*(volatile uint16_t *)(a))",
-        "#define HALF(a) (*harness_half(a))",
-        1,
-    )
-    src = src.replace(
-        "#define BYTE(a) (*(volatile unsigned char *)(a))",
-        "#define BYTE(a) (*harness_byte(a))",
-        1,
-    )
-    # Hook STORE(auto_display_epoch, epoch) so we can assert exact publish ordering in host C too!
-    src = src.replace(
-        "if (automatic) STORE(auto_display_epoch,epoch);",
-        "if (automatic) { harness_on_publish_auto_epoch(forwarded); STORE(auto_display_epoch,epoch); }",
-        1,
-    )
-    # Allow subject_worker's infinite loop to stop cleanly after bounded iterations.
-    src = re.sub(
-        r"static void subject_worker\(void \*unused\)\r?\n\{\r?\n    \(void\)unused;\r?\n    u32 last_epoch=0;\r?\n    for \(;;\) \{",
-        "static void subject_worker(void *unused)\n{\n    (void)unused;\n    u32 last_epoch=0;\n    for (; !g_worker_stop;) {",
-        src,
-        count=1,
-    )
+    import z72_host_harness
+
     # Redirect subject_af_meter.h naked ARM trampoline to a C stub via include override.
-    meter_src = (REPO_ROOT / "extensions/sdk/core/subject_af_meter.h").read_text(encoding="utf-8")
-    meter_src = re.sub(
-        r"__attribute__\(\(naked,aligned\(4\)\)\)\r?\nstatic u32 meter_select_native\([^\n]*\)\r?\n\{.*?\r?\n\}",
-        "static u32 meter_select_native(u32 a,u32 b,u32 c) { (void)a; (void)b; (void)c; return 0; }",
-        meter_src,
-        count=1,
-        flags=re.DOTALL,
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/core/subject_af_meter.h",
+        work / "subject_af_meter.h",
+        transforms=[
+            _sub_preserve_lines(
+                r"__attribute__\(\(naked,aligned\(4\)\)\)\nstatic u32 meter_select_native\([^\n]*\)\n\{.*?\n\}",
+                "static u32 meter_select_native(u32 a,u32 b,u32 c) { (void)a; (void)b; (void)c; return 0; }",
+                count=1,
+                flags=re.DOTALL,
+            ),
+        ],
     )
-    (work / "subject_af_meter.h").write_text(meter_src, encoding="utf-8")
 
     # Instrument subject_af_follow.h: wrap subject_patch_track_in to observe result_lock & plane pointer.
-    follow_src = (REPO_ROOT / "extensions/sdk/core/subject_af_follow.h").read_text(encoding="utf-8")
-    follow_src = follow_src.replace(
-        '#include "subject_af_match.h"',
-        '#include "subject_af_match.h"\n'
-        'static int harness_track_wrap(const struct subject_plane *frame,const struct subject_patch *patch,\n'
-        '    const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)\n'
-        '{\n'
-        '    harness_on_follow_track(LOAD(result_lock), frame);\n'
-        '    return subject_patch_track_in(frame, patch, anchor, vx, vy, radius, best);\n'
-        '}\n'
-        '#define subject_patch_track_in harness_track_wrap',
-        1,
+    def _wrap_follow_track(text: str) -> str:
+        return text.replace(
+            '#include "subject_af_match.h"',
+            '#include "subject_af_match.h"\n'
+            'static int harness_track_wrap(const struct subject_plane *frame,const struct subject_patch *patch,'
+            ' const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)'
+            ' { harness_on_follow_track(LOAD(result_lock), frame);'
+            ' return subject_patch_track_in(frame, patch, anchor, vx, vy, radius, best); }\n'
+            '#define subject_patch_track_in harness_track_wrap',
+            1,
+        ) + "#undef subject_patch_track_in\n"
+
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/core/subject_af_follow.h",
+        work / "subject_af_follow.h",
+        transforms=[_wrap_follow_track],
     )
-    follow_src += "\n#undef subject_patch_track_in\n"
-    (work / "subject_af_follow.h").write_text(follow_src, encoding="utf-8")
 
     # Instrument subject_af_visual.h to record pointer passed to meter_detail / meter_line_test.
-    visual_src = (REPO_ROOT / "extensions/sdk/core/subject_af_visual.h").read_text(encoding="utf-8")
-    visual_src = visual_src.replace(
-        "u32 detail=meter_detail(",
-        "harness_on_meter_pixel_ptr(p); u32 detail=meter_detail(",
-        1,
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/core/subject_af_visual.h",
+        work / "subject_af_visual.h",
+        transforms=[(
+            "u32 detail=meter_detail(",
+            "harness_on_meter_pixel_ptr(p); u32 detail=meter_detail(",
+        )],
     )
-    (work / "subject_af_visual.h").write_text(visual_src, encoding="utf-8")
 
-    # Helper to reset any wake static added by the fix.
-    extra = []
-    if re.search(r"\binference_wake\b", src):
-        extra.append("    inference_wake.event = 0;")
-    if re.search(r"\binference_event\b", src):
-        extra.append("    inference_event = 0;")
-    src += "\nstatic void harness_reset_subject_extra(void)\n{\n" + "\n".join(extra) + "\n}\n"
-    src += "\nstatic size_t harness_snapshots_bytes(void) { return sizeof(snapshots); }\n"
-    (work / "subject_af_under_test.c").write_text(src, encoding="utf-8")
+    def _append_subject_helpers(text: str) -> str:
+        extra = []
+        if re.search(r"\binference_wake\b", text):
+            extra.append("inference_wake.event = 0;")
+        if re.search(r"\binference_event\b", text):
+            extra.append("inference_event = 0;")
+        return (
+            text
+            + "static void harness_reset_subject_extra(void) { " + " ".join(extra) + " }"
+            + " static size_t harness_snapshots_bytes(void) { return sizeof(snapshots); }\n"
+        )
+
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/core/subject_af.c",
+        work / "subject_af_under_test.c",
+        transforms=[
+            ("#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))harness_native(a))"),
+            ("#define WORD(a) (*(volatile u32 *)(a))", "#define WORD(a) (*harness_word(a))"),
+            ("#define HALF(a) (*(volatile uint16_t *)(a))", "#define HALF(a) (*harness_half(a))"),
+            ("#define BYTE(a) (*(volatile unsigned char *)(a))", "#define BYTE(a) (*harness_byte(a))"),
+            (
+                "if (automatic) STORE(auto_display_epoch,epoch);",
+                "if (automatic) { harness_on_publish_auto_epoch(forwarded); STORE(auto_display_epoch,epoch); }",
+            ),
+            (
+                "static void subject_worker(void *unused)\n{\n    (void)unused;\n    u32 last_epoch=0;\n    for (;;) {",
+                "static void subject_worker(void *unused)\n{\n    (void)unused;\n    u32 last_epoch=0;\n    for (; !g_worker_stop;) {",
+            ),
+            _append_subject_helpers,
+        ],
+    )
 
 
 HARNESS_C = r"""
@@ -724,25 +732,92 @@ class TestSubjectAf(unittest.TestCase):
                 "#define Z72_FEATURE_COUNT 4u\n#define Z72_MODULE_COUNT 1u\n",
                 encoding="ascii",
             )
-            (work / "task_wake.h").write_text(TASK_WAKE_MOCK_H, encoding="utf-8")
-            (work / "af_mode.h").write_text(AF_MODE_MOCK_H, encoding="utf-8")
-            (work / "display_state.h").write_text(DISPLAY_STATE_MOCK_H, encoding="utf-8")
-            (work / "host_version.h").write_text(
-                "#ifndef Z72_HOST_VERSION_H\n"
-                "#define Z72_HOST_VERSION_H\n"
-                "enum z72_host_revision { Z72_HOST_UNKNOWN, Z72_HOST_R5 };\n"
-                "static inline enum z72_host_revision z72_host_detect(void) { return Z72_HOST_R5; }\n"
-                "#endif\n",
-                encoding="utf-8",
+            import z72_host_harness
+
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    (addr, f"harness_native({addr})")
+                    for addr in (
+                        "0x10361083u", "0x103610cdu", "0x103610dbu",
+                        "0x10361117u", "0x103610d3u", "0x103dc539u",
+                    )
+                ],
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/af_mode.h",
+                work / "af_mode.h",
+                transforms=[
+                    (
+                        "return ((z72_u32 (*)(z72_u32))0x1063c7d5u)(id);",
+                        "(void)id; return 0u;",
+                    ),
+                    (
+                        "return *(const volatile z72_u32 *)0xb25519b8u;",
+                        "extern z72_u32 mock_af_bank_val; return mock_af_bank_val;",
+                    ),
+                    (
+                        "if (mode>Z72_AF_MOVIE || z72_af_read(0x168cu)!=mode || z72_af_selector()!=mode)",
+                        "if (0)",
+                    ),
+                    (
+                        "return bank>Z72_AF_MOVIE ? 0 : z72_af_read(bank ? 0xc29u : 0x56bu);",
+                        "extern z72_u32 mock_af_focus_val; (void)bank; return mock_af_focus_val;",
+                    ),
+                    (
+                        "return bank>Z72_AF_MOVIE ? 0 : z72_af_read(z72_af_area_property(bank));",
+                        "extern z72_u32 mock_af_area_val; (void)bank; return mock_af_area_val;",
+                    ),
+                    (
+                        "return bank>Z72_AF_MOVIE ? 0 : z72_af_read(z72_af_subject_property(bank,area));",
+                        "extern z72_u32 mock_af_subject_val; (void)bank; (void)area; return mock_af_subject_val;",
+                    ),
+                    (
+                        "((void (*)(z72_u32,z72_u32))0x1063c7e1u)(id,value);",
+                        "(void)value;",
+                    ),
+                    (
+                        "((void (*)(z72_u32))(bank ? 0x10601c01u : 0x10601c37u))(value);",
+                        "(void)bank; (void)value;",
+                    ),
+                ],
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/display/display_state.h",
+                work / "display_state.h",
+                transforms=[
+                    (
+                        "z72_u32 state=*(const volatile unsigned short *)0xb202c016u;",
+                        "(void)mode; return 1;",
+                    ),
+                    (
+                        "return mode==1u ? !(state&0xffu) && (state>>8)<4u : !mode && !state;",
+                        "return 1;",
+                    ),
+                ],
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/abi/host_version.h",
+                work / "host_version.h",
+                transforms=[
+                    _sub_preserve_lines(
+                        r"static inline enum z72_host_revision z72_host_detect\(void\)\n\{.*?\n\}",
+                        "static inline enum z72_host_revision z72_host_detect(void) { return Z72_HOST_R5; }",
+                        count=1,
+                        flags=re.DOTALL,
+                    ),
+                ],
             )
             # Override subject_af.h tick inline so it routes through harness_native(0x1062e59du).
-            saf_h = (REPO_ROOT / "extensions/sdk/core/subject_af.h").read_text(encoding="utf-8")
-            saf_h = saf_h.replace(
-                "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }",
-                "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))harness_native(0x1062e59du))(); }",
-                1,
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/subject_af.h",
+                work / "subject_af.h",
+                transforms=[(
+                    "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }",
+                    "static inline z72_u32 z72_subject_af_tick(void) { return ((z72_u32 (*)(void))harness_native(0x1062e59du))(); }",
+                )],
             )
-            (work / "subject_af.h").write_text(saf_h, encoding="utf-8")
             _prepare_subject_af_source(work)
 
             harness_file = work / "test_subject_af_gen.c"

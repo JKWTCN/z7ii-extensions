@@ -264,6 +264,7 @@ static u32 fn_write_fd(int fd, const void *data, u32 span, u32 *actual)
     return 0;
 }
 
+static u32 fn_zero_irq(u32 a, u32 b, u32 c, u32 d) { (void)a; (void)b; (void)c; (void)d; return 0u; }
 static void *harness_call(u32 address)
 {
     switch (address) {
@@ -300,6 +301,7 @@ static void *harness_call(u32 address)
     case 0x1047102fu: return (void *)fn_truncate_file;
     case 0x105be9ddu: return (void *)fn_close_fd;
     case 0x1047109du: return (void *)fn_write_fd;
+    case 0x1020a9b3u: return (void *)fn_zero_irq;
     default:
         fprintf(stderr, "Unexpected movie_raw call 0x%08x\n", address);
         fflush(stderr);
@@ -591,11 +593,180 @@ Z72_TEST(test_11_raw_pcm_ring_cursor_bit_exact)
     }
 }
 
+static void dummy_raw_next(u32 ev) { (void)ev; }
+
+/* ==== TEST 5: Deep edge tests for movie_raw mov_sink, FAT32 helper, options & UI ==== */
+Z72_TEST(test_raw_mov_sink_and_options_edges)
+{
+    reset_raw();
+    /* raw_drive_is_fat32 across FAT32, exFAT, and out-of-range drive index */
+    mock_fs_volumes[0x3au] = 2u;
+    mock_fs_volumes[136u + 0x3au] = 4u;
+    Z72_ASSERT_EQ(raw_drive_is_fat32(0u), 1);
+    Z72_ASSERT_EQ(raw_drive_is_fat32(1u), 0);
+    Z72_ASSERT_EQ(raw_drive_is_fat32(2u), 0);
+
+    /* mov_sink_write / seek / flush / close on MOV_SINK_HANDLE (active & closed) */
+    mov_sink_state = MOV_SINK_ACTIVE;
+    mov_discarded_bytes = 0u;
+    u32 actual = 0u;
+    Z72_ASSERT_EQ(mov_sink_write(MOV_SINK_HANDLE, "abc", 3u, &actual), 0);
+    Z72_ASSERT_EQ(actual, 3u);
+    Z72_ASSERT_EQ(mov_discarded_bytes, 3u);
+    Z72_ASSERT_EQ(mov_sink_seek(MOV_SINK_HANDLE, 16ll, 0u), 0);
+    Z72_ASSERT_EQ(mov_sink_flush(MOV_SINK_HANDLE), MOV_SINK_HANDLE);
+    Z72_ASSERT_EQ(mov_sink_close(MOV_SINK_HANDLE), 0);
+    Z72_ASSERT_EQ(mov_sink_state, (u32)MOV_SINK_CLOSED);
+    Z72_ASSERT_EQ(mov_sink_write(MOV_SINK_HANDLE, "abc", 3u, &actual), -1);
+    Z72_ASSERT_EQ(mov_sink_seek(MOV_SINK_HANDLE, 0ll, 0u), -1);
+    Z72_ASSERT_EQ(mov_sink_flush(MOV_SINK_HANDLE), -1);
+
+    /* raw_update_live & raw_movie_ui(0x10u) wake card_worker cleanly */
+    u32 on_opts = (RAW_MENU_DEFAULTS & ~1u);
+    Z72_ASSERT_EQ(raw_apply_options(on_opts, 1), 1);
+    raw_update_live();
+    raw_movie_ui(0x10u, dummy_raw_next);
+
+    /* prefetch_accept / start / release / quiesce / nef_callback wake paths */
+    reserve_prefetch_buffer();
+    prefetch_accept(1u);
+    prefetch_start();
+    prefetch_release();
+    (void)prefetch_quiesce();
+    mixed_raster_complete(RASTER_SUCCESS, 0u);
+    nef_callback(0u, 0u);
+}
+
+/* ==== TEST 6: PCM drift error, pool span error, overflow clamp, and metadata guards ==== */
+Z72_TEST(test_raw_pcm_errors_and_prefetch_edges)
+{
+    reset_raw();
+    Z72_ASSERT_EQ(allocate_raw_media(), 1);
+    z72_clip_fps_num = 25u;
+    segment_first = 0u;
+    meta_done = 0u;
+    timeline_anchor = 1000u;
+    pcm_clip.active = 1u;
+    pcm_clip.anchor = 1000u;
+    pcm_clip.error = 0u;
+
+    /* Bad pool base/size triggers pcm_clip.error = 4 */
+    mock_pcm_pool_table[0] = (u32)(uintptr_t)mock_pcm_pool_mem;
+    mock_pcm_pool_table[1] = 1234u; /* invalid total */
+    mock_pcm_pool_table[2] = 0x17760u;
+    mock_pcm_pool_table[3] = 5u;
+    u32 bad_stamp = 1000u - Z72_RAW_PCM_PREROLL_MS;
+    mock_pcm_ring[0] = (u32)(uintptr_t)mock_pcm_pool_mem;
+    mock_pcm_ring[1] = 4096u;
+    mock_pcm_ring[4] = bad_stamp;
+    mock_pcm_ring[0x60u / 4u] = 1u;
+    mock_pcm_ring[0x64u / 4u] = 2u;
+    mock_tick_ms = bad_stamp + 10u;
+    pcm_poll(PCM_LIMIT);
+    Z72_ASSERT_EQ(pcm_clip.error, 4u);
+
+    /* Sequence/slot discontinuity triggers pcm_clip.error = 2 */
+    pcm_clip.error = 0u;
+    pcm_clip.last_bytes = 96000u;
+    pcm_clip.last_slot = 0u;
+    pcm_clip.last_tick = bad_stamp;
+    mock_pcm_pool_table[1] = 5u * 0x17760u;
+    mock_pcm_ring[0x60u / 4u] = 3u; /* slot 2 instead of expected 1 */
+    mock_pcm_ring[2u * 6u + 0] = (u32)(uintptr_t)mock_pcm_pool_mem;
+    mock_pcm_ring[2u * 6u + 1] = 96000u;
+    mock_pcm_ring[2u * 6u + 4] = bad_stamp + 500u;
+    mock_tick_ms = bad_stamp + 510u;
+    pcm_poll(PCM_LIMIT);
+    Z72_ASSERT_EQ(pcm_clip.error, 2u);
+
+    /* pcm_poll_blocks with audio format disabled returns cleanly without error */
+    pcm_clip.error = 0u;
+    mock_audio_format = 0u;
+    pcm_poll_blocks(PCM_LIMIT, 0);
+    Z72_ASSERT_EQ(pcm_clip.error, 0u);
+    mock_audio_format = 1u;
+
+    /* Overflow clamp AND wrap-around write (read_pos near end so write_pos wraps across RAW_PCM_FRAMES) */
+    pcm_clip.last_bytes = 0u;
+    pcm_clip.frames = 0u;
+    pcm_clip.read_pos = RAW_PCM_FRAMES - 10u;
+    mock_pcm_ring[0x60u / 4u] = 1u;
+    mock_pcm_ring[0x64u / 4u] = 2u;
+    mock_pcm_ring[0] = (u32)(uintptr_t)mock_pcm_pool_mem;
+    mock_pcm_ring[1] = 4096u;
+    mock_pcm_ring[4] = bad_stamp;
+    mock_tick_ms = bad_stamp + 10u;
+    pcm_poll_blocks(RAW_PCM_FRAMES + 100u, 0);
+    Z72_ASSERT_EQ(pcm_clip.frames, 1024u);
+
+    /* Overflow clamp at full ring capacity */
+    pcm_clip.last_bytes = 0u;
+    pcm_clip.frames = RAW_PCM_FRAMES - 16u;
+    pcm_clip.read_pos = 100u;
+    pcm_poll_blocks(RAW_PCM_FRAMES + 100u, 0);
+    Z72_ASSERT_EQ(pcm_clip.frames, (u32)RAW_PCM_FRAMES);
+
+    /* pcm_write_track across wrap-around boundary (read_pos near end, n > first) */
+    file = fn_create_file("A:\\Z72DZ001.ZRV", 0x20u);
+    pcm_clip.error = 0u;
+    pcm_clip.active = 1u;
+    pcm_clip.lead = 0u;
+    pcm_clip.read_pos = RAW_PCM_FRAMES - 100u;
+    pcm_clip.frames = 48000u;
+    Z72_ASSERT_EQ(pcm_write_track(25u), 1);
+    /* pcm_write_track with n==0 returns 1 immediately after header */
+    pcm_clip.frames = 0u;
+    pcm_clip.lead = 0u;
+    pcm_clip.error = 1u;
+    Z72_ASSERT_EQ(pcm_write_track(25u), 1);
+
+    /* Exercise capture_worker/card_worker/raw_irq diff branches */
+    pcm_clip.error = 0u;
+    state = ARMED;
+    worker_stop = 0;
+    capture_worker(0);
+    state = IDLE;
+    nef_pending = 1u;
+    worker_stop = 0;
+    capture_worker(0);
+    nef_pending = 0u;
+    raw_mode_claimed = 1u;
+    raw_settings = RAW_MENU_DEFAULTS | 1u; /* !raw_enabled() */
+    state = IDLE;
+    worker_stop = 0;
+    card_worker(0);
+    state = WAIT_PROFILE;
+    movie_started = 0;
+    mock_movie_phase = 1u;
+    raw_settings = RAW_MENU_DEFAULTS & ~1u;
+    worker_stop = 0;
+    card_worker(0);
+    (void)raw_irq(0u, 0u, 0u, 0u);
+    state = ARMED;
+    worker_stop = 0;
+    card_worker(0);
+    mock_movie_phase = 0u;
+    state = IDLE;
+    raw_mode_claimed = 0u;
+
+    /* group_samples / group_bytes / frame_elapsed_ms across all supported frame rates */
+    const u32 rates[5] = { 25u, 50u, 24000u, 30000u, 60000u };
+    for (unsigned i = 0; i < 5u; ++i) {
+        z72_clip_fps_num = rates[i];
+        Z72_ASSERT_GT(group_samples(1u, 5u), 0u);
+        Z72_ASSERT_GT(group_bytes(1u, 5u), 64u);
+        Z72_ASSERT_GT(frame_elapsed_ms(30u), 0u);
+    }
+    z72_clip_fps_num = 25u;
+}
+
 int main(void)
 {
     Z72_RUN(test_05a_raw_fat32_4gib_cap_and_zend);
     Z72_RUN(test_06a_raw_deferred_mode_release);
     Z72_RUN(test_09_raw_workers_0hz_idle_and_standby);
     Z72_RUN(test_11_raw_pcm_ring_cursor_bit_exact);
+    Z72_RUN(test_raw_mov_sink_and_options_edges);
+    Z72_RUN(test_raw_pcm_errors_and_prefetch_edges);
     return z72_test_summary();
 }

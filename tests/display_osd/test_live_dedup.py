@@ -37,9 +37,6 @@ class TestLiveDedup(unittest.TestCase):
             self.assertGreater(len(res.stack_usage), 0, f"no stack usage for {rel}")
 
     def test_10a_photo_highlights_gates_frame_producers_refresh(self) -> None:
-        src = (hc.REPO_ROOT / "extensions/plugins/photo_highlights/display.c").read_text(encoding="utf-8")
-        src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(src)))
-
         harness = r"""
 #include "vmem_harness.h"
 
@@ -87,29 +84,22 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"highlights_under_test.c": src},
+            wrapped_files={"highlights_under_test.c": "extensions/plugins/photo_highlights/display.c"},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/photo_highlights",),
         )
         self.assertTrue(ok, f"10a photo_highlights gating test failed:\n{out}")
 
     def test_10b_live_draw_ran_deduplicates_after_live_scans(self) -> None:
-        ld_src = (hc.REPO_ROOT / "extensions/sdk/display/live_draw.c").read_text(encoding="utf-8")
-        ld_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(ld_src)))
-        for fn in ("pause_entry", "layout_entry", "draw_entry"):
-            ld_src = re.sub(
-                rf"(?s)__attribute__\(\(naked\)\)\s+static\s+[^{{]+\b{fn}\([^)]*\)\r?\n\{{.*?\r?\n\}}",
-                f"static z72_u32 {fn}(void) {{ return 0; }}",
-                ld_src,
-            )
+        def _transform_live_draw(ld_src: str) -> str:
+            for fn in ("pause_entry", "layout_entry", "draw_entry"):
+                ld_src = re.sub(
+                    rf"(?s)__attribute__\(\(naked\)\)\s+static\s+[^{{]+\b{fn}\([^)]*\)\r?\n\{{.*?\r?\n\}}",
+                    lambda m, n=fn: f"static z72_u32 {n}(void) {{ return 0; }}" + ("\n" * m.group(0).count("\n")),
+                    ld_src,
+                )
+            return ld_src
+
         ld_h = (hc.REPO_ROOT / "extensions/sdk/display/live_draw.h").read_text(encoding="utf-8")
-
-        bat_src = (hc.REPO_ROOT / "extensions/plugins/battery_percent/display.c").read_text(encoding="utf-8")
-        bat_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(bat_src)))
-        foc_src = (hc.REPO_ROOT / "extensions/plugins/focal_length/display.c").read_text(encoding="utf-8")
-        foc_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(foc_src)))
-        af_src = (hc.REPO_ROOT / "extensions/sdk/display/photo_af_hud.c").read_text(encoding="utf-8")
-        af_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(af_src)))
-
         # Quick check: does live_draw.h declare z72_live_draw_ran?
         has_ran_api = "z72_live_draw_ran" in ld_h
 
@@ -293,12 +283,12 @@ int main(void)
         harness = harness.replace("HAS_RAN_API", "1" if has_ran_api else "0")
         ok, out = hc.run_host_harness(
             harness,
-            files={
-                "live_draw_under_test.c": ld_src,
-                "live_draw.h": ld_h,
-                "battery_under_test.c": bat_src,
-                "focal_under_test.c": foc_src,
-                "photo_af_hud_under_test.c": af_src,
+            wrapped_files={
+                "live_draw_under_test.c": ("extensions/sdk/display/live_draw.c", (_transform_live_draw,)),
+                "live_draw.h": "extensions/sdk/display/live_draw.h",
+                "battery_under_test.c": "extensions/plugins/battery_percent/display.c",
+                "focal_under_test.c": "extensions/plugins/focal_length/display.c",
+                "photo_af_hud_under_test.c": "extensions/sdk/display/photo_af_hud.c",
             },
             extra_includes=(
                 hc.REPO_ROOT / "extensions/plugins/battery_percent",
@@ -308,14 +298,13 @@ int main(void)
         self.assertTrue(ok, f"10b live_draw_ran dedup test failed:\n{out}")
 
     def test_10c_focus_distance_skips_bind_scale_when_hidden(self) -> None:
-        fd_src = (hc.REPO_ROOT / "extensions/plugins/focus_distance/display.c").read_text(encoding="utf-8")
-        fd_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(fd_src)))
-        # Instrument bind_scale() entry to count invocations cleanly!
-        fd_src = fd_src.replace(
-            "static int bind_scale(void)\n{",
-            "static int bind_scale(void)\n{\n    g_bind_scale_calls++;",
-            1,
-        )
+        def _transform_fd(fd_src: str) -> str:
+            # Instrument bind_scale() entry to count invocations cleanly without shifting lines!
+            return fd_src.replace(
+                "static int bind_scale(void)\n{",
+                "static int bind_scale(void)\n{ g_bind_scale_calls++;",
+                1,
+            )
 
         harness = r"""
 #include "vmem_harness.h"
@@ -381,19 +370,18 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"focus_distance_under_test.c": fd_src},
+            wrapped_files={"focus_distance_under_test.c": ("extensions/plugins/focus_distance/display.c", (_transform_fd,))},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/focus_distance",),
         )
         self.assertTrue(ok, f"10c focus_distance bind_scale test failed:\n{out}")
 
     def test_10d_custom_disp_caches_layout_target_and_property_once(self) -> None:
-        cyc_src = (hc.REPO_ROOT / "extensions/plugins/custom_disp/cycle.c").read_text(encoding="utf-8")
-        cyc_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(cyc_src)))
-        cyc_src = cyc_src.replace(
-            "static enum disp_target layout_target(void)\n{",
-            "static enum disp_target layout_target(void)\n{\n    g_layout_target_calls++;",
-            1,
-        )
+        def _transform_cycle(cyc_src: str) -> str:
+            return cyc_src.replace(
+                "static enum disp_target layout_target(void)\n{",
+                "static enum disp_target layout_target(void)\n{ g_layout_target_calls++;",
+                1,
+            )
 
         harness = r"""
 #include "vmem_harness.h"
@@ -508,14 +496,12 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"cycle_under_test.c": cyc_src},
+            wrapped_files={"cycle_under_test.c": ("extensions/plugins/custom_disp/cycle.c", (_transform_cycle,))},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/custom_disp",),
         )
         self.assertTrue(ok, f"10d custom_disp cache test failed:\n{out}")
 
     def test_10e_photo_status_no_unconditional_sprite_repaints(self) -> None:
-        ps_src = (hc.REPO_ROOT / "extensions/sdk/display/photo_status.c").read_text(encoding="utf-8")
-        ps_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(ps_src)))
 
         harness = r"""
 #include "vmem_harness.h"
@@ -604,7 +590,7 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"photo_status_under_test.c": ps_src},
+            wrapped_files={"photo_status_under_test.c": "extensions/sdk/display/photo_status.c"},
         )
         self.assertTrue(ok, f"10e photo_status repaint test failed:\n{out}")
 

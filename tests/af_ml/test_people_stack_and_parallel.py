@@ -101,22 +101,20 @@ class TestPeopleStackAndParallel(unittest.TestCase):
 
     def test_item2_parallel_timeout_recovery_and_spin_before_sleep(self) -> None:
         """Item 2: 32ms timeout must NOT poison people_rows.id=-1, and join must spin before sleeping 1ms."""
-        parallel_src = (REPO_ROOT / "extensions/plugins/people_af/parallel.h").read_text(encoding="utf-8")
-        # Redirect PEOPLE_RTOS to test mock functions while keeping ALL parallel.h logic verbatim.
-        patched = parallel_src.replace(
-            "#define PEOPLE_RTOS(addr,...) ((int (*)(__VA_ARGS__))(addr))",
-            "#define PEOPLE_RTOS(addr,...) mock_rtos_##addr",
-            1,
-        )
-        # Replace heavy CNN calls inside people_half with tiny mock work function.
-        patched = re.sub(
-            r"static void people_half\(unsigned layer, unsigned lower, const unsigned char \*pixels\)\s*\{.*?\n\}",
-            "static void people_half(unsigned layer, unsigned lower, const unsigned char *pixels)\n"
-            "{\n    mock_people_half(layer, lower, pixels);\n}",
-            patched,
-            count=1,
-            flags=re.DOTALL,
-        )
+        import z72_host_harness
+
+        def _stub_people_half(text: str) -> str:
+            repl = "static void people_half(unsigned layer, unsigned lower, const unsigned char *pixels) { mock_people_half(layer, lower, pixels); }"
+            def _rep(match: re.Match[str]) -> str:
+                return repl + ("\n" * match.group(0).count("\n"))
+
+            return re.sub(
+                r"static void people_half\(unsigned layer, unsigned lower, const unsigned char \*pixels\)\s*\{.*?\n\}",
+                _rep,
+                text,
+                count=1,
+                flags=re.DOTALL,
+            )
 
         with tempfile.TemporaryDirectory(prefix="z72-people-parallel-") as tmp:
             work = Path(tmp)
@@ -129,7 +127,21 @@ class TestPeopleStackAndParallel(unittest.TestCase):
                 "#endif\n",
                 encoding="utf-8",
             )
-            (work / "parallel_under_test.h").write_text(patched, encoding="utf-8")
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/people_af/parallel.h",
+                work / "parallel_under_test.h",
+                transforms=[
+                    (
+                        "#define PEOPLE_RTOS(addr,...) ((int (*)(__VA_ARGS__))(addr))",
+                        "#define PEOPLE_RTOS(addr,...) mock_rtos_##addr",
+                    ),
+                    (
+                        '        __asm__ volatile("" ::: "memory");',
+                        "        mock_on_spin_yield();",
+                    ),
+                    _stub_people_half,
+                ],
+            )
 
             harness = r"""
 #include <stdint.h>
@@ -138,6 +150,7 @@ enum { FACE_IMAGE_WIDTH = 384, FACE_IMAGE_HEIGHT = 256 };
 typedef uint32_t bird_word;
 static struct {
     struct {
+        struct { int16_t s4_a[64 * 96 * 16]; } scratch;
         struct { int16_t s4_b[64 * 96 * 16]; } main;
     } s1;
 } people_ts_ws;
@@ -146,6 +159,8 @@ uint32_t z72_subject_af_slave_ws_busy = 0;
 static volatile int g_wup_calls = 0;
 static volatile int g_last_wup_id = 0;
 static volatile int g_dly_calls = 0;
+static volatile int g_spin_yields = 0;
+static volatile int g_release_on_spin = 0;
 static volatile int g_half0_done = 0;
 static volatile int g_helper_ready = 0;
 static volatile int g_helper_claimed = 0;
@@ -163,6 +178,7 @@ static void mock_people_half(unsigned layer, unsigned lower, const unsigned char
     }
 }
 
+static void mock_on_spin_yield(void);
 static int mock_rtos_0x1003edd0u(int tmout) { (void)tmout; return 0; }
 static int mock_rtos_0x1003bc3cu(const void *task) { (void)task; return 7; }
 static int mock_rtos_0x1003c2f0u(int id, unsigned arg) { (void)id; (void)arg; return 0; }
@@ -181,6 +197,15 @@ static int mock_rtos_0x10036009u(unsigned ms)
 
 #include "parallel_under_test.h"
 
+static void mock_on_spin_yield(void)
+{
+    int n = __atomic_add_fetch(&g_spin_yields, 1, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&g_release_on_spin, __ATOMIC_ACQUIRE) && n == 16) {
+        __atomic_store_n(&z72_subject_af_slave_ws_busy, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&people_rows.state, ROWS_IDLE, __ATOMIC_RELEASE);
+    }
+}
+
 __declspec(dllexport) void reset_state(int id, unsigned state)
 {
     people_rows.id = id;
@@ -190,9 +215,17 @@ __declspec(dllexport) void reset_state(int id, unsigned state)
     g_wup_calls = 0;
     g_last_wup_id = 0;
     g_dly_calls = 0;
+    g_spin_yields = 0;
+    g_release_on_spin = 0;
     g_half0_done = 0;
     g_helper_ready = 0;
     g_helper_claimed = 0;
+}
+
+__declspec(dllexport) void set_release_on_spin(int enable)
+{
+    __atomic_store_n(&g_spin_yields, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_release_on_spin, enable, __ATOMIC_RELEASE);
 }
 
 __declspec(dllexport) void set_helper_running(void)
@@ -211,13 +244,10 @@ __declspec(dllexport) void wait_helper_ready(void)
     while (!__atomic_load_n(&g_helper_ready, __ATOMIC_ACQUIRE)) {}
 }
 
-__declspec(dllexport) void run_fast_helper(int spin_delay)
+__declspec(dllexport) void run_fast_helper(void)
 {
     set_helper_running();
     while (!__atomic_load_n(&g_half0_done, __ATOMIC_ACQUIRE)) {}
-    for (volatile int i = 0; i < spin_delay; ++i) {}
-    __atomic_store_n(&z72_subject_af_slave_ws_busy, 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&people_rows.state, ROWS_IDLE, __ATOMIC_RELEASE);
 }
 
 __declspec(dllexport) void force_helper_idle(void)
@@ -243,6 +273,7 @@ __declspec(dllexport) int get_rows_id(void) { return people_rows.id; }
 __declspec(dllexport) unsigned get_rows_state(void) { return __atomic_load_n(&people_rows.state, __ATOMIC_ACQUIRE); }
 __declspec(dllexport) int get_wup_calls(void) { return g_wup_calls; }
 __declspec(dllexport) int get_dly_calls(void) { return g_dly_calls; }
+__declspec(dllexport) int get_spin_yields(void) { return g_spin_yields; }
 __declspec(dllexport) uint32_t get_ws_busy(void) { return __atomic_load_n(&z72_subject_af_slave_ws_busy, __ATOMIC_ACQUIRE); }
 """
             dll_path = _compile_host_dll(
@@ -260,6 +291,7 @@ __declspec(dllexport) uint32_t get_ws_busy(void) { return __atomic_load_n(&z72_s
                 t.join(timeout=2.0)
                 self.assertEqual(rc, 0, "Expected split to time out and return 0")
                 self.assertEqual(dll.get_dly_calls(), 32, "Expected 32 x 1ms sleeps before timeout")
+                self.assertEqual(dll.get_spin_yields(), 4096, "Expected full PEOPLE_JOIN_SPINS before sleeping")
                 self.assertEqual(
                     dll.get_rows_id(), 7,
                     f"Bug 2a reproduced: 32ms timeout permanently poisoned people_rows.id={dll.get_rows_id()}!",
@@ -271,14 +303,16 @@ __declspec(dllexport) uint32_t get_ws_busy(void) { return __atomic_load_n(&z72_s
                 self.assertEqual(dll.get_rows_state(), 0)
                 self.assertEqual(dll.get_ws_busy(), 0)
 
-                # --- Subtest 2b: Brief spin before 1ms sleep avoids tk_dly_tsk(1) on normal join ---
-                t2 = threading.Thread(target=dll.run_fast_helper, args=(50,))
+                # --- Subtest 2b: Deterministic spin-before-sleep join (zero scheduling flake) ---
+                dll.set_release_on_spin(1)
+                t2 = threading.Thread(target=dll.run_fast_helper)
                 t2.start()
                 dll.wait_helper_ready()
                 rc2 = dll.run_split()
                 t2.join(timeout=2.0)
                 self.assertEqual(rc2, 1, "Expected split to succeed after recovery")
                 self.assertGreaterEqual(dll.get_wup_calls(), 1, "Dual-core helper must still be woken after recovery")
+                self.assertEqual(dll.get_spin_yields(), 16, "Expected deterministic join on spin #16")
                 self.assertEqual(
                     dll.get_dly_calls(), 0,
                     f"Perf 2b reproduced: join immediately called tk_dly_tsk(1) ({dll.get_dly_calls()} times) "

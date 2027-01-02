@@ -233,10 +233,14 @@ static void *harness_mem(u32 address)
     return harness_mem_raw(address);
 }
 
+static u32 mock_ui_screen = 0xb1821b1cu;
+static u8 mock_menu_raster = 0u;
 static void *harness_mem_raw(u32 address)
 {
     if (address == OG_SHOOTING_MODE) return &mock_shooting_mode;
     if (address == PENDING_STOP) return &mock_pending_stop;
+    if (address == 0xb202f728u) return &mock_ui_screen;
+    if (address == MENU_RASTER) return &mock_menu_raster;
     if (address == SUBMITTED) return &mock_submitted;
     if (address == RAW_MOVIE_PHASE) return &mock_movie_phase;
     if (address == RAW_ENCODER_PHASE) return &mock_encoder_phase;
@@ -449,6 +453,7 @@ static void fn_submit_raster_uv(void *msg)
 }
 static void fn_nop_void(void) {}
 
+static u32 fn_og_setting(u32 id) { (void)id; return 0u; }
 static void *harness_call(u32 address)
 {
     /* Shadow code calls in start_sensor */
@@ -481,6 +486,7 @@ static void *harness_call(u32 address)
     case LIVE_CODEC_CB_NATIVE: return (void *)fn_live_codec_cb_native;
     case 0x10389f7du: return (void *)fn_submit_raster_primary;
     case 0x10389f75u: return (void *)fn_submit_raster_uv;
+    case 0x1063c7d5u: return (void *)fn_og_setting;
     default:
         fprintf(stderr, "Unexpected open_gate native call 0x%08x\n", address);
         abort();
@@ -982,6 +988,28 @@ Z72_TEST(test_10_open_gate_full_preview_direct_and_not_updated_safety)
     Z72_ASSERT_EQ(*(u32 *)slot1, *(u32 *)slot0);
 }
 
+Z72_TEST(test_og_after_live_mode_icons_wakes)
+{
+    reset_og();
+    mock_ui_screen = 0xb1821b1cu;
+    mock_menu_raster = 0u;
+    deadline = 0u;
+    state = PRIME;
+    og_after_live();
+    Z72_ASSERT_NE(deadline, 0u);
+
+    deadline = 0u;
+    state = SUSPENDED;
+    og_stock_requested = 0u;
+    og_active_choice = 0u;
+    og_after_live();
+    Z72_ASSERT_EQ(og_stock_requested, 1u);
+
+    deadline = 0u;
+    og_stock_requested = 0u;
+    state = IDLE;
+}
+
 int main(void)
 {
     Z72_RUN(test_03_live_output_sps_dcache_invalidate);
@@ -989,5 +1017,6 @@ int main(void)
     Z72_RUN(test_07b_raster_timeout_lock_release_and_quarantine);
     Z72_RUN(test_09_open_gate_worker_0hz_idle_and_burst);
     Z72_RUN(test_10_open_gate_full_preview_direct_and_not_updated_safety);
+    Z72_RUN(test_og_after_live_mode_icons_wakes);
     return z72_test_summary();
 }

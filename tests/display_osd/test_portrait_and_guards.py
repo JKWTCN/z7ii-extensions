@@ -32,11 +32,6 @@ class TestPortraitSymbolCacheClean(unittest.TestCase):
             self.assertGreater(len(res.stack_usage), 0)
 
     def test_host_decode_symbol_cleans_dcache_before_osd_image(self) -> None:
-        draw_src = (hc.REPO_ROOT / "extensions/plugins/portrait_display/draw.c").read_text(encoding="utf-8")
-        draw_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(draw_src)))
-
-        portrait_h = (hc.REPO_ROOT / "extensions/plugins/portrait_display/portrait.h").read_text(encoding="utf-8")
-        portrait_h = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(portrait_h)))
 
         harness = r"""
 #include "vmem_harness.h"
@@ -202,7 +197,10 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"draw_under_test.c": draw_src, "portrait.h": portrait_h},
+            wrapped_files={
+                "draw_under_test.c": "extensions/plugins/portrait_display/draw.c",
+                "portrait.h": "extensions/plugins/portrait_display/portrait.h",
+            },
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/portrait_display",),
         )
         self.assertTrue(ok, f"portrait_display symbol D-Cache clean test failed:\n{out}")
@@ -210,10 +208,6 @@ int main(void)
 
 class TestPortraitFallbackRelocation(unittest.TestCase):
     def test_host_landscape_fallback_clears_not_misrelocated_in_portrait(self) -> None:
-        layout_src = (hc.REPO_ROOT / "extensions/plugins/portrait_display/layout.c").read_text(encoding="utf-8")
-        layout_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(layout_src)))
-        portrait_h = (hc.REPO_ROOT / "extensions/plugins/portrait_display/portrait.h").read_text(encoding="utf-8")
-        portrait_h = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(portrait_h)))
 
         harness = r"""
 #include "vmem_harness.h"
@@ -267,7 +261,10 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"layout_under_test.c": layout_src, "portrait.h": portrait_h},
+            wrapped_files={
+                "layout_under_test.c": "extensions/plugins/portrait_display/layout.c",
+                "portrait.h": "extensions/plugins/portrait_display/portrait.h",
+            },
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/portrait_display",),
         )
         self.assertTrue(ok, f"portrait_display fallback relocation test failed:\n{out}")
@@ -280,11 +277,11 @@ class TestFrameProducersGuard(unittest.TestCase):
         self.assertIn("z72_frame_producers_bind", res.stack_usage)
 
     def test_host_refresh_before_bind_does_not_install_null_wrapper(self) -> None:
-        fp_src = (hc.REPO_ROOT / "extensions/sdk/display/frame_producers.c").read_text(encoding="utf-8")
-        fp_src = hc.strip_arm_isms(fp_src)
-        # Redirect slot pointers through vmem_u32 so the 18 firmware addresses map safely in host test.
-        fp_src = fp_src.replace("(volatile u32 *)producers[i].slot", "vmem_u32(producers[i].slot)")
-        fp_src = fp_src.replace("(volatile u32 *)slot", "vmem_u32(slot)")
+        def _transform_fp(fp_src: str) -> str:
+            # Redirect slot pointers through vmem_u32 so the 18 firmware addresses map safely in host test.
+            fp_src = fp_src.replace("(volatile u32 *)producers[i].slot", "vmem_u32(producers[i].slot)")
+            fp_src = fp_src.replace("(volatile u32 *)slot", "vmem_u32(slot)")
+            return fp_src
 
         harness = r"""
 #include "vmem_harness.h"
@@ -333,7 +330,7 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"frame_producers_under_test.c": fp_src},
+            wrapped_files={"frame_producers_under_test.c": ("extensions/sdk/display/frame_producers.c", (_transform_fp,))},
         )
         self.assertTrue(ok, f"frame_producers guard test failed:\n{out}")
 
@@ -348,10 +345,9 @@ class TestTarget2PacketGuards(unittest.TestCase):
             self.assertGreater(len(res.stack_usage), 0)
 
     def test_host_battery_draw_rejects_unrelated_text_packet(self) -> None:
-        bat_src = (hc.REPO_ROOT / "extensions/plugins/battery_percent/display.c").read_text(encoding="utf-8")
-        bat_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(bat_src)))
-        # Ensure desc pointer reads map through vmem_ptr in battery_draw / render_text.
-        bat_src = bat_src.replace("(const volatile unsigned short *)desc", "(const volatile unsigned short *)vmem_ptr(desc)")
+        def _transform_bat(bat_src: str) -> str:
+            # Ensure desc pointer reads map through vmem_ptr in battery_draw / render_text.
+            return bat_src.replace("(const volatile unsigned short *)desc", "(const volatile unsigned short *)vmem_ptr(desc)")
 
         harness = r"""
 #include "vmem_harness.h"
@@ -431,24 +427,21 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={"battery_under_test.c": bat_src},
+            wrapped_files={"battery_under_test.c": ("extensions/plugins/battery_percent/display.c", (_transform_bat,))},
             extra_includes=(hc.REPO_ROOT / "extensions/plugins/battery_percent",),
         )
         self.assertTrue(ok, f"battery_percent packet guard test failed:\n{out}")
 
     def test_host_focus_distance_overlay_rejects_unrelated_target2_packet(self) -> None:
-        fd_src = (hc.REPO_ROOT / "extensions/plugins/focus_distance/display.c").read_text(encoding="utf-8")
-        fd_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(fd_src)))
-        gfx_src = (hc.REPO_ROOT / "extensions/sdk/display/graphics.c").read_text(encoding="utf-8")
-        gfx_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(gfx_src)))
-        gfx_src = gfx_src.replace("((void (*)(volatile u32 *))GRAPHICS_NATIVE)", "((void (*)(volatile u32 *))harness_call(GRAPHICS_NATIVE))")
-        gfx_src = gfx_src.replace("((void (*)(u32,u32))TEXT_COMPLETE)", "((void (*)(u32,u32))harness_call(TEXT_COMPLETE))")
-        draw_src = (hc.REPO_ROOT / "extensions/plugins/portrait_display/draw.c").read_text(encoding="utf-8")
-        draw_src = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(draw_src)))
-        draw_src = draw_src.replace("(const volatile u32 *)message[5]", "(const volatile u32 *)vmem_ptr(message[5])")
-        draw_src = draw_src.replace("(const volatile u32 *)address", "(const volatile u32 *)vmem_ptr(address)")
-        portrait_h = (hc.REPO_ROOT / "extensions/plugins/portrait_display/portrait.h").read_text(encoding="utf-8")
-        portrait_h = hc.redirect_raw_calls(hc.redirect_macros(hc.strip_arm_isms(portrait_h)))
+        def _transform_gfx(gfx_src: str) -> str:
+            gfx_src = gfx_src.replace("((void (*)(volatile u32 *))GRAPHICS_NATIVE)", "((void (*)(volatile u32 *))harness_call(GRAPHICS_NATIVE))")
+            gfx_src = gfx_src.replace("((void (*)(u32,u32))TEXT_COMPLETE)", "((void (*)(u32,u32))harness_call(TEXT_COMPLETE))")
+            return gfx_src
+
+        def _transform_draw(draw_src: str) -> str:
+            draw_src = draw_src.replace("(const volatile u32 *)message[5]", "(const volatile u32 *)vmem_ptr(message[5])")
+            draw_src = draw_src.replace("(const volatile u32 *)address", "(const volatile u32 *)vmem_ptr(address)")
+            return draw_src
 
         harness = r"""
 #include "vmem_harness.h"
@@ -663,11 +656,11 @@ int main(void)
 """
         ok, out = hc.run_host_harness(
             harness,
-            files={
-                "focus_distance_under_test.c": fd_src,
-                "graphics_under_test.c": gfx_src,
-                "draw_under_test.c": draw_src,
-                "portrait.h": portrait_h,
+            wrapped_files={
+                "focus_distance_under_test.c": "extensions/plugins/focus_distance/display.c",
+                "graphics_under_test.c": ("extensions/sdk/display/graphics.c", (_transform_gfx,)),
+                "draw_under_test.c": ("extensions/plugins/portrait_display/draw.c", (_transform_draw,)),
+                "portrait.h": "extensions/plugins/portrait_display/portrait.h",
             },
             extra_includes=(
                 hc.REPO_ROOT / "extensions/plugins/portrait_display",

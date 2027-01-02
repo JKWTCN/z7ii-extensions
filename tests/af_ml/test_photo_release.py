@@ -23,55 +23,36 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 
 
 def _prepare_photo_release_source(dest: Path) -> None:
-    src = (REPO_ROOT / "extensions/sdk/core/photo_release.c").read_text(encoding="utf-8")
-    src = src.replace(
-        "#define WORD(a) (*(volatile z72_u32 *)(a))",
-        "#define WORD(a) (*harness_word(a))",
-        1,
+    def _append_reset(text: str) -> str:
+        extra_reset = []
+        if re.search(r"\btrap_wake\b", text):
+            extra_reset.append("trap_wake.event = 0;")
+        if re.search(r"\btrap_sleeping\b", text):
+            extra_reset.append("trap_sleeping = 0;")
+        return text + "static void harness_reset_trap_extra(void) { " + " ".join(extra_reset) + " }\n"
+
+    z72_host_harness.write_wrapped_source(
+        "extensions/sdk/core/photo_release.c",
+        dest,
+        transforms=[
+            ("#define WORD(a) (*(volatile z72_u32 *)(a))", "#define WORD(a) (*harness_word(a))"),
+            ("#define BYTE(a) (*(volatile unsigned char *)(a))", "#define BYTE(a) (*harness_byte(a))"),
+            ("#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))", "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))"),
+            (
+                "static void trap_timer(void *arg)\n{\n    (void)arg;\n    for (;;) {",
+                "static void trap_timer(void *arg)\n{\n    (void)arg;\n    for (; !g_timer_stop;) {",
+            ),
+            (
+                "static void trap_timer(void *arg)\n{\n    (void)arg;\n    z72_u32 was_active=0;\n    for (;;) {",
+                "static void trap_timer(void *arg)\n{\n    (void)arg;\n    z72_u32 was_active=0;\n    for (; !g_timer_stop;) {",
+            ),
+            _append_reset,
+        ],
     )
-    src = src.replace(
-        "#define BYTE(a) (*(volatile unsigned char *)(a))",
-        "#define BYTE(a) (*harness_byte(a))",
-        1,
-    )
-    src = src.replace(
-        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_call(a))",
-        1,
-    )
-    # Allow trap_timer's infinite loop to stop cleanly in host tests.
-    src = src.replace(
-        "static void trap_timer(void *arg)\n{\n    (void)arg;\n    for (;;) {",
-        "static void trap_timer(void *arg)\n{\n    (void)arg;\n    for (; !g_timer_stop;) {",
-        1,
-    )
-    src = src.replace(
-        "static void trap_timer(void *arg)\n{\n    (void)arg;\n    z72_u32 was_active=0;\n    for (;;) {",
-        "static void trap_timer(void *arg)\n{\n    (void)arg;\n    z72_u32 was_active=0;\n    for (; !g_timer_stop;) {",
-        1,
-    )
-    # Also handle CRLF line endings if present.
-    src = src.replace(
-        "static void trap_timer(void *arg)\r\n{\r\n    (void)arg;\r\n    for (;;) {",
-        "static void trap_timer(void *arg)\r\n{\r\n    (void)arg;\r\n    for (; !g_timer_stop;) {",
-        1,
-    )
-    src = src.replace(
-        "static void trap_timer(void *arg)\r\n{\r\n    (void)arg;\r\n    z72_u32 was_active=0;\r\n    for (;;) {",
-        "static void trap_timer(void *arg)\r\n{\r\n    (void)arg;\r\n    z72_u32 was_active=0;\r\n    for (; !g_timer_stop;) {",
-        1,
-    )
-    # Reset helper for any new wake/sleeping statics added by the fix.
-    extra_reset = []
-    if re.search(r"\btrap_wake\b", src):
-        extra_reset.append("    trap_wake.event = 0;")
-    if re.search(r"\btrap_sleeping\b", src):
-        extra_reset.append("    trap_sleeping = 0;")
-    src += "\nstatic void harness_reset_trap_extra(void)\n{\n" + "\n".join(extra_reset) + "\n}\n"
-    dest.write_text(src, encoding="utf-8")
 
 
 HARNESS_C = r"""
@@ -377,12 +358,53 @@ Z72_TEST(test_5c_wakes_on_hold_burst_and_focus_report)
     }
 }
 
+static int g_reactivate_in_poll;
+static void wake_drop_inactive(int id, uint32_t bits, int forever, uint32_t ms, uint32_t idx, void *ctx)
+{
+    (void)id; (void)bits; (void)forever; (void)ms; (void)ctx;
+    if (idx == 0u) {
+        /* Drop out of photo view so next loop iteration hits was_active drain (L480-484). */
+        g_trap_opts = 0;
+        g_reactivate_in_poll = 1;
+    }
+}
+
+Z72_TEST(test_5c_sleep_wakeup_helpers_and_active_to_idle_transition)
+{
+    reset_all();
+    g_trap_opts = TRAP_ENABLED | (TRAP_CONTINUOUS << TRAP_START_SHIFT);
+    trap_sleeping = 1;
+    z72_mock_rtos.event_set_calls = 0u;
+    trap_update_live();
+    Z72_ASSERT_GE(z72_mock_rtos.event_set_calls, 1u);
+
+    z72_mock_rtos.event_set_calls = 0u;
+    trap_sleeping = 1;
+    trap_half_hold = 1;
+    trap_shutter_event(0u);
+    Z72_ASSERT_GE(z72_mock_rtos.event_set_calls, 1u);
+
+    z72_mock_rtos.event_set_calls = 0u;
+    trap_sleeping = 1;
+    trap_cancel_burst();
+    Z72_ASSERT_GE(z72_mock_rtos.event_set_calls, 1u);
+
+    /* Transition active -> inactive (was_active=1 drain path) -> sleep forever. */
+    reset_all();
+    g_trap_opts = TRAP_ENABLED | (TRAP_CONTINUOUS << TRAP_START_SHIFT);
+    z72_mock_rtos.on_wait_block = wake_drop_inactive;
+    g_max_timer_waits = 3;
+    trap_timer(NULL);
+    Z72_ASSERT_GE(g_poll_posts, 2);
+}
+
 int main(void)
 {
     Z72_RUN(test_5c_idle_disabled_zero_hz);
     Z72_RUN(test_5c_enabled_in_menu_zero_hz);
     Z72_RUN(test_5c_wakes_on_enable_and_polls_bounded_only_in_photo_view);
     Z72_RUN(test_5c_wakes_on_hold_burst_and_focus_report);
+    Z72_RUN(test_5c_sleep_wakeup_helpers_and_active_to_idle_transition);
     return Z72_TEST_SUMMARY();
 }
 """
@@ -439,7 +461,17 @@ class TestPhotoRelease(unittest.TestCase):
                 "#define Z72_FEATURE_COUNT 1u\n#define Z72_MODULE_COUNT 1u\n",
                 encoding="ascii",
             )
-            (work / "task_wake.h").write_text(TASK_WAKE_MOCK_H, encoding="utf-8")
+            z72_host_harness.write_wrapped_source(
+                "extensions/sdk/core/task_wake.h",
+                work / "task_wake.h",
+                transforms=[
+                    (addr, f"harness_call({addr})")
+                    for addr in (
+                        "0x10361083u", "0x103610cdu", "0x103610dbu",
+                        "0x10361117u", "0x103610d3u", "0x103dc539u",
+                    )
+                ],
+            )
             _prepare_photo_release_source(work / "photo_release_under_test.c")
             harness_file = work / "test_photo_release_gen.c"
             harness_file.write_text(HARNESS_C, encoding="utf-8")

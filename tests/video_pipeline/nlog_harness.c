@@ -323,6 +323,7 @@ static int fn_event_wait_timed(u32 *ev, u32 bits, u32 *out, u32 timeout_ms)
         }
     }
     mock_tick_ms += timeout_ms;
+    if (!mock_nef_in_flight && mock_wait_timed_calls >= 2u) worker_stop = 1;
     if (out) *out = 0;
     return 0;
 }
@@ -711,6 +712,21 @@ Z72_TEST(test_09_nlog_0hz_idle_and_event_encode)
     Z72_ASSERT_EQ(mock_sleep_calls, 0u);
     Z72_ASSERT_GT(mock_wait_timed_calls, 0u);
     release_buffers();
+
+    /* 4) Cover capture_worker RUNNING / FLUSH and card_worker RUNNING branches */
+    session = RUNNING;
+    stop_reason = 0u;
+    taken = 0u; issued = 0u; produced = 0u; consumed = 0u;
+    clip.capacity = 2u;
+    worker_stop = 0;
+    capture_worker(0);
+    session = FLUSH;
+    worker_stop = 0;
+    capture_worker(0);
+    session = RUNNING;
+    worker_stop = 0;
+    card_worker(0);
+    session = OFF;
 }
 
 int main(void)

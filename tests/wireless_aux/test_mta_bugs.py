@@ -33,6 +33,7 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 MTA_DIR = REPO_ROOT / "extensions" / "plugins" / "android_mta"
@@ -264,19 +265,23 @@ int main(void) {
         with tempfile.TemporaryDirectory(prefix="z72-send-aux-") as tmp:
             work = Path(tmp)
             bearssl = _extract_bearssl(work)
-            src = (MTA_DIR / "send_aux.c").read_text(encoding="utf-8")
-            src = src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_aux_call(a))",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_aux.c",
+                work / "send_aux_under_test.c",
+                transforms=[
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_aux_call(a))",
+                    ),
+                    (
+                        "static u32 tick(void) { return *(const volatile u32 *)0xb1201de0u; }",
+                        "static u32 tick(void) { return harness_tick; }",
+                    ),
+                    # Allow test to step persistent worker iterations safely without hanging forever
+                    ("for (;;) {", "for (; harness_worker_steps-- > 0; ) {"),
+                    ("for (;;) delay();", "return;"),
+                ],
             )
-            src = src.replace(
-                "static u32 tick(void) { return *(const volatile u32 *)0xb1201de0u; }",
-                "static u32 tick(void) { return harness_tick; }",
-            )
-            # Allow test to step persistent worker iterations safely without hanging forever
-            src = src.replace("for (;;) {", "for (; harness_worker_steps-- > 0; ) {")
-            src = src.replace("for (;;) delay();", "return;")
-            (work / "send_aux_under_test.c").write_text(src, encoding="utf-8")
 
             harness = r"""
 #include "z72_test.h"
@@ -449,21 +454,25 @@ int main(void) {
     def test_02b_send_main_cancel_timeout_and_tls_wipe(self) -> None:
         with tempfile.TemporaryDirectory(prefix="z72-send-main-") as tmp:
             work = Path(tmp)
-            src = (MTA_DIR / "send_main.c").read_text(encoding="utf-8")
-            src = src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_main_call(a))",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_main.c",
+                work / "send_main_under_test.c",
+                strip_asm=True,
+                transforms=[
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_main_call(a))",
+                    ),
+                    (
+                        "#define WORD(a) (*(volatile u32 *)(a))",
+                        "#define WORD(a) (*harness_main_word(a))",
+                    ),
+                    (
+                        "#define BYTE(a) (*(const volatile unsigned char *)(a))",
+                        "#define BYTE(a) (*harness_main_byte(a))",
+                    ),
+                ],
             )
-            src = src.replace(
-                "#define WORD(a) (*(volatile u32 *)(a))",
-                "#define WORD(a) (*harness_main_word(a))",
-            )
-            src = src.replace(
-                "#define BYTE(a) (*(const volatile unsigned char *)(a))",
-                "#define BYTE(a) (*harness_main_byte(a))",
-            )
-            src = src.replace('__asm__ volatile("dsb sy" ::: "memory");', "(void)0;")
-            (work / "send_main_under_test.c").write_text(src, encoding="utf-8")
             (work / "wireless_offsets.h").write_text(
                 "#define Z72_AUX_MTA_SENDER_SCAN_START 0u\n"
                 "#define Z72_AUX_MTA_SENDER_REQUEST 1u\n"
@@ -773,40 +782,52 @@ int main(void) {
     def test_03_dangling_gatt_client_callback(self) -> None:
         with tempfile.TemporaryDirectory(prefix="z72-gatt-read-") as tmp:
             work = Path(tmp)
-            read_src = (MTA_DIR / "send_gatt_read.c").read_text(encoding="utf-8")
-            gatt_src = (MTA_DIR / "send_gatt.c").read_text(encoding="utf-8")
-
-            def patch_gatt_file(text: str) -> str:
-                text = text.replace(
-                    "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))(address))",
-                    "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))harness_gatt_call(address))",
-                )
+            def patch_gatt_read(text: str) -> str:
                 text = text.replace(
                     "enum { GATT_CONTEXT=0xb1379604u, GATT_CLIENT=GATT_CONTEXT+0xdcu };",
-                    "#define GATT_CONTEXT ((u32)(uintptr_t)mock_gatt_mem)\n"
-                    "#define GATT_CLIENT (GATT_CONTEXT+0xdcu)",
+                    "enum { GATT_CLIENT_OFF=0xdcu };",
                 )
-                text = text.replace(
-                    "enum { GATT=0xb1379604u, CONNECTION=GATT+0x24u, CMGR_LINKS=0xb136f9f8u };",
-                    "#define GATT ((u32)(uintptr_t)mock_gatt_mem)\n"
-                    "#define CONNECTION (GATT+0x24u)\n"
-                    "#define CMGR_LINKS ((u32)(uintptr_t)&mock_cmgr_links)",
-                )
-                text = text.replace("0xb106ee5fu", "((u32)(uintptr_t)mock_orig_client_cb)")
-                text = text.replace("0xb13673e4u", "((u32)(uintptr_t)&mock_ble_event_slot)")
-                text = text.replace("0xb102fc49u", "((u32)(uintptr_t)mock_stock_ble_event)")
-                text = text.replace("0xb136fa68u", "((u32)(uintptr_t)&mock_connect_profile)")
-                text = text.replace("0xb136faa6u", "((u32)(uintptr_t)&mock_connect_timing)")
-                text = text.replace("0xb136fa9cu", "((u32)(uintptr_t)&mock_filter_policy)")
-                text = text.replace("0xb136fb16u", "((u32)(uintptr_t)&mock_selective_scan)")
-                text = text.replace(
-                    "static u32 tick(void) { return *(const volatile u32 *)0xb1201de0u; }",
-                    "static u32 tick(void) { return mock_tick; }",
-                )
+                text = re.sub(r"\bGATT_CLIENT\b", "(((u32)(uintptr_t)mock_gatt_mem)+0xdcu)", text)
+                text = re.sub(r"\bGATT_CONTEXT\b", "((u32)(uintptr_t)mock_gatt_mem)", text)
                 return text
 
-            (work / "send_gatt_read_under_test.c").write_text(patch_gatt_file(read_src), encoding="utf-8")
-            (work / "send_gatt_under_test.c").write_text(patch_gatt_file(gatt_src), encoding="utf-8")
+            def patch_gatt_main(text: str) -> str:
+                text = text.replace(
+                    "enum { GATT=0xb1379604u, CONNECTION=GATT+0x24u, CMGR_LINKS=0xb136f9f8u };",
+                    "/* GATT/CONNECTION/CMGR_LINKS redirected to host mocks */",
+                )
+                text = re.sub(r"\bCMGR_LINKS\b", "((u32)(uintptr_t)&mock_cmgr_links)", text)
+                text = re.sub(r"\bCONNECTION\b", "(((u32)(uintptr_t)mock_gatt_mem)+0x24u)", text)
+                text = re.sub(r"\bGATT\b", "((u32)(uintptr_t)mock_gatt_mem)", text)
+                return text
+
+            common_gatt_transforms = [
+                (
+                    "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))(address))",
+                    "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))harness_gatt_call(address))",
+                ),
+                ("0xb106ee5fu", "((u32)(uintptr_t)mock_orig_client_cb)"),
+                ("0xb13673e4u", "((u32)(uintptr_t)&mock_ble_event_slot)"),
+                ("0xb102fc49u", "((u32)(uintptr_t)mock_stock_ble_event)"),
+                ("0xb136fa68u", "((u32)(uintptr_t)&mock_connect_profile)"),
+                ("0xb136faa6u", "((u32)(uintptr_t)&mock_connect_timing)"),
+                ("0xb136fa9cu", "((u32)(uintptr_t)&mock_filter_policy)"),
+                ("0xb136fb16u", "((u32)(uintptr_t)&mock_selective_scan)"),
+                (
+                    "static u32 tick(void) { return *(const volatile u32 *)0xb1201de0u; }",
+                    "static u32 tick(void) { return mock_tick; }",
+                ),
+            ]
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_gatt_read.c",
+                work / "send_gatt_read_under_test.c",
+                transforms=[*common_gatt_transforms, patch_gatt_read],
+            )
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_gatt.c",
+                work / "send_gatt_under_test.c",
+                transforms=[*common_gatt_transforms, patch_gatt_main],
+            )
 
             harness = r"""
 #include "z72_test.h"
@@ -979,29 +1000,33 @@ int main(void) {
         with tempfile.TemporaryDirectory(prefix="z72-send-tls-") as tmp:
             work = Path(tmp)
             bearssl = _extract_bearssl(work)
-            src = (MTA_DIR / "send_tls.c").read_text(encoding="utf-8")
-            src = src.replace(
-                "void (*copy)(void *,const void *,size_t)=(void *)0xb10ce558u;",
-                "void *(*copy)(void *,const void *,size_t)=memcpy;",
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_tls.c",
+                work / "send_tls_under_test.c",
+                transforms=[
+                    (
+                        "void (*copy)(void *,const void *,size_t)=(void *)0xb10ce558u;",
+                        "void *(*copy)(void *,const void *,size_t)=memcpy;",
+                    ),
+                    (
+                        "const volatile u32 *tick=(const volatile u32 *)0xb1201de0u;",
+                        "const volatile u32 *tick=&mock_tls_tick;",
+                    ),
+                    (
+                        "((void (*)(u32))0xb10a5f68u)(1);",
+                        "mock_tls_sleep(1);",
+                    ),
+                    # Track whether await_record was called (single-line to preserve line count)
+                    (
+                        "static unsigned char *await_record(",
+                        "static int mock_await_calls; static unsigned char *await_record(",
+                    ),
+                    (
+                        "const u32 started=*tick;",
+                        "++mock_await_calls; const u32 started=*tick;",
+                    ),
+                ],
             )
-            src = src.replace(
-                "const volatile u32 *tick=(const volatile u32 *)0xb1201de0u;",
-                "const volatile u32 *tick=&mock_tls_tick;",
-            )
-            src = src.replace(
-                "((void (*)(u32))0xb10a5f68u)(1);",
-                "mock_tls_sleep(1);",
-            )
-            # Track whether await_record was called
-            src = src.replace(
-                "static unsigned char *await_record(",
-                "static int mock_await_calls;\nstatic unsigned char *await_record(",
-            )
-            src = src.replace(
-                "const u32 started=*tick;",
-                "++mock_await_calls;\n    const u32 started=*tick;",
-            )
-            (work / "send_tls_under_test.c").write_text(src, encoding="utf-8")
 
             harness = r"""
 #include "z72_test.h"
@@ -1171,23 +1196,30 @@ int main(void) {
             work = Path(tmp)
             bearssl = _extract_bearssl(work)
 
-            # Extract gallery_open_listener from real browser_gallery/auxiliary.c
-            gal_src = (GALLERY_DIR / "auxiliary.c").read_text(encoding="utf-8")
-            gal_src = gal_src.replace(
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
-                "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_sock_call(a))",
+            # Wrap browser_gallery/auxiliary.c (strip #embed blobs while preserving line count)
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/browser_gallery/auxiliary.c",
+                work / "gallery_aux_under_test.c",
+                transforms=[
+                    (
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))",
+                        "#define CALL(a,r,...) ((r (*)(__VA_ARGS__))harness_sock_call(a))",
+                    ),
+                    lambda t: re.sub(r'#embed\s+"[^"]+"', "0", t),
+                ],
             )
-            # Strip #embed blobs so host test doesn't depend on relative paths
-            gal_src = re.sub(r'#embed\s+"[^"]+"', "0", gal_src)
-            (work / "gallery_aux_under_test.c").write_text(gal_src, encoding="utf-8")
 
-            # Patch real android_mta/send_job.c
-            job_src = (MTA_DIR / "send_job.c").read_text(encoding="utf-8")
-            job_src = job_src.replace(
-                "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))(address))",
-                "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))harness_sock_call(address))",
+            # Wrap android_mta/send_job.c
+            z72_host_harness.write_wrapped_source(
+                "extensions/plugins/android_mta/send_job.c",
+                work / "send_job_under_test.c",
+                transforms=[
+                    (
+                        "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))(address))",
+                        "#define NATIVE(address,result,...) ((result (*)(__VA_ARGS__))harness_sock_call(address))",
+                    ),
+                ],
             )
-            (work / "send_job_under_test.c").write_text(job_src, encoding="utf-8")
 
             harness = r"""
 #include "z72_test.h"

@@ -14,6 +14,7 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import run_tests  # noqa: E402
+import z72_host_harness  # noqa: E402
 import z72_test_arm  # noqa: E402
 
 VMEM_HEADER = r"""/* Host-test virtual memory & firmware call dispatcher for Z7II display/OSD tests. */
@@ -178,24 +179,41 @@ def redirect_macros(src: str) -> str:
     return src
 
 
+def default_transforms() -> tuple[z72_host_harness.TransformItem, ...]:
+    """Return the standard line-count-preserving display_osd host transforms."""
+    return (strip_arm_isms, redirect_macros, redirect_raw_calls)
+
+
 def prepare_header(rel_path: str, dest: Path, extra_transform=None) -> None:
-    text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
-    text = strip_arm_isms(text)
-    text = redirect_macros(text)
-    text = redirect_raw_calls(text)
+    """Write a wrapped repo header via z72_host_harness so llvm-cov maps back to real source."""
+    transforms: list[z72_host_harness.TransformItem] = list(default_transforms())
     if extra_transform is not None:
-        text = extra_transform(text)
-    dest.write_text(text, encoding="utf-8")
+        if isinstance(extra_transform, (list, tuple)):
+            transforms.extend(extra_transform)
+        else:
+            transforms.append(extra_transform)
+    z72_host_harness.write_wrapped_source(rel_path, dest, transforms=transforms)
+
+
+_DEFAULT_SDK_HEADERS: tuple[tuple[str, str], ...] = (
+    ("display_state.h", "extensions/sdk/display/display_state.h"),
+    ("photo_status.h", "extensions/sdk/display/photo_status.h"),
+    ("task_wake.h", "extensions/sdk/core/task_wake.h"),
+    ("native_task.h", "extensions/sdk/core/native_task.h"),
+    ("photo_capture_state.h", "extensions/sdk/core/photo_capture_state.h"),
+    ("lcd_orientation.h", "extensions/sdk/display/lcd_orientation.h"),
+)
 
 
 def run_host_harness(
     harness_c: str,
     files: dict[str, str] | None = None,
     *,
+    wrapped_files: dict[str, str | tuple[str, tuple[z72_host_harness.TransformItem, ...] | list[z72_host_harness.TransformItem]]] | None = None,
     extra_includes: tuple[Path, ...] = (),
     timeout: int = 30,
 ) -> tuple[bool, str]:
-    """Compile and run an i686 host C test harness with prepared firmware files in a temp dir."""
+    """Compile and run an i686 host C test harness with wrapped firmware files in a temp dir."""
     toolchain = run_tests.detect_host_toolchain(default_arch="i686")
     with tempfile.TemporaryDirectory(prefix="z72-disp-test-") as tmp:
         work = Path(tmp)
@@ -204,13 +222,19 @@ def run_host_harness(
             "#define Z72_FEATURE_COUNT 4u\n#define Z72_MODULE_COUNT 1u\n",
             encoding="ascii",
         )
-        # Prepare patched copies of common SDK headers that embed raw firmware pointers.
-        prepare_header("extensions/sdk/display/display_state.h", work / "display_state.h")
-        prepare_header("extensions/sdk/display/photo_status.h", work / "photo_status.h")
-        prepare_header("extensions/sdk/core/task_wake.h", work / "task_wake.h")
-        prepare_header("extensions/sdk/core/native_task.h", work / "native_task.h")
-        prepare_header("extensions/sdk/core/photo_capture_state.h", work / "photo_capture_state.h")
-        prepare_header("extensions/sdk/display/lcd_orientation.h", work / "lcd_orientation.h")
+        override_names = set(wrapped_files or ())
+        # Prepare wrapped copies of common SDK headers that embed raw firmware pointers.
+        for dest_name, rel_path in _DEFAULT_SDK_HEADERS:
+            if dest_name not in override_names:
+                prepare_header(rel_path, work / dest_name)
+        if wrapped_files:
+            for dest_name, spec in wrapped_files.items():
+                out = work / dest_name
+                if isinstance(spec, str):
+                    prepare_header(spec, out)
+                else:
+                    rel_path, extra = spec
+                    prepare_header(rel_path, out, extra_transform=extra)
         if files:
             for name, content in files.items():
                 out = work / name
