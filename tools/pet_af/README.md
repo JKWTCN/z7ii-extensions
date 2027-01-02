@@ -96,8 +96,8 @@ Gen3 的菜单和权重对应 v0.44.0。下文中的猫、狗分档和分数门�
 
 - **核心总结**：Gen3 串联通过 **像素级 `8ch S8` 特征 + `17.5k` 物种专精宽头 + `55k` 教师蒸馏 + `2×` 难负样本/暗毛加权**，同时解决了深色毛发识别偏弱、长嘴/毛遮眼犬种与野生猫科覆盖不足的问题；配合 **`super_ws` 互斥 `union BSS`、无除法 LUT ROI 裁剪、ARM SIMD `pet_s8_input` 与 `pet_fast_conv`**，在真机 Z 7II 上稳定跑出 **`34.9–37.4 ms`**、**`100%` 有效框通过率**与零超时。
 - **机内源码与权重（`extensions/plugins/pet_af/`）**：
-  - `head.c`、`pet.c`、`pet.h`、`menu.c`、`pet_af_cascade_v2.h`、`pet_fast_conv.h`
-  - `body_v4_felid_kd_weights.h`、`head_cat_s8_w16_kd_weights.h`、`head_dog_s8_w16_v2_weights.h`、`eye_w36b8_cat_weights.h`、`eye_w36b8_dog_weights.h`
+  - 当前（Gen4 R2）：`head.c`、`pet.c`、`pet.h`、`menu.c`、`pet_twostage_infer.h`、`pet_twostage_s1_weights.h`、`pet_twostage_s2_weights.h`
+  - 已清理的 Gen3 历史文件（历史记录见上文 v0.44.0 段落）：`pet_af_cascade_v2.h`、`pet_fast_conv.h`、`body_v4_felid_kd_weights.h`、`head_cat_s8_w16_kd_weights.h`、`head_dog_s8_w16_v2_weights.h`、`eye_w36b8_cat_weights.h`、`eye_w36b8_dog_weights.h`
 
 ## 五、数据集许可说明
 

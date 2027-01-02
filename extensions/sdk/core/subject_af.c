@@ -24,7 +24,8 @@ enum {
     DISPLAY_EVENT=0x04380001u, DISPLAY_BYTES=0x464u, DISPLAY_MAX_EXTENT=8256u,
     FACE_SLOT=0x18000u, FACE_WIDTH=Z72_SUBJECT_AF_WIDTH, FACE_HEIGHT=Z72_SUBJECT_AF_HEIGHT,
     WIDE_RECT=0xb23cce18u, WIDE_MODE=0xb1866d5du, FULL_WIDTH=8256u, FULL_HEIGHT=5504u,
-    CAPTURE_INTERVAL_MS=65u, BIRD_SEARCH_INTERVAL_MS=32u, FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
+    CAPTURE_INTERVAL_MS=65u, BIRD_SEARCH_INTERVAL_MS=32u, IDLE_CAPTURE_INTERVAL_MS=180u,
+    FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
     AREA_MASK=7u, PROVIDER_SHIFT=3u, PROVIDER_MASK=255u, BANK_BIT=0x800u,
     SHORT_LUMA=0x1000u, ROUTE_SHIFT=13u, ROUTE_MASK=7u<<ROUTE_SHIFT, EPOCH_STEP=0x10000u,
     INPUT_IDLE=0, INPUT_FILLING, INPUT_READY, INPUT_BUSY
@@ -37,7 +38,7 @@ static _Alignas(64) unsigned char snapshots[2][FACE_SLOT];
 static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
 static struct z72_subject_af_task inference_task;
 static u32 generation,input_state,input_slot,result_lock,last_capture,last_generation,installed,inference_event;
-static u32 associate_hooked;
+static u32 associate_hooked,idle_misses,idle_epoch,idle_last_tick;
 static void (*observer)(u32 job);
 static struct z72_subject_af_frame sample;
 #ifdef Z72_BIRD_S4
@@ -442,11 +443,20 @@ static u32 subject_apply(u32 job,u32 epoch)
     const struct z72_subject_af_detector *detector=detector_at(epoch);
     int bird=detector->peer_model==Z72_SUBJECT_AF_BIRD;
     u32 tracking=LOAD(afc_session);
+    int af_on=NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0;
+    if (LOAD(idle_epoch)!=epoch) {
+        STORE(idle_epoch,epoch);
+        STORE(idle_misses,0);
+        STORE(idle_last_tick,tick);
+    }
+    int idle_standby=!detector->classify && !af_on && !(tracking&1u) && LOAD(idle_misses)>=8u;
     int pipeline=subject_bird_pipeline(detector);
-    const unsigned char *captured=pipeline ? 0 : subject_capture(image,epoch,tick,roi,CAPTURE_INTERVAL_MS);
+    const unsigned char *captured=pipeline ? 0 : subject_capture(
+        image,epoch,tick,roi,idle_standby ? IDLE_CAPTURE_INTERVAL_MS : CAPTURE_INTERVAL_MS);
     if (detector->classify) {
         /* Face specialists own their asynchronous head/eye workers. Submit
          * only after the native stages, once per association job. */
+        STORE(idle_misses,0);
         if (captured) subject_publish(0);
         if (z72_subject_af_current(epoch)) {
             unsigned subject=face_route(epoch);
@@ -457,7 +467,6 @@ static u32 subject_apply(u32 job,u32 epoch)
         return 0;
     }
     struct z72_subject_af_hit hit;
-    int af_on=NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0;
     struct z72_subject_af_eye eye={0};
     int valid=0;
 #ifdef Z72_BIRD_S4
@@ -514,8 +523,17 @@ static u32 subject_apply(u32 job,u32 epoch)
 #if defined(Z72_BIRD_S4) && !defined(Z72_AF_SELECTION_TRIAL)
     subject_meter_offer(epoch,tick,job,&eye);
 #endif
+    if (valid || af_on || (tracking&1u)) {
+        STORE(idle_misses,0);
+        STORE(idle_last_tick,tick);
+    } else if (tick-LOAD(idle_last_tick)>=CAPTURE_INTERVAL_MS) {
+        STORE(idle_last_tick,tick);
+        if (LOAD(idle_misses)<16u) __atomic_add_fetch(&idle_misses,1u,__ATOMIC_RELAXED);
+    }
     /* Update the candidate table before copying another inference frame. */
-    if (pipeline && subject_capture(image,epoch,tick,roi,valid ? CAPTURE_INTERVAL_MS : BIRD_SEARCH_INTERVAL_MS))
+    u32 next_interval=valid ? CAPTURE_INTERVAL_MS :
+        (!af_on && !(tracking&1u) && LOAD(idle_misses)>=8u) ? IDLE_CAPTURE_INTERVAL_MS : BIRD_SEARCH_INTERVAL_MS;
+    if (pipeline && subject_capture(image,epoch,tick,roi,next_interval))
         subject_publish(bird);
     return yielded;
 }

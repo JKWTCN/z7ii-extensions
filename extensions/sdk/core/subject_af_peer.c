@@ -134,7 +134,9 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
 #ifdef Z72_BIRD_S4
         /* Don't run a second full-frame network on the GUI SoC while the
          * peer is still busy with a previous request. */
-        if (model==Z72_SUBJECT_AF_BIRD || model==Z72_SUBJECT_AF_PEOPLE) return PEER_CANCELLED;
+        if (model==Z72_SUBJECT_AF_BIRD || model==Z72_SUBJECT_AF_PEOPLE ||
+            model==Z72_SUBJECT_AF_AIRCRAFT || model==Z72_SUBJECT_AF_VEHICLE)
+            return PEER_CANCELLED;
 #endif
         return PEER_LOCAL;
     }
