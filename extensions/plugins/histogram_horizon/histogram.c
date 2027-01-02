@@ -262,12 +262,13 @@ static void before_live(void)
     output_before=z72_output_switching() ? 0 : WORD(Z72_ACTIVE_OUTPUT_BITS);
     if (sample.output!=output_before || WORD(SHOOTING_MODE)) sample.output=0;
     if (!output_before) return;
-    int live=!WORD(SHOOTING_MODE) && live_view_page();
+    int view_live=live_view_page();
+    int live=!WORD(SHOOTING_MODE) && view_live;
     u32 orientation=live ? histogram_lcd_orientation() : 0;
     u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
     int overlays=z72_lcd_preset_overlays();
     int visible=overlays==Z72_LCD_NATIVE ? page==2 || page==3 : (overlays&Z72_LCD_HISTOGRAM)!=0;
-    histogram_clear_rotated(visible ? orientation : 0,live);
+    histogram_clear_rotated(visible ? orientation : 0,view_live);
     if (orientation && (page==2 || BYTE(LAST_DISPLAY_SNAPSHOT+0x19e)==2) &&
         histogram_masks_match() && !z72_display_work_pending()) {
         /* The stock pass still samples page 2. Suppress only its LCD widget

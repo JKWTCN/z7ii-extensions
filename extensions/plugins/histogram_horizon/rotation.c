@@ -14,12 +14,17 @@ enum { PLOT_X=212, PLOT_Y=Z72_LCD_PORTRAIT_HISTOGRAM_TOP, PLOT_W=200, PLOT_H=Z72
 static u32 last_plot_orientation;
 static int painter_installed;
 
-static u32 histogram_lcd_ready(void)
+static u32 histogram_lcd_surface_ready(void)
 {
-    if ((WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)!=Z72_LCD_OUTPUT || z72_active_photo_output()!=Z72_LCD_OUTPUT ||
+    if ((WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)!=Z72_LCD_OUTPUT || z72_active_live_output()!=Z72_LCD_OUTPUT ||
         !WORD(0xb181d384u)) return 0;
     const unsigned short *size=CALL(0x10635147u,const unsigned short *,u32)(0);
     return size[0]==Z72_LCD_WIDTH && size[1]==Z72_LCD_HEIGHT;
+}
+
+static u32 histogram_lcd_ready(void)
+{
+    return z72_active_photo_output()==Z72_LCD_OUTPUT && histogram_lcd_surface_ready();
 }
 
 u32 histogram_lcd_orientation(void)
@@ -48,7 +53,7 @@ static void histogram_rectangle(struct z72_lcd_box box,u32 orientation,u32 color
 void histogram_clear_rotated(u32 orientation,int live)
 {
     if (!last_plot_orientation || last_plot_orientation==orientation ||
-        !histogram_lcd_ready() || z72_display_work_pending()) return;
+        !histogram_lcd_surface_ready() || z72_display_work_pending()) return;
     if (live) {
         histogram_rectangle((struct z72_lcd_box){PLOT_X,PLOT_Y,PLOT_W,PLOT_H},last_plot_orientation,0x2ed);
         CALL(0x10637aa9u,void,u32)(0);

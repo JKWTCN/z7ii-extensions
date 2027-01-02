@@ -314,11 +314,15 @@ class TestUiWirelessCombinations(unittest.TestCase):
             ),
             "real_tele_control.c": (
                 "extensions/plugins/digital_teleconverter/control.c",
-                [_strip_includes(("services.h", "teleconverter.h", "live_zoom.h", "host_version.h", "photo_menu.h", "photo_crop.h")), _strip_visibility],
+                [
+                    _strip_includes(("services.h", "display_state.h", "teleconverter.h", "live_zoom.h", "host_version.h", "photo_menu.h", "photo_crop.h")),
+                    _strip_visibility,
+                    lambda src: src.replace("z72_host_detect()==Z72_HOST_R5", "1"),
+                ],
             ),
             "real_af_input.c": (
                 "extensions/plugins/af_area_shortcut/input.c",
-                [_strip_includes(("shortcut.h",)), _strip_visibility, _transform_af_input],
+                [_strip_includes(("shortcut.h", "display_state.h")), _strip_visibility, _transform_af_input],
             ),
             "real_iso.c": (
                 "extensions/plugins/iso_double_click/iso.c",

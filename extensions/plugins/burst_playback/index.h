@@ -231,6 +231,7 @@ static void start_index_worker(void)
         ((address&3u) || address<0x10020000u || address>0x12497b78u-sizeof(descriptor))) return;
     for (u32 i=0;i<7;++i) descriptor[i]=original[i];
     descriptor[0]=1;
+    descriptor[1]=30u;
     descriptor[2]=8192;
     descriptor[6]&=0xffff;
     Z72_CARD_CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task,index_worker,descriptor);

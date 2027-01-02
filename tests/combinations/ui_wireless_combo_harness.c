@@ -684,7 +684,7 @@ static void reset_input_section(void)
     /* Reset f2_controls native_input static state */
     installed = 0; install_failed = 0; property_installed = 0; dial_installed = 0;
     my_menu_installed = 1; my_menu_failed = 0;
-    claimed = 0; cancelled = 0; borrowed = 0;
+    claimed = 0; cancelled = 0; borrowed = 0; dial_slots = 0;
     source_keys[0] = source_keys[1] = 0;
     projections[0] = projections[1] = 0;
     dial_bindings[0] = dial_bindings[1] = 0;
@@ -726,23 +726,38 @@ static void test_f2_projection_stale_on_release_and_menu(void)
     Z72_ASSERT_EQ(z72_f2_was_held(0xb1f7a5acu, 0), 1);
     Z72_ASSERT_EQ(z72_f2_held(0xb1f7a5acu, Z72_F2_DELETE_BUTTON), 0);
 
-    /* 3. REAL BUG CHECK: Exit Menu before the next input packet arrives!
-     *    Because native_input.c:188-197 only clears projections[0] in the `else` branch
-     *    (when source_keys[0] was ALREADY 0 on entry), projections[0] is STILL stale! */
+    /* 3. Exit Menu before the next input packet arrives: projections[0] is
+     *    cleared immediately on release/cancel so read_property falls back. */
     VMEM_BYTE(0xb1824f0cu) = 0u; /* Back to Photo LV */
+    Z72_ASSERT_EQ(projections[0], 0u);
     val = 0x77u;
     int served = read_property(FN1_PROPERTY, &val, 0x1029ed00u);
-    printf("PROBE f2_stale_projection_after_release: served=%d val=0x%x (expected stock 0x99)\n", served, val);
     Z72_ASSERT_EQ(served, 1);
-    Z72_ASSERT_EQ(val, 0x05u); /* Confirms stale projection bug */
+    Z72_ASSERT_EQ(val, 0x99u);
 
-    /* 4. Next input packet finally clears projections[0] */
+    /* 4. Next input packet clears borrowed state cleanly. */
     set_pkt_btn(s_raw_input_pkt, Z72_F2_DELETE_BUTTON, 0, 1);
     map_packet(0xb1f7a5acu);
+    Z72_ASSERT_EQ(z72_fn_borrowed(), 0u);
     Z72_ASSERT_EQ(projections[0], 0u);
     val = 0x77u;
     read_property(FN1_PROPERTY, &val, 0x1029ed00u);
     Z72_ASSERT_EQ(val, 0x99u);
+
+    /* 5. Dial role release clears projections[0] immediately while preserving
+     *    z72_fn_dial_borrowed() for the release-edge packet only. */
+    s_f2_fn_target[Z72_F2_DELETE_BUTTON] = 0x1au + 1u; /* dial role */
+    set_pkt_btn(s_raw_input_pkt, Z72_F2_DELETE_BUTTON, 1, 0);
+    map_packet(0xb1f7a5acu);
+    Z72_ASSERT_EQ(z72_fn_dial_borrowed(z72_fn_borrowed()), 1u);
+    set_pkt_btn(s_raw_input_pkt, Z72_F2_DELETE_BUTTON, 0, 1);
+    map_packet(0xb1f7a5acu);
+    Z72_ASSERT_EQ(projections[0], 0u);
+    Z72_ASSERT_EQ(z72_fn_dial_borrowed(z72_fn_borrowed()), 1u);
+    set_pkt_btn(s_raw_input_pkt, Z72_F2_DELETE_BUTTON, 0, 0);
+    map_packet(0xb1f7a5acu);
+    Z72_ASSERT_EQ(z72_fn_borrowed(), 0u);
+    Z72_ASSERT_EQ(z72_fn_dial_borrowed(1u), 0u);
     printf("PASS test_f2_projection_stale_on_release_and_menu\n");
 }
 
@@ -852,15 +867,28 @@ static void test_iso_double_click_drops_tele_and_af_queues(void)
     Z72_ASSERT_NE(pending, 0u);
     Z72_ASSERT_EQ(af_pending_arr[1], 1u);
 
-    /* Now ISO double-click opens stock ISO overlay (0xb202be70 == 5)! */
+    /* Now ISO double-click opens stock ISO overlay (0xb202be70 == 5): queued
+     * tele/AF presses are preserved and deferred rather than dropped. */
     VMEM_BYTE(0xb202be70u) = 5u;
     memset(s_raw_input_pkt, 0, sizeof(s_raw_input_pkt));
     tele_input(0xb1f7a5acu);
     af_shortcut_input(0xb1f7a5acu);
-    /* REAL EDGE CASE: both tele and af queues were wiped by ISO overlay! */
+    Z72_ASSERT_NE(pending, 0u);
+    Z72_ASSERT_EQ(af_pending_arr[1], 1u);
+    tele_update();
+    af_shortcut_update();
+    Z72_ASSERT_NE(pending, 0u);
+    Z72_ASSERT_EQ(af_pending_arr[1], 1u);
+    Z72_ASSERT_EQ(s_tele_applied_area, 0u);
+    Z72_ASSERT_EQ(g_native_af_select_calls, 0u);
+
+    /* Leaving photo LV (Menu open) still drops queued presses even with 0xb202be70 == 5. */
+    VMEM_BYTE(0xb1824f0cu) = 1u;
+    tele_input(0xb1f7a5acu);
+    af_shortcut_input(0xb1f7a5acu);
     Z72_ASSERT_EQ(pending, 0u);
     Z72_ASSERT_EQ(af_pending_arr[1], 0u);
-    printf("PROBE iso_overlay_wipes_tele_and_af: tele_pending=%u af_pending=%u\n", pending, af_pending_arr[1]);
+    VMEM_BYTE(0xb1824f0cu) = 0u;
 
     /* Meanwhile iso_double_click explicitly accepts adjustment == 5 */
     g_prop_values[0x508u] = 0u; /* Auto ISO OFF */
@@ -921,15 +949,16 @@ static void test_teleconverter_shadowed_button_fills_queue(void)
         set_pkt_btn(s_raw_input_pkt, 0u, 1, 0);
         tele_input(0xb1f7a5acu);
     }
-    /* Now press the valid active button 1 -> queue is already FULL (8 nibbles)! */
+    /* Now press the valid active button 1 -> queue holds only button 1 (2u). */
     memset(s_raw_input_pkt, 0, sizeof(s_raw_input_pkt));
     set_pkt_btn(s_raw_input_pkt, 1u, 1, 0);
     tele_input(0xb1f7a5acu);
+    Z72_ASSERT_EQ(pending, 2u);
 
     g_work_pending = 0u;
     tele_update();
-    printf("PROBE tele_shadowed_queue_drop: applied_area=%u (expected 0 due to full queue)\n", s_tele_applied_area);
-    Z72_ASSERT_EQ(s_tele_applied_area, 0u); /* Valid button 1 press was silently dropped! */
+    Z72_ASSERT_EQ(tele_choice(), TELE_1_4);
+    Z72_ASSERT_EQ(s_tele_applied_area, Z72_VIEW_TELE_1_4);
     printf("PASS test_teleconverter_shadowed_button_fills_queue\n");
 }
 
@@ -1198,16 +1227,13 @@ static void test_histogram_portrait_photo_to_movie_stale_clear(void)
     uint32_t rects_after_photo = g_native_hist_rect_calls;
     Z72_ASSERT_NE(rects_after_photo, 0u);
 
-    /* 2. Switch to Movie portrait LCD page 3 (portrait_display keeps orientation=LEFT) */
+    /* 2. Switch to Movie portrait LCD page 3 (portrait_display keeps orientation=LEFT).
+     *    histogram_clear_rotated erases the stale rotated plot and clears
+     *    hist_last_plot_orientation even though Photo live output is inactive. */
     setup_live_display(1u, Z72_LCD_OUTPUT, 3u, Z72_LCD_LEFT);
     hist_before_live();
-    /* REAL BEHAVIOR: histogram_lcd_ready() calls z72_active_photo_output(), which returns 0
-     * in Movie mode. So histogram_clear_rotated(0, 0) returns early at rotation.c:50 WITHOUT
-     * erasing the rotated LCD pixels OR clearing last_plot_orientation (stays Z72_LCD_LEFT). */
-    printf("PROBE hist_photo_to_movie_clear: last_plot_ori=%u clear_rects_emitted=%u\n",
-           hist_last_plot_orientation, g_native_hist_rect_calls - rects_after_photo);
-    Z72_ASSERT_EQ(hist_last_plot_orientation, Z72_LCD_LEFT);
-    Z72_ASSERT_EQ(g_native_hist_rect_calls - rects_after_photo, 0u); /* No clear emitted! */
+    Z72_ASSERT_EQ(hist_last_plot_orientation, 0u);
+    Z72_ASSERT_EQ(g_native_hist_rect_calls - rects_after_photo, 1u);
 
     /* 3. histogram_lcd_orientation() returns 0 in Movie mode (no rotated draw in Movie),
      *    while histogram_waveform_view() still returns WAVEFORM_MOVIE on page 3! */
@@ -1470,13 +1496,12 @@ static void test_dng_extension_gap_in_dcim_media_format(void)
     Z72_ASSERT_EQ(dcim_media_format(".NEF"), DCIM_MEDIA_NEF);
     Z72_ASSERT_EQ(dcim_media_format(".MOV"), DCIM_MEDIA_MOV);
     Z72_ASSERT_EQ(dcim_media_format(".MP4"), DCIM_MEDIA_MP4);
-    /* REAL GAP: DNG/TIF catalogued by dng_playback return DCIM_MEDIA_UNKNOWN,
-     * and NEFX fails because dcim_resolve_path passes path+length-4 ("NEFX")
-     * while dcim_media_format() checks ext[0]=='.' without checking ext[4]=='\0'. */
+    /* DNG/TIF remain DCIM_MEDIA_UNKNOWN (dcim_index.h callers only index
+     * JPEG/NEF/MOV/MP4); ".NEFX" is rejected by the ext[4] == '\0' guard. */
     Z72_ASSERT_EQ(dcim_media_format(".DNG"), DCIM_MEDIA_UNKNOWN);
     Z72_ASSERT_EQ(dcim_media_format(".TIF"), DCIM_MEDIA_UNKNOWN);
     Z72_ASSERT_EQ(dcim_media_format("NEFX"), DCIM_MEDIA_UNKNOWN);
-    Z72_ASSERT_EQ(dcim_media_format(".NEFX"), DCIM_MEDIA_NEF);
+    Z72_ASSERT_EQ(dcim_media_format(".NEFX"), DCIM_MEDIA_UNKNOWN);
     printf("PASS test_dng_extension_gap_in_dcim_media_format\n");
 }
 

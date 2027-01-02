@@ -604,6 +604,7 @@ static int prepare_worker(void)
         (addr>=0xb1800000u && addr<=0xb5f00000u-sizeof(ftp_descriptor)))) return 0;
     for (z72_u32 i=0;i<sizeof(ftp_descriptor);++i) ftp_descriptor[i]=original[i];
     ftp_descriptor[0]=1;
+    *(z72_u32 *)(ftp_descriptor+4)=30u;
     *(z72_u32 *)(ftp_descriptor+8)=8192;
     *(unsigned short *)(ftp_descriptor+26)=0;
     return 1;

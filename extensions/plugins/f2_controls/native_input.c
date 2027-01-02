@@ -20,7 +20,7 @@ static const struct z72_inline_site my_menu_site={
 };
 static const u32 dial_rows[LANE_COUNT]={0xb1817c24u,0xb1818000u};
 static u32 property_installed,dial_installed,my_menu_installed,my_menu_failed,install_failed,installed;
-static u32 claimed,cancelled,source_keys[LANE_COUNT],projections[LANE_COUNT],borrowed;
+static u32 claimed,cancelled,source_keys[LANE_COUNT],projections[LANE_COUNT],borrowed,dial_slots;
 static u32 dial_bindings[LANE_COUNT],dial_refresh;
 static u32 menu_button,menu_action,menu_switches,menu_pending;
 
@@ -41,15 +41,7 @@ static int dial_role(u32 role)
 
 u32 z72_fn_dial_borrowed(u32 borrowed_slots)
 {
-    u32 buttons=0;
-    for (u32 slot=0;slot<LANE_COUNT;++slot) {
-        u32 bit=1u<<slot;
-        if (!(borrowed_slots&bit)) continue;
-        u32 binding=__atomic_load_n(&projections[slot],__ATOMIC_ACQUIRE);
-        u32 role=(binding&Z72_FN_ROLE_MASK)-1;
-        if (dial_role(role)) buttons|=bit;
-    }
-    return buttons;
+    return borrowed_slots&__atomic_load_n(&dial_slots,__ATOMIC_ACQUIRE);
 }
 
 static int playback_context(void)
@@ -148,8 +140,8 @@ static void map_packet(u32 packet)
 {
     u32 *out=(u32 *)packet;
     u32 eligible=0,live=0,bindings[Z72_F2_EXTRA_BUTTONS]={0};
-    u32 available=0,occupied=0;
-    u32 last=z72_fn_borrowed();
+    u32 available=0,occupied=0,next_dial=0;
+    u32 last=z72_fn_borrowed(),old_dial=__atomic_load_n(&dial_slots,__ATOMIC_ACQUIRE);
     int photo_session=photo_without_menu(),playback=playback_context();
     int review=WORD(0xb181dabcu)!=0,shooting=z72_f2_photo_context();
     int photo=photo_session && !BYTE(0xb202be70u);
@@ -188,7 +180,11 @@ static void map_packet(u32 packet)
         if (old) {
             u32 bit=1u<<(old-1);
             int remains=!!(eligible&bit);
-            if (!remains) source_keys[slot]=0;
+            if (!remains) {
+                source_keys[slot]=0;
+                __atomic_store_n(&projections[slot],0,__ATOMIC_RELEASE);
+            }
+            if (old_dial&slot_bit) next_dial|=slot_bit;
             set_fn_state(out,slot,remains,1);
             occupied|=slot_bit;
             eligible&=~bit;
@@ -206,9 +202,11 @@ static void map_packet(u32 packet)
         available&=~slot_bit;
         occupied|=slot_bit;
         source_keys[slot]=index+1;
+        if (dial_role((bindings[index]&Z72_FN_ROLE_MASK)-1)) next_dial|=slot_bit;
         __atomic_store_n(&projections[slot],bindings[index],__ATOMIC_RELEASE);
         set_fn_state(out,slot,1,0);
     }
+    __atomic_store_n(&dial_slots,next_dial,__ATOMIC_RELEASE);
     __atomic_store_n(&borrowed,occupied,__ATOMIC_RELEASE);
 }
 

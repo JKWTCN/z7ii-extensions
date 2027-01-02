@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "services.h"
+#include "display_state.h"
 #include "teleconverter.h"
 #include "live_zoom.h"
 #include "host_version.h"
@@ -84,18 +85,38 @@ static void queue_press(u32 button)
     } while (!__atomic_compare_exchange_n(&pending,&old,next,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
 }
 
+/* Preserve queued presses across the transient stock ISO overlay (0xb202be70 == 5). */
+static int tele_iso_overlay_context(void)
+{
+    const u32 output=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)&7u;
+    const u32 scene=Z72_DISPLAY_BYTE(0xb181da91u);
+    const u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
+    return ((output==Z72_LCD_OUTPUT && scene==0u) || (output==Z72_EVF_OUTPUT && scene==2u)) &&
+        !Z72_DISPLAY_BYTE(0xb1821b18u) && Z72_DISPLAY_WORD(0xb202f728u)==0xb1821b1cu &&
+        Z72_DISPLAY_BYTE(0xb202be70u)==5u && !Z72_DISPLAY_WORD(0xb25519b8u) &&
+        !Z72_DISPLAY_WORD(0xb181dabcu) && !Z72_DISPLAY_BYTE(0xb202c016u) &&
+        !Z72_DISPLAY_BYTE(0xb202c017u) && !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+}
+
+static u32 role_of(u32 button)
+{
+    u32 role=0;
+    while (role<TELE_ROLES && !z72_f2_active_target(&tele_actions[role],button)) ++role;
+    return role;
+}
+
 /* Input task: note press edges only. Holding a button does nothing more.
  * Leaving live view drops presses the screen has not caught up with. */
 void tele_input(u32 packet)
 {
     if (!z72_f2_photo_context()) {
-        __atomic_store_n(&pending,0,__ATOMIC_RELEASE);
+        if (!tele_iso_overlay_context()) __atomic_store_n(&pending,0,__ATOMIC_RELEASE);
         return;
     }
     if (!packet) return;
     for (u32 bits=bound(TELE_TOGGLE_1_4)|bound(TELE_TOGGLE_2_0)|bound(TELE_STEP);bits;bits&=bits-1u) {
         const u32 button=__builtin_ctz(bits);
-        if (z72_f2_pressed(packet,button)) queue_press(button);
+        if (z72_f2_pressed(packet,button) && role_of(button)<TELE_ROLES) queue_press(button);
     }
 }
 
@@ -108,20 +129,13 @@ static u32 after_press(u32 current,u32 role)
     return current==factor ? TELE_OFF : factor;
 }
 
-static u32 role_of(u32 button)
-{
-    u32 role=0;
-    while (role<TELE_ROLES && !z72_f2_active_target(&tele_actions[role],button)) ++role;
-    return role;
-}
-
 /* GUI task. A busy screen delays presses without losing any. A press itself
  * never writes the card, last_factor.c does that a moment later. */
 void tele_update(void)
 {
     if (!__atomic_load_n(&pending,__ATOMIC_ACQUIRE)) return;
     if (!z72_f2_photo_context()) {
-        __atomic_store_n(&pending,0,__ATOMIC_RELEASE);
+        if (!tele_iso_overlay_context()) __atomic_store_n(&pending,0,__ATOMIC_RELEASE);
         return;
     }
     if (CALL(0x106355a1u,u32,void)()) return;

@@ -311,7 +311,7 @@ static u32 start_worker(void)
     if ((address&3u) || !((address>=0x10020000u && address<=0x12497b78u-sizeof(descriptor)) ||
         (address>=0xb1800000u && address<=0xb5f00000u-sizeof(descriptor)))) return WORKER_NOT_STARTED;
     for (u32 i=0;i<7;++i) descriptor[i]=original[i];
-    descriptor[0]=1;descriptor[2]=8192u;descriptor[6]&=0xffffu;
+    descriptor[0]=1;descriptor[1]=30u;descriptor[2]=8192u;descriptor[6]&=0xffffu;
     z72_task_wake_init(&wake);
 
     CALL(0x103dc46bu,int,void *,void (*)(void *),void *)(task,worker,descriptor);
